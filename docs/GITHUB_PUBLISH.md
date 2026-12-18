@@ -7,6 +7,8 @@
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
+| v1.6.0 | DoubaoDaddy-Portable-1.6.0.zip | 35,345,772 |
+| v1.5.0 | DoubaoDaddy-Portable-1.5.0.zip | 35,343,269 |
 | v1.4.0 | DoubaoDaddy-Portable-1.4.0.zip | 35,340,155 |
 | v1.3.0 | DoubaoDaddy-Portable-1.3.0.zip | 35,338,122 |
 | v1.2.0 | DoubaoDaddy-Portable-1.2.0.zip | 35,335,570 |

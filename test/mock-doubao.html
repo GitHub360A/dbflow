@@ -94,6 +94,10 @@
       <button id="shadow-btn">Shadow DOM 弹窗</button>
       <button id="running-btn">模拟任务开始/结束</button>
       <button id="interrupt-btn">模拟回复中断</button>
+      <button id="inline-btn">内联终端卡片</button>
+      <button id="covered-btn">被遮挡弹窗</button>
+      <button id="shortcut-btn">仅快捷键弹窗</button>
+      <button id="stuck-btn">点不动弹窗</button>
       <span id="output">等待任务…</span>
     </div>
 
@@ -175,6 +179,88 @@
       document.body.appendChild(dlg);
       dlg.querySelector('#v-cancel').addEventListener('click', function () { dlg.remove(); });
       dlg.querySelector('#v-ok').addEventListener('click', function () { dlg.remove(); window.__variantAllowed++; });
+    });
+
+    // 内联终端确认卡片：模拟豆包桌面版真实形态——
+    // 无 role=dialog / 无 fixed 定位 / CSS Modules 哈希类名；按钮带快捷键后缀「允许一次 Ctrl+Enter」
+    window.__inlineAllowed = 0;
+    document.getElementById('inline-btn').addEventListener('click', function () {
+      if (document.getElementById('mock-inline-card')) return;
+      var card = document.createElement('div');
+      card.id = 'mock-inline-card';
+      card.className = 'index_c0ffee';
+      card.style.cssText = 'width:460px;background:#161b24;border:1px solid #2a3240;border-radius:12px;padding:12px 14px;margin-top:8px;font-size:12px';
+      card.innerHTML =
+        '<div style="font-weight:700;margin-bottom:6px">终端</div>' +
+        '<div style="margin-bottom:8px">是否允许读取并修改 E:\\workbuddy\\电话\\docs\\需求总台账.md 文件，并删除临时文件？</div>' +
+        '<pre style="margin:0 0 8px;font-size:11px;color:#8b95a7;white-space:pre-wrap">$f=\'E:\\workbuddy\\电话\\docs\\需求总台账.md\'</pre>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+          '<button id="inline-deny" style="background:#161b24;color:#e6e9ef;border:1px solid #2a3240;border-radius:8px;padding:5px 12px">拒绝 esc</button>' +
+          '<button id="inline-allow" style="background:#4a90ff;color:#fff;border:none;border-radius:8px;padding:5px 12px">允许一次 Ctrl+Enter</button>' +
+        '</div>';
+      document.body.appendChild(card);
+      card.querySelector('#inline-deny').addEventListener('click', function () { card.remove(); });
+      card.querySelector('#inline-allow').addEventListener('click', function () {
+        card.remove();
+        window.__inlineAllowed++;
+      });
+    });
+
+    // 被透明遮挡层盖住的弹窗：坐标点击会打在遮挡层上（模拟桌面端「鼠标点不动」），
+    // 只有 DOM 直点（el.click）才能生效
+    window.__coveredAllowed = 0;
+    document.getElementById('covered-btn').addEventListener('click', function () {
+      if (document.getElementById('mock-cover-wrap')) return;
+      var wrap = document.createElement('div');
+      wrap.id = 'mock-cover-wrap';
+      wrap.innerHTML =
+        '<div id="mock-cover-dlg" class="index_c0ffee" style="width:420px;background:#161b24;border:1px solid #2a3240;border-radius:12px;padding:14px;font-size:12px">' +
+          '<div style="margin-bottom:8px">是否允许读取并修改 E:\\workbuddy\\电话\\docs\\需求总台账.md 文件？</div>' +
+          '<button id="cover-allow" style="background:#4a90ff;color:#fff;border:none;border-radius:8px;padding:5px 12px">允许一次</button>' +
+        '</div>' +
+        '<div id="mock-cover-mask" style="position:fixed;inset:0;z-index:2100;background:rgba(0,0,0,0.001)"></div>';
+      document.body.appendChild(wrap);
+      wrap.querySelector('#cover-allow').addEventListener('click', function () {
+        wrap.remove();
+        window.__coveredAllowed++;
+      });
+    });
+
+    // 按钮点击无响应，只响应 Ctrl+Enter 快捷键（弹窗按钮文案带「Ctrl+Enter」）
+    window.__shortcutAllowed = 0;
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && document.getElementById('mock-shortcut-dlg')) {
+        document.getElementById('mock-shortcut-dlg').remove();
+        window.__shortcutAllowed++;
+      }
+    });
+    document.getElementById('shortcut-btn').addEventListener('click', function () {
+      if (document.getElementById('mock-shortcut-dlg')) return;
+      var card = document.createElement('div');
+      card.id = 'mock-shortcut-dlg';
+      card.className = 'index_c0ffee';
+      card.style.cssText = 'width:420px;background:#161b24;border:1px solid #2a3240;border-radius:12px;padding:14px;margin-top:8px;font-size:12px';
+      card.innerHTML =
+        '<div style="margin-bottom:8px">是否允许执行 PowerShell 命令并修改文件？</div>' +
+        '<button id="shortcut-allow" style="background:#4a90ff;color:#fff;border:none;border-radius:8px;padding:5px 12px">允许一次 Ctrl+Enter</button>';
+      document.body.appendChild(card);
+      // 故意不响应鼠标/DOM 点击，只能 Ctrl+Enter
+      card.querySelector('#shortcut-allow').addEventListener('click', function () { /* no-op */ });
+    });
+
+    // 三种方式都点不动：模拟豆包要求手机端确认（桌面按钮失效）
+    window.__stuckAllowed = 0;
+    document.getElementById('stuck-btn').addEventListener('click', function () {
+      if (document.getElementById('mock-stuck-dlg')) return;
+      var card = document.createElement('div');
+      card.id = 'mock-stuck-dlg';
+      card.className = 'index_c0ffee';
+      card.style.cssText = 'width:420px;background:#161b24;border:1px solid #2a3240;border-radius:12px;padding:14px;margin-top:8px;font-size:12px';
+      card.innerHTML =
+        '<div style="margin-bottom:8px">是否允许读取并修改 E:\\workbuddy\\电话\\docs\\需求总台账.md 文件？</div>' +
+        '<button id="stuck-allow" style="background:#4a90ff;color:#fff;border:none;border-radius:8px;padding:5px 12px">允许一次</button>';
+      document.body.appendChild(card);
+      card.querySelector('#stuck-allow').addEventListener('click', function () { /* 故意无响应：模拟需手机端确认 */ });
     });
 
     // Shadow DOM 弹窗：授权按钮「允许一次」藏在 shadow root 里

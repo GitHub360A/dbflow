@@ -12,13 +12,13 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.4.0';
+const VERSION = '1.6.0';
 
 function pageSide(cfg) {
   if (window.__DOUBAO_DADDY__) return 'already-injected';
   cfg = cfg || {};
 
-  var VERSION = '1.4.0';
+  var VERSION = '1.6.0';
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
   var STORE_KEY = 'doubao_daddy_state_v1';
@@ -499,6 +499,9 @@ function pageSide(cfg) {
 
   /* ============ 授权弹窗识别（免打扰） ============ */
 
+  // 当前候选按钮的 DOM 引用（不参与跨进程序列化，仅供点击后确认弹窗是否真的消失）
+  var lastCandEl = null;
+
   function isOurPanelNode(el) {
     var n = el;
     while (n) {
@@ -539,6 +542,7 @@ function pageSide(cfg) {
 
   function dialogContext(btn) {
     var node = btn;
+    var inlineCtx = null;
     for (var i = 0; i < 12 && node && node !== document.body && node !== document.documentElement; i++) {
       var text = (node.innerText || node.textContent || '').trim();
       if (text.length > 0 && text.length <= 4000 && DIALOG_HINT.test(text)) {
@@ -554,10 +558,19 @@ function pageSide(cfg) {
         if (role === 'dialog' || role === 'alertdialog' || ariaModal || topLayer || floating || namedDialog) {
           return { node: node, text: text };
         }
+        // 内联确认卡片（豆包桌面版把「终端」确认卡直接嵌在对话流里：无 dialog role、
+        // 不是 fixed 弹层、类名是 CSS Modules 哈希）——取最靠近按钮的、带授权语义的祖先作为上下文。
+        // 约束：必须是「问句 + 紧凑卡片」（少量按钮），避免把整页布局容器里的普通按钮误当弹窗按钮。
+        if (!inlineCtx && text.length >= 16 && text.length <= 1200 && AUTH_INTENT_RE.test(text) &&
+            /(是否|请|需要|确认|同意|授权|允许|权限|permission|allow|authorize)[^。！!\n]{0,180}[?？]/i.test(text)) {
+          var innerBtn = 0;
+          try { innerBtn = node.querySelectorAll('button, [role="button"]').length; } catch (e) { innerBtn = 99; }
+          if (innerBtn >= 1 && innerBtn <= 8) inlineCtx = { node: node, text: text };
+        }
       }
       node = node.parentElement || (node.getRootNode && node.getRootNode().host);
     }
-    return null;
+    return inlineCtx;
   }
 
   function matchRule(text) {
@@ -577,17 +590,33 @@ function pageSide(cfg) {
     return String(s || '').replace(/[\s:：·…]/g, '').toLowerCase();
   }
 
+  /**
+   * 去掉按钮文案里的快捷键后缀，例如：
+   *   「允许一次 Ctrl+Enter」→「允许一次」
+   *   「拒绝 esc」→「拒绝」
+   * 真实豆包/Electron 弹窗常在按钮上直接展示快捷键，必须剥掉后再匹配。
+   */
+  function stripShortcutHint(s) {
+    return String(s || '')
+      .replace(/[（(]?\s*(ctrl|control|command|cmd|alt|shift|option|⌘|⌥|⇧)?\s*\+\s*(enter|return|space|tab|esc|escape|[a-z0-9])\s*[)）]?/gi, '')
+      .replace(/[（(]?\s*(enter|return|esc|escape|tab|space)\s*[)）]?/gi, '')
+      .replace(/[\s·•]/g, '');
+  }
+
   /** 计算某个按钮文案作为「允许」按钮的置信分；0 表示不是允许类按钮 */
   function allowLabelScore(label) {
-    if (!label || label.length > 18) return 0;
-    var nl = normLabel(label);
-    if (DENY_RE.test(nl)) return 0;
+    if (!label || label.length > 26) return 0;
+    var raw = String(label);
+    if (DENY_RE.test(normLabel(raw))) return 0;
+    var clean = stripShortcutHint(raw) || raw;
+    var nl = normLabel(clean);
+    if (!nl || DENY_RE.test(nl)) return 0;
     var score = 0;
     for (var j = 0; j < ALLOW_LABELS.length; j++) {
       if (nl === normLabel(ALLOW_LABELS[j])) { score = 200 - j; break; }
     }
     // 「始终是允许的」「点击允许访问」这类短语，命中开头的关键字也算
-    if (!score && ALLOW_PREFIX.test(label.replace(/\s/g, '')) && label.length <= 12) score = 20;
+    if (!score && ALLOW_PREFIX.test(clean) && clean.length <= 14) score = 20;
     return score;
   }
 
@@ -641,14 +670,68 @@ function pageSide(cfg) {
       if (!best || score > best.score) {
         var r = b.getBoundingClientRect();
         best = {
+          _el: b,
           score: score, rule: rule, label: label,
           text: ctx.text.replace(/\s+/g, ' ').slice(0, 120),
           x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
         };
       }
     }
-    if (best) delete best.score;
+    if (best) {
+      lastCandEl = best._el || null;
+      delete best._el;
+      delete best.score;
+    }
     return best;
+  }
+
+  /** 上一次找到的候选允许按钮是否还在页面上（用于验证某次点击是否真的生效） */
+  function allowCandidateStillThere() {
+    var el = lastCandEl;
+    if (el && el.isConnected) {
+      try { if (isVisible(el)) return true; } catch (e) { /* ignore */ }
+    }
+    // 点击可能触发框架重渲染换了节点：重新探测一次，仍能匹配到候选即视为弹窗还在
+    return !!findAllowCandidate();
+  }
+
+  /**
+   * 直接对按钮派发完整 DOM 点击事件（不依赖坐标/命中测试）。
+   * 用于桌面端「鼠标点不动」或存在透明遮挡层、CDP 坐标点击落空的情况。
+   */
+  function clickAllowCandidateDom() {
+    var el = lastCandEl;
+    if (!el || !el.isConnected) return false;
+    try { if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) { /* ignore */ }
+    try { if (el.focus) el.focus(); } catch (e) { /* ignore */ }
+    var clicked = false;
+    try {
+      var r = el.getBoundingClientRect();
+      var base = {
+        bubbles: true, cancelable: true, view: window,
+        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, buttons: 1
+      };
+      try { el.dispatchEvent(new PointerEvent('pointerdown', base)); } catch (e) { /* ignore */ }
+      el.dispatchEvent(new MouseEvent('mousedown', base));
+      try { el.dispatchEvent(new PointerEvent('pointerup', base)); } catch (e) { /* ignore */ }
+      el.dispatchEvent(new MouseEvent('mouseup', base));
+      el.dispatchEvent(new MouseEvent('click', base));
+      clicked = true;
+    } catch (e) { /* 某些环境不支持 PointerEvent / MouseEvent */ }
+    if (!clicked) {
+      try { el.click(); clicked = true; } catch (e) { /* ignore */ }
+    }
+    return clicked;
+  }
+
+  /** 三种点击方式都失败时调用：记录告警并提示用户（可能是豆包要求手机端确认） */
+  function markAllowFailed(text, label) {
+    state.stats.allowStuck = (state.stats.allowStuck || 0) + 1;
+    state.stats.lastAllowStuckAt = Date.now();
+    addLog('warn', '授权弹窗自动点击未生效（可能需手机端确认）：' + String(text || '').slice(0, 60));
+    try { toast('⚠ 桌面端未响应，请用手机豆包确认授权'); } catch (e) { /* ignore */ }
+    persist();
+    return true;
   }
 
   /* ============ 运行中自动开启增强（有任务/项目在跑 → 全开；结束 → 还原） ============ */
@@ -736,6 +819,8 @@ function pageSide(cfg) {
       autoArmed: state.autoArmed,
       rules: JSON.parse(JSON.stringify(state.rules)),
       probe: probeAuthDialog(),
+      candStillThere: (function () { try { return allowCandidateStillThere(); } catch (e) { return false; } })(),
+      allowStuck: state.stats.allowStuck || 0,
       scanned: scanned.slice(0, 40),
       scannedCount: scanned.length,
       recentLogs: state.logs.slice(-12)
@@ -1411,7 +1496,14 @@ function pageSide(cfg) {
 
   RENDER.computer = function () {
     var p = remote.power || {};
+    var elev = !!(remote.runtime && remote.runtime.elevated);
     var h = '';
+    // 管理员模式：从源头消除豆包调用 PowerShell 时的 Windows UAC 弹窗
+    h += '<div class="dd-card' + (elev ? '' : '') + '"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('管理员模式（消除 PowerShell UAC 弹窗）', 'Admin mode (no PowerShell UAC prompt)') + '</div>' +
+      '<div class="dd-desc">' + (elev
+        ? L('已以管理员身份运行：豆包及其调用的 PowerShell 继承管理员权限，Windows UAC 确认框不再出现。', 'Running as administrator: Doubao and the PowerShell it launches inherit admin rights, so the Windows UAC dialog no longer appears.')
+        : L('当前为普通权限：豆包调用 PowerShell 时仍会弹系统 UAC 弹窗（Windows 安全桌面无法被程序自动点击，这是系统安全边界）。完全退出后改用 Start-DoubaoDaddy-Admin.cmd 启动，弹一次 UAC 即可从源头消除。', 'Running with standard rights: PowerShell calls still raise a Windows UAC prompt (the secure desktop cannot be auto-clicked by design). Quit, then start via Start-DoubaoDaddy-Admin.cmd — one UAC prompt removes it at the source.')) + '</div></div>' +
+      '<span class="dd-tag ' + (elev ? 'on' : 'warn') + '" style="flex:none">' + (elev ? L('管理员', 'Admin') : L('普通权限', 'Standard')) + '</span></div></div>';
     h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('阻止电脑休眠', 'Prevent sleep') + '</div><div class="dd-desc">' + L('睡前挂任务用；对应 WorkDaddy 的休眠模式', 'Keep machine awake while tasks run') + '</div></div>' +
       sw('pc-prevent', p.prevented || p.preventSleep) + '</div>';
     h += '<div class="dd-stats">' + L('状态：', 'Status: ') + (p.prevented ? L('已阻止休眠', 'sleep prevented') : L('允许休眠', 'sleep allowed')) + (p.mode ? ' · ' + esc(p.mode) : '') + '</div>';
@@ -1904,6 +1996,9 @@ function pageSide(cfg) {
     isAllOn: isAllOn,
     findAllowCandidate: findAllowCandidate,
     probeAuthDialog: probeAuthDialog,
+    allowCandidateStillThere: allowCandidateStillThere,
+    clickAllowCandidateDom: clickAllowCandidateDom,
+    markAllowFailed: markAllowFailed,
     diagnose: diagnose,
     markAuto: markAuto,
     findContinueCandidate: findContinueCandidate,

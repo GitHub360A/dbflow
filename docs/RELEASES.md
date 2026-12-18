@@ -4,6 +4,8 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.6.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.6.0.zip` | 35,345,772 | `02eddb72579268a92b8135aaeb2658d37827dd6ce8ca919b198d16888d3d9662` | 桌面端「终端」确认卡片自动放行（Ctrl+Enter） |
+| v1.5.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.5.0.zip` | 35,343,269 | `da1efa8ad3e20a95a18cda214d613091b30bc54f5dca05fd36afe74a3bbe591f` | 管理员模式根治 PowerShell 的 UAC 弹窗 |
 | v1.4.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.4.0.zip` | 35,340,155 | `e7731bf677bcc22bcb21ed1b834ee2ce2c7e01f734cb2d153d3cd0315e2c14ba` | 修复授权弹窗未自动放行 |
 | v1.3.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.3.0.zip` | 35,338,122 | `8fd8ff050289dc59b5179bbf642ed318f56a69bbfdee00a13d8f8cb9a55fb9f5` | 增强按任务自动开启 |
 | v1.2.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.2.0.zip` | 35,335,570 | `e985e542e807b4c8b1c07484c8c7b100cf486ef7667e4e2cd127fed3f1976897` | 面板缩放 + 在线检查更新 + 自动关机 |
@@ -12,6 +14,8 @@
 
 ## 各版本详细说明
 
+- [v1.6.0](releases/v1.6.0.md)
+- [v1.5.0](releases/v1.5.0.md)
 - [v1.4.0](releases/v1.4.0.md)
 - [v1.3.0](releases/v1.3.0.md)
 - [v1.2.0](releases/v1.2.0.md)
@@ -21,7 +25,7 @@
 ## 线上分发（发布页）
 
 - 发布页：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- 当前线上版本：见发布页；v1.4.0 已在本地打包
+- 当前线上版本：见发布页；v1.6.0 已打包并上线
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`

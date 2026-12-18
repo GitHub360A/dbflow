@@ -295,6 +295,39 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(typeof diag.autoOnRun === 'boolean' && 'probe' in diag, 'diagnose() 应含 autoOnRun/probe 字段');
     ok('诊断接口 diagnose() 可用（含按钮扫描 / 弹窗探测 / 日志）');
 
+    // 1m. 内联终端确认卡片（豆包桌面版真实形态）：
+    //     无 dialog role、无 fixed 定位、CSS Modules 哈希类名；按钮带「允许一次 Ctrl+Enter」后缀
+    await sleep(400);
+    await page('document.getElementById("inline-btn").click()');
+    await waitFor(async function () { return (await page('window.__inlineAllowed')) === 1; }, 6000, '内联终端卡片自动允许');
+    assert(!(await page('!!document.getElementById("mock-inline-card")')), '内联终端卡片应被自动点允许并关闭');
+    ok('内联终端卡片：按钮带「允许一次 Ctrl+Enter」也能识别并自动允许');
+
+    // 1n. 被透明层遮挡、鼠标坐标点击失效 → DOM 直点兜底
+    await sleep(400);
+    await page('document.getElementById("covered-btn").click()');
+    await waitFor(async function () { return (await page('window.__coveredAllowed')) === 1; }, 6000, '被遮挡弹窗 DOM 直点兜底');
+    assert(!(await page('!!document.getElementById("mock-cover-wrap")')), '被遮挡弹窗应被 DOM 直点关闭');
+    ok('被遮挡 / 鼠标点不动：DOM 直点兜底生效');
+
+    // 1o. 按钮点击无响应 → Ctrl+Enter 快捷键兜底
+    await sleep(400);
+    await page('document.getElementById("shortcut-btn").click()');
+    await waitFor(async function () { return (await page('window.__shortcutAllowed')) === 1; }, 7000, 'Ctrl+Enter 快捷键兜底');
+    assert(!(await page('!!document.getElementById("mock-shortcut-dlg")')), '仅快捷键弹窗应被 Ctrl+Enter 关闭');
+    ok('按钮点不动：Ctrl+Enter 快捷键兜底生效');
+
+    // 1p. 三种方式全部失效 → 记录 auto-allow-failed 审计与页面告警，不误记成功
+    await sleep(400);
+    await page('document.getElementById("stuck-btn").click()');
+    await waitFor(async function () {
+      const d = await page('window.__DOUBAO_DADDY__.diagnose()');
+      return d && d.allowStuck >= 1;
+    }, 8000, '点不动弹窗记录告警');
+    assert((await page('window.__stuckAllowed')) === 0, '点不动弹窗不应被记为成功放行');
+    await page('document.getElementById("mock-stuck-dlg").remove()');
+    ok('完全点不动：记录告警（allowStuck），提示可能需手机端确认');
+
     /* ---------- 2. 面板九标签 ---------- */
     console.log('\n[2] 面板与九标签');
     await page('window.__DOUBAO_DADDY__.openPanel()');
@@ -602,6 +635,26 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     await api('POST', '/api/power', { shutdownAfterTasks: false, shutdownDelaySec: 60 });
     ok('自动关机：恢复默认开关');
+
+    /* ---------- 13. 管理员模式（从源头消除 PowerShell 的 UAC 弹窗） ---------- */
+    console.log('\n[13] 管理员模式（UAC）');
+    let rtElev = (await api('GET', '/api/state')).runtime;
+    assert(rtElev.elevated === false, '测试环境默认应为普通权限');
+    process.env.DOUBAO_DADDY_ELEVATED = '1';
+    rtElev = (await api('GET', '/api/state')).runtime;
+    assert(rtElev.elevated === true, 'DOUBAO_DADDY_ELEVATED=1 时应报告管理员模式');
+    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await sleep(400);
+    const elevHtml = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-body").innerHTML');
+    assert(elevHtml.indexOf('管理员模式') !== -1, '电脑页应渲染管理员模式卡片');
+    assert(elevHtml.indexOf('已以管理员身份运行') !== -1, '管理员模式下应显示已启用提示');
+    ok('管理员模式：状态 API 与电脑页正确显示已提权');
+    delete process.env.DOUBAO_DADDY_ELEVATED;
+    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await sleep(400);
+    const stdHtml = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-body").innerHTML');
+    assert(stdHtml.indexOf('Start-DoubaoDaddy-Admin.cmd') !== -1, '普通权限应提示管理员启动脚本');
+    ok('管理员模式：普通权限时提示用 Start-DoubaoDaddy-Admin.cmd 启动');
 
     const auditFile = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
     assert(fs.existsSync(auditFile), '审计日志应存在');

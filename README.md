@@ -1,4 +1,4 @@
-# 豆包Daddy（doubao-daddy）v1.4.0
+# 豆包Daddy（doubao-daddy）v1.6.0
 
 > **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
 
@@ -17,7 +17,7 @@
 - **主题接管**（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃 + 壁纸）
 - **会话同步 / 保存 / 接续**、**模型管理与切换**
 - **自动化任务**（手动 / 间隔 / 每日 / 每周 / 每月 / 事件触发，发现导入、JSON/ZIP 导出）
-- **电脑页**（阻止休眠 / 任务结束自动恢复 / 任务完成后自动关机）
+- **电脑页**（阻止休眠 / 任务结束自动恢复 / 任务完成后自动关机 / 管理员模式状态）
 - **关于 / 设置**（版本、诊断开关、中文/English）
 
 ```
@@ -38,13 +38,13 @@
 
 | 标签 | 豆包Daddy 能做什么 | 实现方式 / 与 WorkDaddy 的差异 |
 |---|---|---|
-| **增强** | 免打扰总开关 + 5 条规则（沙箱外写文件 / 常用命令 / 批量删除 / 系统工具 / 兜底 autoApprove）——**默认待命：有任务或项目在运行时自动全开，结束自动还原；也可随时手动开启（手动开启后一直保持）**；识别「确定 / 始终允许 / Allow」等多种文案并穿透 Shadow DOM；异常中断自动续接；会话分支按钮；暂存提示词；快捷短语；切换账号自动复制开关 | 豆包没有公开的 `settings.json sandbox` 配置通道，5 条规则统一走「页面内识别授权弹窗 → CDP 真实鼠标事件点允许」（相当于 WorkDaddy 的 autoApprove 思路）；运行检测：页面出现「停止生成/停止回答/停止任务/Stop」等按钮，或外挂自动化任务在跑 |
+| **增强** | 免打扰总开关 + 5 条规则（沙箱外写文件 / 常用命令 / 批量删除 / 系统工具 / 兜底 autoApprove）——**默认待命：有任务或项目在运行时自动全开，结束自动还原；也可随时手动开启（手动开启后一直保持）**；识别「确定 / 始终允许 / Allow / 允许一次 Ctrl+Enter」等多种文案（自动剥离快捷键后缀），支持内联确认卡片与 Shadow DOM；三级点击兜底（真实鼠标 → DOM 直点 → Ctrl+Enter 快捷键）；异常中断自动续接；会话分支按钮；暂存提示词；快捷短语；切换账号自动复制开关 | 豆包没有公开的 `settings.json sandbox` 配置通道，5 条规则统一走「页面内识别授权弹窗 → CDP 真实鼠标事件点允许」（相当于 WorkDaddy 的 autoApprove 思路）；运行检测：页面出现「停止生成/停止回答/停止任务/Stop」等按钮，或外挂自动化任务在跑 |
 | **账号** | 备份当前登录态（cookie + localStorage/sessionStorage）、一键切换（恢复后页面重载）、**登录新账号时选择登录方式（假退出推荐 / 无痕登录，对齐 WorkDaddy）**、改名/备注/删除、AES-256-GCM + scrypt 加密导出/导入、本机今日用量统计 | 豆包无公开积分/签到/成长接口，所以不做积分页；账号 = 登录态快照 |
 | **主题** | 接管主题；六种外观（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃）；预设 / 图片 URL / 视频 URL 壁纸；关闭即恢复原生外观 | 通过注入 CSS 变量与背景层实现，不修改安装包 |
 | **会话** | 从页面侧边栏同步会话列表；保存当前对话（消息记录）；在新对话中「接续」；助手消息旁「从此分叉」；筛选、删除 | 豆包会话在云端，无法直接改其数据库；迁移用「读取内容 → 新对话引用发送」实现 |
 | **模型** | 模型清单管理（添加 / 主用 / 启停 / 复制 / 删除）；「从页面读取模型」；「测试」= 在页面模型选择器里匹配并切换 | 不调用官方模型 API；真实豆包的模型选择器 DOM 若不同需按「校准」调整 |
 | **自动化** | 任务 CRUD、启用/停用、立即运行、停止、运行日志；触发（手动 / 间隔 / 每日 / 每周 / 每月 / 事件）；步骤（免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、通知）；JSON / ZIP 导出；从 GitHub / Gitee / 公开 HTTP 仓库发现并导入（默认停用、同 ID 不覆盖） | 定时与事件触发需守护进程运行；涉及页面的步骤需客户端在线 |
-| **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**任务完成后自动关机**（可设延迟 0/30/60/300 秒，倒计时可取消）；显示当前模式 | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；关机：Windows `shutdown /s`、macOS `osascript`、Linux `systemctl poweroff` / `shutdown -h`；测试用 `DD_POWER_DRY_RUN=1` 演练不真关机 |
+| **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**任务完成后自动关机**（可设延迟 0/30/60/300 秒，倒计时可取消）；**管理员模式状态卡**（消除 PowerShell 的 UAC 弹窗）；显示当前模式 | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；关机：Windows `shutdown /s`、macOS `osascript`、Linux `systemctl poweroff` / `shutdown -h`；测试用 `DD_POWER_DRY_RUN=1` 演练不真关机 |
 | **关于** | 版本、数据目录、审计日志目录、运行环境、本地诊断开关、检查更新 | 检查更新真实联网拉取发布页 `version.json`（8 秒超时，失败回退提示）；发现新版本显示「前往下载」，已是最新明确提示 |
 | **设置** | 中文 / English 切换（面板主要标签与按钮）、本地 API 地址、重新连接 | — |
 
@@ -55,7 +55,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
 - **校验**：`release/SHA256SUMS`
@@ -92,11 +92,12 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.4.0.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
+成品在 `release/DoubaoDaddy-Portable-1.6.0.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
 
 ```
-DoubaoDaddy-Portable-1.4.0.zip 解压后：
-├── Start-DoubaoDaddy.cmd      双击启动（调 DoubaoDaddyLauncher.exe）
+DoubaoDaddy-Portable-1.6.0.zip 解压后：
+├── Start-DoubaoDaddy.cmd      双击启动（普通模式，调 DoubaoDaddyLauncher.exe）
+├── Start-DoubaoDaddy-Admin.cmd 管理员模式启动（弹一次 UAC；豆包以管理员运行，PowerShell 不再弹 UAC）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
 ├── DoubaoDaddyLauncher.exe    Go 原生 GUI 启动器（无黑框，单实例，失败弹窗）
@@ -132,6 +133,18 @@ bash scripts/build-win-portable.sh
 - 只有自动关闭失败（如豆包以管理员身份运行）时，启动器才弹窗提示你手动退出后点「重试」。
 - 需要保留已开豆包、不自动重启时：命令行加 `--no-restart`（此时若端口没开会直接报错退出）。
 - 停止用 `stop`，豆包客户端保持运行；再次 `start` 不会重复拉起。
+
+### PowerShell 的 UAC 弹窗（管理员模式）
+
+豆包做项目时调用 PowerShell，会弹 Windows 的 UAC 确认框（「你要允许此应用对你的设备进行更改吗？」）。**它运行在 Windows 安全桌面，系统刻意不允许任何程序自动点击**，CDP 也够不到。
+
+根治办法是让豆包以管理员权限运行——它调起的 PowerShell 继承管理员令牌，UAC 弹窗从源头不再出现：
+
+1. 完全退出豆包Daddy 与豆包；
+2. 双击 `Start-DoubaoDaddy-Admin.cmd`（管理员模式），在 Windows 弹出的 UAC 里点一次「是」；
+3. 之后正常使用，豆包调用 PowerShell 不再弹 UAC。
+
+面板「电脑」页会显示当前是「管理员 / 普通权限」。不想用管理员权限时照旧用 `Start-DoubaoDaddy.cmd`。
 
 #### 找不到豆包客户端（启动失败 exit status 1）
 
@@ -179,7 +192,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：51 项
+### 1) 本机端到端（模拟豆包客户端）：57 项
 
 ```bash
 node test/run-mock-test.js
@@ -199,6 +212,8 @@ node test/run-mock-test.js
 10. 电脑：阻止休眠 / 恢复（systemd-inhibit）；语言切 English；关于页；检查更新（本地更新源检测到新版本并渲染下载入口）；审计日志四类记录
 11. 面板缩放：调整到 560x520 并持久化到 localStorage
 12. 自动关机：电脑页开关/延迟渲染 → 手动倒计时/取消 → 任务完成后自动进入倒计时 → 关闭开关取消 → 0 秒延迟演练触发（dry-run）
+13. 管理员模式：`runtime.elevated` 状态 API → 电脑页状态卡（管理员 / 普通权限）与启动提示
+14. 桌面端授权卡片：内联「终端」卡片（无 dialog role）→ 按钮带「允许一次 Ctrl+Enter」→ 被遮挡时 DOM 直点兜底 → 仅快捷键时 Ctrl+Enter 兜底 → 全部点不动时记录 `auto-allow-failed` 并告警（不误记成功）
 
 ### 2) 容器化「双机」端到端：8 项
 
@@ -228,7 +243,7 @@ node bin/doubao-daddy.js doctor
 
 ## 校准（真实豆包首次上手）
 
-1. **确认弹窗在页面 DOM 里**：系统级原生弹窗（麦克风/摄像头权限）CDP 碰不到，需系统设置里预先授权。
+1. **确认弹窗在页面 DOM 里**：系统级原生弹窗（麦克风/摄像头权限、Windows UAC）CDP 碰不到，需系统设置里预先授权；Windows UAC 用管理员模式启动豆包消除（见上）。
 2. **按钮文案**：`src/inject.js` 的 `ALLOW_LABELS` / `ALLOW_PREFIX` / `DENY_RE`。
 3. **规则关键词**：`src/inject.js` 的 `KEYWORDS`（按弹窗正文匹配）。
 4. **弹窗容器**：`dialogContext()`（向上 10 层找 `role=dialog/aria-modal/fixed z-index≥20/class 含 dialog|modal|…`）。
@@ -283,20 +298,21 @@ doubao-daddy/
 │   └── zip.js                  极简 ZIP 打包（任务导出）
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
-│   ├── run-mock-test.js        本机全功能端到端（51 项）
+│   ├── run-mock-test.js        本机全功能端到端（57 项）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
 │   └── run-docker-vm-test.sh   容器化双机测试脚本（8 项）
 ├── Dockerfile.test             测试镜像（Node 22 + Chromium）
 ├── scripts/
-│   ├── Start-DoubaoDaddy.cmd   绿色版启动入口
+│   ├── Start-DoubaoDaddy.cmd   绿色版启动入口（普通模式）
+│   ├── Start-DoubaoDaddy-Admin.cmd 绿色版启动入口（管理员模式，消除 PowerShell 的 UAC 弹窗）
 │   ├── Stop-DoubaoDaddy.cmd    绿色版停止入口
 │   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗 / --stop-lifecycle）
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.4.0.zip   绿色版成品（每个版本均保留）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.6.0.zip   绿色版成品（每个版本均保留）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

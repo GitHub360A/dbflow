@@ -153,18 +153,61 @@ class Daemon {
               conn.lastSig = sig;
               conn.lastSigAt = now;
 
+              const stillThere = async function () {
+                try {
+                  return !!(await conn.cdp.evaluate(
+                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.allowCandidateStillThere && window.__DOUBAO_DADDY__.allowCandidateStillThere()'
+                  ));
+                } catch (e) { return false; }
+              };
+
+              // 三种点击方式依次尝试，每步后确认弹窗是否真的消失：
+              //   1) CDP 真实鼠标点击
+              //   2) DOM 直点（绕过遮挡层 / 坐标偏移；桌面端「鼠标点不动」时生效）
+              //   3) Ctrl+Enter 快捷键（真实弹窗按钮文案带「Ctrl+Enter」）
+              let method = 'mouse';
               await conn.cdp.clickAt(cand.x, cand.y);
-              await sleep(120);
+              await sleep(180);
+              let still = await stillThere();
 
-              try {
+              if (still) {
+                method = 'dom';
                 await conn.cdp.evaluate(
-                  'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAuto(' + JSON.stringify(cand.rule) + ',' + JSON.stringify(cand.text) + ')'
-                );
-              } catch (e) { /* 页面可能已经切走，不影响点击 */ }
+                  'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickAllowCandidateDom && window.__DOUBAO_DADDY__.clickAllowCandidateDom()'
+                ).catch(function () {});
+                await sleep(180);
+                still = await stillThere();
+              }
 
-              store.bumpUsage('autoAllows');
-              this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title });
-              this.log('[自动允许] 规则=' + cand.rule + ' 按钮「' + cand.label + '」 弹窗=' + String(cand.text || '').slice(0, 60));
+              if (still) {
+                method = 'ctrl+enter';
+                await conn.cdp.pressCtrlEnter().catch(function () {});
+                await sleep(240);
+                still = await stillThere();
+              }
+
+              if (!still) {
+                try {
+                  await conn.cdp.evaluate(
+                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAuto(' + JSON.stringify(cand.rule) + ',' + JSON.stringify(cand.text) + ')'
+                  );
+                } catch (e) { /* 页面可能已经切走，不影响点击 */ }
+
+                store.bumpUsage('autoAllows');
+                this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, method: method });
+                this.log('[自动允许] 规则=' + cand.rule + ' 按钮「' + cand.label + '」（' + method + '） 弹窗=' + String(cand.text || '').slice(0, 60));
+              } else {
+                // 三种方式都点不动：很可能是豆包要求手机端确认（桌面端按钮失效），提示用户
+                try {
+                  await conn.cdp.evaluate(
+                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAllowFailed && window.__DOUBAO_DADDY__.markAllowFailed(' + JSON.stringify(String(cand.text || '')) + ',' + JSON.stringify(String(cand.label || '')) + ')'
+                  );
+                } catch (e) { /* ignore */ }
+                this.audit({ type: 'auto-allow-failed', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, tried: ['mouse', 'dom', 'ctrl+enter'] });
+                this.log('[需人工] 授权弹窗自动点击未生效（桌面端可能要求手机端确认） 弹窗=' + String(cand.text || '').slice(0, 60));
+                // 延长冷却，避免每轮重复尝试/刷日志（~10s 后再试）
+                conn.lastSigAt = Date.now() + 8000;
+              }
             }
           }
 

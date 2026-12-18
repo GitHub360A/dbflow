@@ -118,6 +118,17 @@ class CDP {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x, y: y, button: 'left', clickCount: 1 });
   }
 
+  /**
+   * 发送 Ctrl+Enter 快捷键（modifiers: 2 = Ctrl）。
+   * 有些确认弹窗（例如豆包「终端」卡片）按钮上标注了「允许一次 Ctrl+Enter」，
+   * 鼠标点击无响应时可走这个快捷键兜底。
+   */
+  async pressCtrlEnter() {
+    const k = { modifiers: 2, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 };
+    await this.send('Input.dispatchKeyEvent', Object.assign({ type: 'rawKeyDown' }, k));
+    await this.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, k));
+  }
+
   close() {
     this.closed = true;
     try { if (this.ws) this.ws.close(); } catch (e) { /* ignore */ }

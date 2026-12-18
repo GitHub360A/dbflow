@@ -90,7 +90,8 @@ class ApiServer {
       }),
       automations: db.automations,
       runtime: {
-        runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0
+        runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
+        elevated: process.env.DOUBAO_DADDY_ELEVATED === '1'
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
       usage: db.usage,
