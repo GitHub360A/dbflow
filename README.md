@@ -1,4 +1,4 @@
-# 豆包Daddy（doubao-daddy）v1.6.0
+# 豆包Daddy（doubao-daddy）v1.6.1
 
 > **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
 
@@ -55,7 +55,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
 - **校验**：`release/SHA256SUMS`
@@ -92,10 +92,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.6.0.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
+成品在 `release/DoubaoDaddy-Portable-1.6.1.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
 
 ```
-DoubaoDaddy-Portable-1.6.0.zip 解压后：
+DoubaoDaddy-Portable-1.6.1.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通模式，调 DoubaoDaddyLauncher.exe）
 ├── Start-DoubaoDaddy-Admin.cmd 管理员模式启动（弹一次 UAC；豆包以管理员运行，PowerShell 不再弹 UAC）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
@@ -312,7 +312,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.6.0.zip   绿色版成品（每个版本均保留）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.6.1.zip   绿色版成品（每个版本均保留）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

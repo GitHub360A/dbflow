@@ -125,7 +125,12 @@ class ApiServer {
     };
 
     if (p === '/api/health') {
-      return send(200, { ok: true, app: 'doubao-daddy', version: VERSION });
+      return send(200, {
+        ok: true,
+        app: 'doubao-daddy',
+        version: VERSION,
+        elevated: process.env.DOUBAO_DADDY_ELEVATED === '1'
+      });
     }
 
     if (req.headers['x-dd-token'] !== store.token()) {

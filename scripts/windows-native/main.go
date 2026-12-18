@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.6.0"
+	launcherVersion = "1.6.1"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -207,37 +207,60 @@ func readDaemonInfo(data string) *daemonInfo {
 }
 
 func healthOK(port int) bool {
+	ok, _ := healthState(port)
+	return ok
+}
+
+// healthState 探测守护进程健康状态，并返回它是否以管理员模式运行。
+func healthState(port int) (bool, bool) {
 	client := &http.Client{Timeout: 800 * time.Millisecond}
 	resp, err := client.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/api/health")
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return false
+		return false, false
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 512))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	if err != nil {
-		return false
+		return false, false
 	}
-	return strings.Contains(string(body), "doubao-daddy")
+	var h struct {
+		App      string `json:"app"`
+		Elevated bool   `json:"elevated"`
+	}
+	if json.Unmarshal(body, &h) != nil {
+		return false, false
+	}
+	return h.App == "doubao-daddy", h.Elevated
 }
 
-// daemonRunning 依次探测 daemon.json 里记录的 API 端口与默认端口段。
-func daemonRunning(data string) bool {
-	if info := readDaemonInfo(data); info != nil && healthOK(info.APIPort) {
-		return true
+// daemonState 查找正在运行的守护进程：返回 (是否在跑, 是否管理员模式)。
+func daemonState(data string) (bool, bool) {
+	ports := []int{}
+	if info := readDaemonInfo(data); info != nil {
+		ports = append(ports, info.APIPort)
 	}
 	base := 47832
 	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("DOUBAO_DADDY_API_PORT"))); err == nil && v > 0 {
 		base = v
 	}
 	for i := 0; i < 10; i++ {
-		if healthOK(base + i) {
-			return true
+		ports = append(ports, base+i)
+	}
+	for _, p := range ports {
+		if ok, elevated := healthState(p); ok {
+			return true, elevated
 		}
 	}
-	return false
+	return false, false
+}
+
+// daemonRunning 依次探测 daemon.json 里记录的 API 端口与默认端口段。
+func daemonRunning(data string) bool {
+	running, _ := daemonState(data)
+	return running
 }
 
 func acquireMutex(appDir string) (syscall.Handle, bool) {
@@ -291,9 +314,17 @@ func runStart(appDir, data string) int {
 		return 4
 	}
 
-	if daemonRunning(data) {
-		logLine(data, "already running, skip launch")
-		return 0
+	if running, daemonElevated := daemonState(data); running {
+		if isElevated() && !daemonElevated {
+			// 之前以普通权限启动的守护进程仍在后台：必须停掉，否则会误判「已在运行」而跳过，
+			// 导致管理员模式点了「是」之后什么都不启动。停掉后重新以管理员身份拉起。
+			logLine(data, "existing daemon is not elevated, restarting in admin mode")
+			runStop(appDir, data)
+			time.Sleep(500 * time.Millisecond)
+		} else {
+			logLine(data, "already running (daemonElevated=%v), skip launch", daemonElevated)
+			return 0
+		}
 	}
 
 	ensureDir(filepath.Join(data, "logs"))
@@ -315,6 +346,9 @@ func runStart(appDir, data string) int {
 	if isElevated() {
 		// 管理员模式：传给守护进程/面板，且子进程（Node → 豆包 → PowerShell）继承高权限令牌，不再触发 UAC
 		env = append(env, "DOUBAO_DADDY_ELEVATED=1")
+		if hasArg("--admin") {
+			env = append(env, "DOUBAO_DADDY_FORCE_RESTART=1")
+		}
 	}
 
 	cmd := exec.Command(node, script, "start")
@@ -439,7 +473,7 @@ func main() {
 		logLine(data, "admin mode requested, relaunching elevated via UAC")
 		if !relaunchElevated() {
 			messageBox("豆包Daddy",
-				"管理员模式需要你在 Windows 的 UAC 弹窗里点「是」。\n\n你点了「否」或系统拒绝了提权，未启动。\n\n如果不想用管理员模式，可以改用 Start-DoubaoDaddy.cmd 普通启动（此时豆包调用 PowerShell 会弹 UAC，需要手动点「是」）。",
+				"你刚才在 Windows 的 UAC 窗口里点了「否」或关闭了窗口，所以没有启动任何东西。\n\n请重新双击 Start-DoubaoDaddy-Admin.cmd，并在弹窗里点「是」。\n\n（如果不想用管理员模式，可改用 Start-DoubaoDaddy.cmd 普通启动；但豆包调用 PowerShell 时会弹 UAC，需要手动点。）",
 				mbOK|mbIconWarning)
 		}
 		os.Exit(0)

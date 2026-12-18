@@ -12,13 +12,13 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 
 function pageSide(cfg) {
   if (window.__DOUBAO_DADDY__) return 'already-injected';
   cfg = cfg || {};
 
-  var VERSION = '1.6.0';
+  var VERSION = '1.6.1';
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
   var STORE_KEY = 'doubao_daddy_state_v1';

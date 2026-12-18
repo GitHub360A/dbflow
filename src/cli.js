@@ -151,6 +151,20 @@ async function cmdStart(port, flags) {
     return;
   }
 
+  const forceRestart = process.env.DOUBAO_DADDY_FORCE_RESTART === '1';
+  if (forceRestart && isProcessRunning()) {
+    // 管理员模式重启：把之前普通权限启动的豆包也重启，子进程（PowerShell）才能继承管理员令牌
+    console.log('管理员模式：检测到豆包仍在以旧权限运行，正在重启以继承管理员权限…');
+    const res = await closeApp({ aliasName: process.env.DOUBAO_CLOSE_ALIAS || '' });
+    if (!res.ok) {
+      console.error('✗ ' + (res.reason || '无法关闭旧豆包进程'));
+      console.error('  请从托盘/菜单手动退出豆包后重试。');
+      process.exitCode = 10;
+      return;
+    }
+    await sleep(500);
+  }
+
   const info = await checkPort(port);
   if (info) {
     console.log('检测到调试端口 ' + port + ' 已开启，直接接管（等同于 attach）。');
