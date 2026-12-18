@@ -2,7 +2,7 @@
 
 ## 已发布状态（2026-12-18）
 
-- 仓库：**https://github.com/GitHub360A/doubao-daddy**（public，默认分支 `main`）
+- 仓库：**https://github.com/GitHub360A/doubao-daddy**（**private 私密仓库**，默认分支 `main`）
 - Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
 
 | Tag / Release | 安装包附件 | 大小（字节） |
