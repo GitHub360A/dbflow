@@ -12,13 +12,13 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 
 function pageSide(cfg) {
   if (window.__DOUBAO_DADDY__) return 'already-injected';
   cfg = cfg || {};
 
-  var VERSION = '1.3.0';
+  var VERSION = '1.4.0';
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
   var STORE_KEY = 'doubao_daddy_state_v1';
@@ -40,6 +40,7 @@ function pageSide(cfg) {
     autoOnRun: true,   // 有任务/项目在运行时自动开启增强
     running: false,    // 最近一次检测到的任务/项目运行状态（不持久化）
     autoArmed: false,  // 当前的全开是否由「运行中自动开启」触发（结束时要还原）
+    userOff: false,    // 用户手动关闭过总开关：本会话内不再自动全开（不持久化）
     prev: null,        // 自动开启前的快照 { master, rules }
     stats: { autoAllowed: 0, lastAutoAt: 0, lastAutoText: '' },
     logs: []
@@ -47,9 +48,15 @@ function pageSide(cfg) {
   var logSeq = 0;
 
   // 页面出现这些按钮文案即视为「任务/项目运行中」（豆包生成中 / 执行任务 / Agent 运行）
-  var STOP_RUN_RE = /^(停止|停止生成|停止回答|停止响应|停止输出|停止任务|停止运行|停止执行|停止操作|停止思考|终止|终止任务|终止运行|暂停|暂停生成|stop)$/i;
+  // 独立停止词（停止/终止/暂停/stop...）或「停止/取消 + 运行类词」才算；
+  // 裸「取消」「确定」绝不算（否则普通弹窗的取消按钮会误触发自动放行）。
+  var STOP_RUN_RE = /^(停止|终止|暂停|中止|stop|abort|interrupt)(生成|回答|响应|输出|任务|运行|执行|操作|思考|推理|会话|对话)?$/i;
+  var STOP_WITH_RUN_RE = /^(取消生成|取消任务|取消运行|取消执行|generating|running)$/i;
+  var RUNNING_WORD_RE = /(生成中|回答中|运行中|执行中|思考中|推理中|processing|generating|streaming)/i;
 
-  var DIALOG_HINT = /(授权|权限|允许|访问|同意|确认|是否|运行|执行|工具|命令|写入|读取|删除|继续|本次|始终|危险|风险)/;
+  var DIALOG_HINT = /(授权|权限|允许|访问|同意|确认|是否|运行|执行|工具|命令|写入|读取|删除|继续|本次|始终|危险|风险|批准|准许|信任|需要|申请|请求|调用|使用|敏感|操作|安全|剪贴板|麦克风|摄像头|位置|通知|文件|文件夹|桌面|下载|permission|allow|authorize|confirm|access|clipboard|microphone|camera|location)/i;
+  // 强授权语义：只有命中这些词才把弹窗视为「需要放行」，避免把「选择登录方式/是否确定」之类普通确认框误触发
+  var AUTH_INTENT_RE = /(授权|权限|允许|访问|同意|批准|准许|写入|读取|删除|执行|运行|调用|使用|敏感|危险|风险|剪贴板|麦克风|摄像头|位置|通知|permission|allow|authorize|grant|access|clipboard|microphone|camera|location)/i;
   var KEYWORDS = {
     outsideWrite: ['文件', '文件夹', '目录', '磁盘', '写入', '保存', '下载', '桌面', '文档', '读取', '上传', 'file', 'path'],
     commands: ['命令', '终端', '执行', '运行', '脚本', '程序', 'shell', 'bash', 'powershell', 'cmd'],
@@ -60,10 +67,11 @@ function pageSide(cfg) {
   var ALLOW_LABELS = [
     '始终允许', '总是允许', '全部允许', '允许全部', '允许一次', '本次允许', '允许本次',
     '仅此一次', '仅允许一次', '允许并继续', '允许并运行', '允许访问', '确认授权', '同意授权',
-    '授权并继续', '继续并允许', '确定', '好的', '允许', '同意', '授权', '确认', '继续', '运行', '执行',
-    'ok', 'yes', 'allow', 'continue', 'confirm', 'run'
+    '授权并继续', '继续并允许', '批准', '准许', '信任并继续', '允许并访问', '同意并使用',
+    '继续使用', '确认继续', '我知道了', '好的', '确定', '允许', '同意', '授权', '确认', '继续', '运行', '执行',
+    'ok', 'yes', 'allow', 'allow always', 'allow once', 'continue', 'confirm', 'approve', 'grant', 'run'
   ];
-  var ALLOW_PREFIX = /^(允许|同意|授权|确认|继续|运行|执行|始终|总是)/;
+  var ALLOW_PREFIX = /^(允许|同意|授权|确认|继续|运行|执行|批准|准许|始终|总是|信任)/;
   var DENY_RE = /(拒绝|不同意|不允许|取消|暂不|稍后|关闭|禁止|deny|cancel|reject)/;
 
   var RULE_DEFS = [
@@ -569,6 +577,52 @@ function pageSide(cfg) {
     return String(s || '').replace(/[\s:：·…]/g, '').toLowerCase();
   }
 
+  /** 计算某个按钮文案作为「允许」按钮的置信分；0 表示不是允许类按钮 */
+  function allowLabelScore(label) {
+    if (!label || label.length > 18) return 0;
+    var nl = normLabel(label);
+    if (DENY_RE.test(nl)) return 0;
+    var score = 0;
+    for (var j = 0; j < ALLOW_LABELS.length; j++) {
+      if (nl === normLabel(ALLOW_LABELS[j])) { score = 200 - j; break; }
+    }
+    // 「始终是允许的」「点击允许访问」这类短语，命中开头的关键字也算
+    if (!score && ALLOW_PREFIX.test(label.replace(/\s/g, '')) && label.length <= 12) score = 20;
+    return score;
+  }
+
+  /**
+   * 不受 master 开关限制地探测页面上是否存在「授权弹窗」。
+   * 用于 detectRunning：只要出现等待确认的授权弹窗，就视为有任务需要放行。
+   * 返回 { label, text, x, y } 或 null。
+   */
+  function probeAuthDialog() {
+    var btns = collectClickables();
+    var best = null;
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (isOurPanelNode(b)) continue;
+      if (!isVisible(b)) continue;
+      var label = labelOf(b);
+      var score = allowLabelScore(label);
+      if (!score) continue;
+      var ctx = dialogContext(b);
+      if (!ctx) continue;
+      // 必须是「授权语义」弹窗，避免把「选择登录方式/是否确定」之类普通确认框误判为需要放行
+      if (!AUTH_INTENT_RE.test(ctx.text)) continue;
+      if (!best || score > best.score) {
+        var r = b.getBoundingClientRect();
+        best = {
+          score: score, rule: 'autoApprove', label: label,
+          text: ctx.text.replace(/\s+/g, ' ').slice(0, 120),
+          x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
+        };
+      }
+    }
+    if (best) delete best.score;
+    return best;
+  }
+
   function findAllowCandidate() {
     if (!state.master) return null;
     var btns = collectClickables();
@@ -578,15 +632,7 @@ function pageSide(cfg) {
       if (isOurPanelNode(b)) continue;
       if (!isVisible(b)) continue;
       var label = labelOf(b);
-      if (!label || label.length > 18) continue;
-      var nl = normLabel(label);
-      if (DENY_RE.test(nl)) continue;
-      var score = 0;
-      for (var j = 0; j < ALLOW_LABELS.length; j++) {
-        if (nl === normLabel(ALLOW_LABELS[j])) { score = 200 - j; break; }
-      }
-      // 「始终是允许的」「点击允许访问」这类短语，命中开头的关键字也算
-      if (!score && ALLOW_PREFIX.test(label.replace(/\s/g, '')) && label.length <= 12) score = 20;
+      var score = allowLabelScore(label);
       if (!score) continue;
       var ctx = dialogContext(b);
       if (!ctx) continue;
@@ -616,26 +662,36 @@ function pageSide(cfg) {
     Object.keys(state.rules).forEach(function (k) { state.rules[k] = !!on; });
   }
 
-  /** 判断当前是否有任务/项目在运行（extRunningTasks：守护进程实时传入的自动化运行数） */
+  /**
+   * 判断当前是否有任务/项目在运行，或存在等待授权的弹窗。
+   * extRunningTasks：守护进程实时传入的自动化运行数。
+   *
+   * 关键：豆包在请求工具授权时往往会先停掉生成流（「停止生成」按钮消失），
+   * 此时不能再只依赖停止按钮，否则会死锁。因此把「检测到授权弹窗」也视为
+   * 需要放行的运行信号——这是本次修复的核心。
+   */
   function detectRunning(extRunningTasks) {
     // 1) 外挂自身的自动化任务引擎在跑
     if (typeof extRunningTasks === 'number' && extRunningTasks > 0) return true;
     if (remote && remote.runtime && Number(remote.runtime.runningTasks) > 0) return true;
-    // 2) 页面上出现「停止生成 / 停止回答 / 停止任务 / Stop」等按钮 → 豆包正在生成或执行任务
+    // 2) 页面上出现「停止生成 / 取消运行 / stop」等按钮 → 豆包正在生成或执行任务
     var btns = document.querySelectorAll('button, [role="button"], [aria-label]');
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
       if (b.closest && b.closest('#doubao-daddy-host')) continue;
       if (!isVisible(b)) continue;
       var label = labelOf(b) || String(b.getAttribute('aria-label') || '').replace(/\s+/g, '');
-      if (label && label.length <= 12 && STOP_RUN_RE.test(label)) return true;
+      if (label && label.length <= 14 && (STOP_RUN_RE.test(label) || STOP_WITH_RUN_RE.test(label))) return true;
     }
-    // 3) 明确的运行中标记（aria-busy / data-running / data-streaming）
-    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"]');
+    // 3) 明确的运行中标记（aria-busy / data-running / data-streaming / 生成中文案）
+    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [class*="generating"], [class*="streaming"]');
     for (var j = 0; j < marks.length; j++) {
       if (marks[j].closest && marks[j].closest('#doubao-daddy-host')) continue;
       if (isVisible(marks[j])) return true;
     }
+    // 4) ★核心修复★：页面出现等待确认的授权弹窗 = 有任务需要放行
+    //    即使此时"停止生成"按钮已消失（豆包请求授权时会暂停生成流），也要自动开启放行。
+    if (probeAuthDialog()) return true;
     return false;
   }
 
@@ -643,6 +699,47 @@ function pageSide(cfg) {
   function manualOverride() {
     state.autoArmed = false;
     state.prev = null;
+  }
+
+  /** 用户手动关闭总开关：记住抑制状态，直到用户再次手动开启（授权弹窗不会把它偷偷打开） */
+  function markUserOff(off) {
+    state.userOff = !!off;
+    if (off) { state.autoArmed = false; state.prev = null; }
+  }
+
+  /**
+   * 诊断：返回当前放行状态与页面上所有候选按钮的识别情况，便于真实环境校准。
+   * 用户可把输出贴回给我，我据此调整关键词/容器判定。
+   */
+  function diagnose() {
+    var scanned = [];
+    var btns = collectClickables();
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (isOurPanelNode(b)) continue;
+      var label = labelOf(b);
+      if (!label) continue;
+      var ctx = dialogContext(b);
+      scanned.push({
+        label: label.slice(0, 30),
+        visible: isVisible(b),
+        allowScore: allowLabelScore(label),
+        inDialog: !!ctx,
+        dialogText: ctx ? ctx.text.replace(/\s+/g, ' ').slice(0, 80) : ''
+      });
+    }
+    return {
+      version: VERSION,
+      master: state.master,
+      autoOnRun: state.autoOnRun,
+      running: state.running,
+      autoArmed: state.autoArmed,
+      rules: JSON.parse(JSON.stringify(state.rules)),
+      probe: probeAuthDialog(),
+      scanned: scanned.slice(0, 40),
+      scannedCount: scanned.length,
+      recentLogs: state.logs.slice(-12)
+    };
   }
 
   /**
@@ -655,8 +752,8 @@ function pageSide(cfg) {
     if (r === state.running) return { running: r, changed: false, master: state.master, autoArmed: state.autoArmed };
     state.running = r;
     if (r) {
-      // 开始运行：自动开关开启且当前不是全开 → 快照当前设置并全开
-      if (state.autoOnRun && !isAllOn()) {
+      // 开始运行：自动开关开启、用户未手动关闭、且当前不是全开 → 快照当前设置并全开
+      if (state.autoOnRun && !state.userOff && !isAllOn()) {
         state.prev = { master: state.master, rules: {} };
         Object.keys(state.rules).forEach(function (k) { state.prev.rules[k] = state.rules[k]; });
         setAllRules(true);
@@ -1420,7 +1517,7 @@ function pageSide(cfg) {
     var act = el.getAttribute('data-act');
     if (act === 'nd-master') {
       manualOverride();
-      state.master = !!el.checked; persist(); addLog('info', '免打扰模式已' + (state.master ? '手动开启' : '手动关闭')); syncLocalDom();
+      state.master = !!el.checked; markUserOff(!state.master); persist(); addLog('info', '免打扰模式已' + (state.master ? '手动开启' : '手动关闭')); syncLocalDom();
     } else if (act === 'nd-auto') {
       state.autoOnRun = !!el.checked;
       if (!state.autoOnRun && state.autoArmed) {
@@ -1440,7 +1537,7 @@ function pageSide(cfg) {
       manualOverride();
       var k = el.getAttribute('data-rule');
       state.rules[k] = !!el.checked;
-      if (el.checked) state.master = true;
+      if (el.checked) { state.master = true; markUserOff(false); }
       persist(); addLog('info', '规则「' + k + '」已' + (el.checked ? '开启' : '关闭')); syncLocalDom();
     } else if (act === 'enh-toggle') {
       var key = el.getAttribute('data-key');
@@ -1493,6 +1590,7 @@ function pageSide(cfg) {
       manualOverride();
       state.master = !allOn;
       Object.keys(state.rules).forEach(function (k) { state.rules[k] = !allOn; });
+      markUserOff(allOn);  // allOn=true 表示这次操作是「关闭全部」
       persist(); addLog('info', allOn ? '已关闭全部免打扰规则' : '已手动开启全部免打扰规则'); syncLocalDom();
       var btn = body.querySelector('[data-act="nd-all"]'); if (btn) btn.textContent = allOn ? L('全部开启', 'Enable all') : L('全部关闭', 'Disable all');
       return;
@@ -1771,12 +1869,18 @@ function pageSide(cfg) {
         tab: ui.tab, lang: ui.lang, enhanced: !!(remote && remote.enhance)
       }));
     },
-    setMaster: function (v) { manualOverride(); state.master = !!v; persist(); syncLocalDom(); return state.master; },
+    setMaster: function (v) {
+      manualOverride();
+      state.master = !!v;
+      markUserOff(!v);  // 手动关闭 → 本会话不再被弹窗自动打开
+      persist(); syncLocalDom();
+      return state.master;
+    },
     setRule: function (k, v) {
       if (!(k in state.rules)) return false;
       manualOverride();
       state.rules[k] = !!v;
-      if (v) state.master = true;
+      if (v) { state.master = true; markUserOff(false); }
       persist(); syncLocalDom();
       return state.rules[k];
     },
@@ -1785,6 +1889,7 @@ function pageSide(cfg) {
       var on = !!v;
       state.master = on;
       Object.keys(state.rules).forEach(function (k) { state.rules[k] = on; });
+      markUserOff(!on);
       persist(); syncLocalDom();
       return on;
     },
@@ -1798,6 +1903,8 @@ function pageSide(cfg) {
     autoEnhanceTick: autoEnhanceTick,
     isAllOn: isAllOn,
     findAllowCandidate: findAllowCandidate,
+    probeAuthDialog: probeAuthDialog,
+    diagnose: diagnose,
     markAuto: markAuto,
     findContinueCandidate: findContinueCandidate,
     markAutoContinue: markAutoContinue,

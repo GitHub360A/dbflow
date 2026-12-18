@@ -180,13 +180,29 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(Object.keys(st0.rules).every(function (k) { return st0.rules[k] === false; }), '默认 5 条规则应关闭');
     ok('默认待命：总开关与规则全关，自动开启开关默认打开');
 
-    // 1a. 没有任务运行时，触发弹窗不会自动点
+    // 1a. ★核心回归★ 待命、且没有「停止生成」按钮时，出现真正的授权弹窗也要自动放行
+    //     模拟真实豆包：请求工具权限时会暂停生成流（停止按钮消失），旧逻辑因此漏放行
     await page('document.getElementById("trigger").click()');
-    await sleep(1000);
-    assert((await page('window.__allowed')) === 0, '待命时不应自动允许');
-    await page('document.getElementById("mock-deny").click()');
+    await waitFor(async function () { return (await page('window.__allowed')) === 1; }, 6000, '待命时授权弹窗自动放行');
+    assert(!(await page('!!document.querySelector(".mock-dialog")')), '授权弹窗应被自动点允许');
+    const stProbe = await page('window.__DOUBAO_DADDY__.getState()');
+    assert(stProbe.autoArmed === true, '弹窗触发的放行应标记 autoArmed，弹窗消失后还原');
+    ok('★核心修复★：无运行按钮、仅出现授权弹窗也自动放行（不再死锁）');
+
+    // 1a2. 弹窗消失后自动还原待命
+    await waitFor(async function () {
+      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      return s.running === false && s.master === false && s.autoArmed === false;
+    }, 6000, '弹窗消失后还原待命');
+    ok('授权弹窗处理后自动还原待命');
+
+    // 1a3. 普通确认框（选择登录方式）不应触发自动放行
+    await page('document.getElementById("variant-btn").click()');
+    await sleep(900);
+    assert((await page('window.__variantAllowed')) === 0, '普通确认框不应被自动点');
+    await page('document.getElementById("v-cancel").click()');
     await sleep(120);
-    ok('待命中：授权弹窗不自动点，等待手动处理');
+    ok('普通确认框（选择登录方式）不误触发自动放行');
 
     // 1b. 任务/项目开始运行 → 自动全开（总开关 + 5 条规则）
     await page('document.getElementById("running-btn").click()');
@@ -200,7 +216,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     // 1c. 运行中触发弹窗 → 自动点允许
     await page('document.getElementById("trigger").click()');
-    await waitFor(async function () { return (await page('window.__allowed')) === 1; }, 6000, '运行中自动放行');
+    await waitFor(async function () { return (await page('window.__allowed')) === 2; }, 6000, '运行中自动放行');
     assert(!(await page('!!document.querySelector(".mock-dialog")')), '全自动应自动点允许并关闭弹窗');
     ok('任务运行中：授权弹窗自动点「允许」，无需手动');
 
@@ -216,7 +232,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await sleep(1600);
     await page('window.__DOUBAO_DADDY__.setAll(true)');
     await page('document.getElementById("trigger").click()');
-    await waitFor(async function () { return (await page('window.__allowed')) === 2; }, 6000, '手动开启后自动放行');
+    await waitFor(async function () { return (await page('window.__allowed')) === 3; }, 6000, '手动开启后自动放行');
     const stManual = await page('window.__DOUBAO_DADDY__.getState()');
     assert(stManual.master === true && stManual.autoArmed === false, '手动开启不应被标为自动');
     ok('可手动开启：无任务运行时手动全开 → 弹窗自动允许');
@@ -235,17 +251,18 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await sleep(1600);
     await page('document.getElementById("trigger").click()');
     await sleep(900);
-    assert((await page('window.__allowed')) === 2, '总开关关闭后不应再自动允许');
+    assert((await page('window.__allowed')) === 3, '总开关关闭后不应再自动允许');
     ok('可手动关闭：总开关关 → 不再自动放行');
     await page('document.getElementById("mock-deny").click()');
     await sleep(100);
 
-    // 1h. 具体规则识别：全关后仅开 outsideWrite
+    // 1h. 具体规则识别：关闭自动开启开关以隔离，再全关后仅开 outsideWrite
+    await page('window.__DOUBAO_DADDY__.setAutoOnRun(false)');
     await page('window.__DOUBAO_DADDY__.setAll(false)');
     await page('window.__DOUBAO_DADDY__.setRule("outsideWrite", true)');
     await sleep(1600);
     await page('document.getElementById("trigger").click()');
-    await waitFor(async function () { return (await page('window.__allowed')) === 3; }, 6000, 'outsideWrite 自动允许');
+    await waitFor(async function () { return (await page('window.__allowed')) === 4; }, 6000, 'outsideWrite 自动允许');
     ok('规则识别：仅开 outsideWrite 时「本地文件访问」弹窗被自动允许');
 
     // 1i. autoApprove 兜底
@@ -253,10 +270,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('window.__DOUBAO_DADDY__.setRule("autoApprove", true)');
     await sleep(1600);
     await page('document.getElementById("trigger").click()');
-    await waitFor(async function () { return (await page('window.__allowed')) === 4; }, 6000, 'autoApprove 兜底');
+    await waitFor(async function () { return (await page('window.__allowed')) === 5; }, 6000, 'autoApprove 兜底');
     ok('兜底 autoApprove：任何授权弹窗自动允许');
 
-    // 恢复到手动全开，供后续测试
+    // 恢复到默认（自动开启开启 + 手动全开），供后续测试
+    await page('window.__DOUBAO_DADDY__.setAutoOnRun(true)');
     await page('window.__DOUBAO_DADDY__.setAll(true)');
 
     // 1j. 变体弹窗识别：「确定」按钮 + class 关键词（对齐 WorkDaddy「选择登录方式」）
@@ -270,6 +288,12 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('document.getElementById("shadow-btn").click()');
     await waitFor(async function () { return (await page('window.__variantAllowed')) === 2; }, 6000, 'Shadow DOM 弹窗识别');
     ok('Shadow DOM 弹窗：穿透 shadow root 自动点「允许一次」');
+
+    // 1l. 诊断接口：返回完整识别状态，便于真实环境校准
+    const diag = await page('window.__DOUBAO_DADDY__.diagnose()');
+    assert(diag && typeof diag.master === 'boolean' && Array.isArray(diag.scanned), 'diagnose() 应返回状态与扫描列表');
+    assert(typeof diag.autoOnRun === 'boolean' && 'probe' in diag, 'diagnose() 应含 autoOnRun/probe 字段');
+    ok('诊断接口 diagnose() 可用（含按钮扫描 / 弹窗探测 / 日志）');
 
     /* ---------- 2. 面板九标签 ---------- */
     console.log('\n[2] 面板与九标签');
