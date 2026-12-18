@@ -1,5 +1,21 @@
 # 发布到 GitHub 指南
 
+## 已发布状态（2026-12-18）
+
+- 仓库：**https://github.com/GitHub360A/doubao-daddy**（public，默认分支 `main`）
+- Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
+
+| Tag / Release | 安装包附件 | 大小（字节） |
+|---|---|---|
+| v1.3.0 | DoubaoDaddy-Portable-1.3.0.zip | 35,338,122 |
+| v1.2.0 | DoubaoDaddy-Portable-1.2.0.zip | 35,335,570 |
+| v1.1.0 | DoubaoDaddy-Portable-1.1.0.zip | 35,330,294 |
+| v1.0.0 | DoubaoDaddy-Portable-1.0.0.zip | 35,326,912 |
+
+后续版本的发布步骤见下方章节；历史版本均保留，不删除。
+
+## 一、快速发布（初始推送）
+
 仓库已初始化好本地 Git 并完成首次提交，所有版本安装包、文档和脚本都已在版本库内，**随时可以推送**。
 
 ## 一、快速发布
