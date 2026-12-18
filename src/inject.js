@@ -1,0 +1,1865 @@
+'use strict';
+
+/**
+ * 页面侧注入脚本（通过 CDP Runtime.evaluate 注入豆包页面）。
+ *
+ * 重要：pageSide 函数体不能引用 Node 侧的任何变量；配置只能从参数 cfg 拿。
+ * 它是豆包Daddy 在页面里的全部运行时：
+ *  1. 右下角机器人按钮 + 九标签面板（增强/账号/主题/会话/模型/自动化/电脑/关于/设置）
+ *  2. 授权弹窗识别 + 免打扰规则匹配（真正的点击由守护进程 Input.dispatchMouseEvent 完成）
+ *  3. 主题接管（六种外观 + 壁纸）
+ *  4. 输入框增强：暂存提示词 / 快捷短语
+ *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
+ */
+
+const VERSION = '1.3.0';
+
+function pageSide(cfg) {
+  if (window.__DOUBAO_DADDY__) return 'already-injected';
+  cfg = cfg || {};
+
+  var VERSION = '1.3.0';
+  var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
+  var TOKEN = cfg.token || '';
+  var STORE_KEY = 'doubao_daddy_state_v1';
+  var SIZE_KEY = 'doubao_daddy_panel_size_v1';
+  var CFG_VERSION = 3; // 版本 3 起：任务/项目运行时自动开启增强（待命 → 运行中全开 → 结束还原），也支持手动开启
+  var MAX_LOGS = 60;
+
+  /* ============ 免打扰状态（localStorage 持久化） ============
+   * 默认「待命」：没有任务/项目运行时不主动放行。
+   * - 有任务或项目在运行时（页面出现「停止生成/停止回答」等运行信号，或外挂自动化任务在跑）
+   *   且 autoOnRun 开启 → 自动全开总开关 + 5 条规则，结束后还原（autoArmed=true 时才自动还原）。
+   * - 用户手动开启 → 一直保持开启，任务结束也不会被关掉。
+   * - 老版本配置迁移为新的待命默认值，保留历史放行次数。
+   */
+
+  var state = {
+    master: false,
+    rules: { outsideWrite: false, commands: false, bulkDelete: false, systemTools: false, autoApprove: false },
+    autoOnRun: true,   // 有任务/项目在运行时自动开启增强
+    running: false,    // 最近一次检测到的任务/项目运行状态（不持久化）
+    autoArmed: false,  // 当前的全开是否由「运行中自动开启」触发（结束时要还原）
+    prev: null,        // 自动开启前的快照 { master, rules }
+    stats: { autoAllowed: 0, lastAutoAt: 0, lastAutoText: '' },
+    logs: []
+  };
+  var logSeq = 0;
+
+  // 页面出现这些按钮文案即视为「任务/项目运行中」（豆包生成中 / 执行任务 / Agent 运行）
+  var STOP_RUN_RE = /^(停止|停止生成|停止回答|停止响应|停止输出|停止任务|停止运行|停止执行|停止操作|停止思考|终止|终止任务|终止运行|暂停|暂停生成|stop)$/i;
+
+  var DIALOG_HINT = /(授权|权限|允许|访问|同意|确认|是否|运行|执行|工具|命令|写入|读取|删除|继续|本次|始终|危险|风险)/;
+  var KEYWORDS = {
+    outsideWrite: ['文件', '文件夹', '目录', '磁盘', '写入', '保存', '下载', '桌面', '文档', '读取', '上传', 'file', 'path'],
+    commands: ['命令', '终端', '执行', '运行', '脚本', '程序', 'shell', 'bash', 'powershell', 'cmd'],
+    bulkDelete: ['删除', '清理', '回收站', '移除', '批量', '清空', 'delete'],
+    systemTools: ['系统设置', '系统工具', '管理员', '注册表', '服务', '计划任务', 'wsl', 'sudo', '权限']
+  };
+  // 越靠前优先级越高；涵盖豆包/WorkBuddy 类工具常见的所有「同意」文案
+  var ALLOW_LABELS = [
+    '始终允许', '总是允许', '全部允许', '允许全部', '允许一次', '本次允许', '允许本次',
+    '仅此一次', '仅允许一次', '允许并继续', '允许并运行', '允许访问', '确认授权', '同意授权',
+    '授权并继续', '继续并允许', '确定', '好的', '允许', '同意', '授权', '确认', '继续', '运行', '执行',
+    'ok', 'yes', 'allow', 'continue', 'confirm', 'run'
+  ];
+  var ALLOW_PREFIX = /^(允许|同意|授权|确认|继续|运行|执行|始终|总是)/;
+  var DENY_RE = /(拒绝|不同意|不允许|取消|暂不|稍后|关闭|禁止|deny|cancel|reject)/;
+
+  var RULE_DEFS = [
+    { key: 'outsideWrite', label: '沙箱外写文件免确认', desc: '文件读写 / 保存 / 下载类授权弹窗自动允许' },
+    { key: 'commands', label: '常用命令免确认', desc: '执行命令 / 运行程序类弹窗自动允许' },
+    { key: 'bulkDelete', label: '大批量删除免确认', desc: '删除 / 清理 / 回收站类弹窗自动允许' },
+    { key: 'systemTools', label: '系统级工具放行', desc: '系统设置 / 管理员 / 注册表类弹窗自动允许' },
+    { key: 'autoApprove', label: '弹窗自动点「允许」', desc: '兜底开关：任何授权弹窗都自动允许' }
+  ];
+
+  /* ============ 面板运行时状态 ============ */
+
+  var remote = null;
+  var remoteError = '';
+  var ui = { tab: 'enhance', lang: 'zh', toastTimer: null, busy: false, updateInfo: null };
+  var dom = {};
+
+  /* ============ 样式 ============ */
+
+  var CSS_TEXT = [
+    ':host{all:initial}',
+    '.dd-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:12px;line-height:1.5;color:#e6e9ef;}',
+    '.dd-panel{position:relative;box-sizing:border-box;display:none;width:344px;max-height:min(620px,calc(100vh - 120px));background:#161b24;border:1px solid #2a3240;border-radius:14px;box-shadow:0 16px 44px rgba(0,0,0,.55);overflow:hidden;text-align:left;flex-direction:column;}',
+    '.dd-panel.open{display:flex;}',
+    '.dd-resize{position:absolute;left:0;top:0;width:18px;height:18px;cursor:nwse-resize;z-index:7;touch-action:none;opacity:.5;background:linear-gradient(135deg,transparent 46%,#5b6b82 46%,#5b6b82 58%,transparent 58%,transparent 66%,#5b6b82 66%,#5b6b82 78%,transparent 78%);border-top-left-radius:12px;}',
+    '.dd-panel:hover .dd-resize{opacity:1;}',
+    '.dd-edge-l{position:absolute;left:0;top:18px;bottom:18px;width:5px;cursor:ew-resize;z-index:6;touch-action:none;}',
+    '.dd-edge-t{position:absolute;left:18px;right:18px;top:0;height:5px;cursor:ns-resize;z-index:6;touch-action:none;}',
+    'html.dd-resizing,html.dd-resizing *{user-select:none!important;cursor:inherit!important;}',
+    '.dd-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#1c2230;border-bottom:1px solid #2a3240;flex:none;}',
+    '.dd-title{display:flex;align-items:center;gap:8px;}',
+    '.dd-name{font-size:13px;font-weight:700;}',
+    '.dd-badge{font-size:10px;color:#ff8a8f;background:rgba(255,90,95,.15);padding:1px 7px;border-radius:20px;}',
+    '.dd-close{border:none;background:transparent;color:#8b95a7;font-size:13px;cursor:pointer;padding:2px 6px;border-radius:6px;}',
+    '.dd-close:hover{background:#2a3240;color:#fff;}',
+    '.dd-tabs{display:flex;gap:2px;padding:6px 8px;background:#1a202c;border-bottom:1px solid #2a3240;overflow-x:auto;flex:none;scrollbar-width:none;}',
+    '.dd-tabs::-webkit-scrollbar{display:none;}',
+    '.dd-tab{border:none;background:transparent;color:#8b95a7;font-size:11.5px;padding:5px 9px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit;}',
+    '.dd-tab:hover{color:#e6e9ef;background:#232b39;}',
+    '.dd-tab.on{color:#fff;background:linear-gradient(135deg,#ff5a5f,#ff8a5b);font-weight:600;}',
+    '.dd-body{padding:10px 12px 14px;overflow-y:auto;flex:1;min-height:160px;}',
+    '.dd-card{margin:0 0 10px;padding:10px 12px;background:#1c2230;border:1px solid #2a3240;border-radius:10px;}',
+    '.dd-master{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(135deg,rgba(255,90,95,.16),rgba(74,168,255,.06));border-color:rgba(255,90,95,.3);}',
+    '.dd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #232b39;}',
+    '.dd-row:last-child{border-bottom:none;}',
+    '.dd-col{min-width:0;flex:1;}',
+    '.dd-label{font-size:12px;font-weight:600;}',
+    '.dd-desc{font-size:10.5px;color:#8b95a7;margin-top:2px;word-break:break-word;}',
+    '.dd-sw{position:relative;width:36px;height:21px;flex:none;display:inline-block;cursor:pointer;}',
+    '.dd-sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:2;}',
+    '.dd-track{position:absolute;inset:0;background:#39414f;border-radius:20px;transition:.2s;}',
+    '.dd-track::after{content:"";position:absolute;width:15px;height:15px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s;}',
+    '.dd-sw input:checked+.dd-track{background:linear-gradient(135deg,#2ecc71,#1f9e55);}',
+    '.dd-sw input:checked+.dd-track::after{transform:translateX(15px);}',
+    '.dd-btnrow{display:flex;gap:8px;margin:8px 0 0;}',
+    '.dd-btn{flex:1;border:1px solid #2a3240;background:#1c2230;color:#e6e9ef;border-radius:8px;padding:7px 9px;font-size:11.5px;cursor:pointer;font-family:inherit;}',
+    '.dd-btn:hover{border-color:#3c4759;background:#232b39;}',
+    '.dd-btn:disabled{opacity:.45;cursor:not-allowed;}',
+    '.dd-primary{background:linear-gradient(135deg,#ff5a5f,#ff8a5b);border-color:transparent;color:#fff;}',
+    '.dd-danger{color:#ff8a8f;border-color:rgba(255,90,95,.35);}',
+    '.dd-sm{flex:none;padding:3px 8px;font-size:10.5px;border-radius:6px;}',
+    '.dd-stats{font-size:11px;color:#8b95a7;margin:2px 0 6px;}',
+    '.dd-logs{max-height:120px;overflow:auto;font-size:10.5px;margin-top:4px;}',
+    '.dd-litem{display:flex;gap:6px;padding:1px 0;}',
+    '.dd-time{color:#5c6779;flex:none;font-family:ui-monospace,Menlo,Consolas,monospace;}',
+    '.dd-msg{color:#c9d3e3;word-break:break-all;}',
+    '.dd-litem.dd-auto .dd-msg{color:#2ecc71;}',
+    '.dd-litem.dd-info .dd-msg{color:#8b95a7;}',
+    '.dd-empty{color:#5c6779;font-size:11px;padding:4px 0;}',
+    '.dd-fab{width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,#ff5a5f,#ff8a5b);box-shadow:0 6px 18px rgba(255,90,95,.45);display:flex;align-items:center;justify-content:center;padding:0;}',
+    '.dd-wrap.dd-active .dd-fab{box-shadow:0 0 0 3px rgba(46,204,113,.35),0 6px 18px rgba(255,90,95,.45);}',
+    '.dd-toast{position:absolute;right:56px;bottom:8px;max-width:240px;background:#0d1117;border:1px solid #3c4759;color:#e6e9ef;font-size:11px;padding:6px 10px;border-radius:8px;opacity:0;transform:translateY(4px);transition:.2s;pointer-events:none;}',
+    '.dd-toast.show{opacity:1;transform:none;}',
+    '.dd-sec{font-size:11px;color:#8b95a7;margin:10px 0 6px;font-weight:600;letter-spacing:.3px;}',
+    '.dd-sec:first-child{margin-top:0;}',
+    '.dd-inp{width:100%;box-sizing:border-box;background:#121720;border:1px solid #2a3240;color:#e6e9ef;border-radius:7px;padding:6px 8px;font-size:11.5px;font-family:inherit;outline:none;margin-top:5px;}',
+    '.dd-inp:focus{border-color:#ff8a5b;}',
+    '.dd-item{display:flex;align-items:center;gap:8px;padding:7px 8px;background:#121720;border:1px solid #242c3a;border-radius:8px;margin-bottom:6px;}',
+    '.dd-item .dd-col{min-width:0;}',
+    '.dd-item-title{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.dd-item-sub{font-size:10px;color:#8b95a7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.dd-tag{display:inline-block;font-size:9.5px;padding:0 5px;border-radius:4px;background:#2a3240;color:#aab4c5;margin-left:4px;font-weight:400;}',
+    '.dd-tag.on{background:rgba(46,204,113,.18);color:#2ecc71;}',
+    '.dd-tag.warn{background:rgba(255,90,95,.18);color:#ff8a8f;}',
+    '.dd-item-acts{display:flex;gap:4px;flex:none;}',
+    '.dd-chips{display:flex;flex-wrap:wrap;gap:6px;}',
+    '.dd-chip{border:1px solid #2a3240;background:#121720;color:#c9d3e3;border-radius:16px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:inherit;}',
+    '.dd-chip.on{background:linear-gradient(135deg,#ff5a5f,#ff8a5b);color:#fff;border-color:transparent;}',
+    '.dd-inline{display:flex;gap:6px;align-items:center;margin-top:6px;}',
+    '.dd-inline .dd-btn{flex:none;}',
+    '.dd-note{font-size:10.5px;color:#7b8698;background:rgba(74,168,255,.06);border:1px solid rgba(74,168,255,.15);border-radius:8px;padding:6px 8px;margin:6px 0;}',
+    '.dd-pre{font-size:10px;color:#8b95a7;background:#121720;border:1px solid #242c3a;border-radius:6px;padding:5px 7px;margin-top:5px;white-space:pre-wrap;word-break:break-all;max-height:90px;overflow:auto;}',
+    '.dd-err{font-size:10.5px;color:#ff8a8f;margin-bottom:6px;}',
+    '.dd-update{margin-top:10px;padding:9px 11px;border-radius:9px;border:1px solid #2a3240;}',
+    '.dd-update-t{font-size:11.5px;font-weight:600;}',
+    '.dd-update-d{font-size:10.5px;color:#8b95a7;margin-top:3px;line-height:1.5;}',
+    '.dd-has-update{border-color:rgba(255,90,95,.4);background:linear-gradient(135deg,rgba(255,90,95,.12),rgba(74,168,255,.05));}',
+    '.dd-has-update .dd-update-t{color:#ff8a8f;}',
+    '.dd-no-update{border-color:rgba(46,204,113,.3);background:rgba(46,204,113,.06);}',
+    '.dd-no-update .dd-update-t{color:#2ecc71;}',
+    '.dd-update-fail{border-color:rgba(139,149,167,.35);background:rgba(139,149,167,.07);}',
+    '.dd-update-fail .dd-update-t{color:#aab4c5;}'
+  ].join('\n');
+
+  var PAGE_STYLE = [
+    'html.dd-theme #doubao-daddy-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;pointer-events:none;display:block;}',
+    '.dd-fork-btn{margin-left:6px;font-size:10px;padding:1px 7px;border-radius:5px;border:1px solid #3c4759;background:#1c2230;color:#9fb0c8;cursor:pointer;}',
+    '.dd-fork-btn:hover{color:#fff;border-color:#ff8a5b;}'
+  ].join('\n');
+
+  /* ============ 持久化 ============ */
+
+  function load() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { s = null; }
+    // 首次运行：把默认的全自动配置落盘
+    if (!s || typeof s !== 'object') { persist(); return; }
+    // 老版本配置（无版本号）或版本升级：迁移为「待命 + 运行中自动开启」，保留历史放行次数
+    if (s.cfgVersion !== CFG_VERSION) {
+      if (typeof s.autoAllowed === 'number') state.stats.autoAllowed = s.autoAllowed;
+      state.master = false;
+      Object.keys(state.rules).forEach(function (k) { state.rules[k] = false; });
+      state.autoOnRun = true;
+      state.autoArmed = false;
+      state.prev = null;
+      persist();
+      return;
+    }
+    // 恢复配置（含自动开启状态；若上次停在自动开启状态，重新加载后由下一轮 tick 决定继续或还原）
+    if (typeof s.master === 'boolean') state.master = s.master;
+    if (s.rules) Object.keys(state.rules).forEach(function (k) {
+      if (typeof s.rules[k] === 'boolean') state.rules[k] = s.rules[k];
+    });
+    if (typeof s.autoOnRun === 'boolean') state.autoOnRun = s.autoOnRun;
+    if (typeof s.autoArmed === 'boolean') state.autoArmed = s.autoArmed;
+    if (s.prev && typeof s.prev === 'object') {
+      state.prev = { master: !!s.prev.master, rules: {} };
+      Object.keys(state.rules).forEach(function (k) { state.prev.rules[k] = !!(s.prev.rules && s.prev.rules[k]); });
+    }
+    if (typeof s.autoAllowed === 'number') state.stats.autoAllowed = s.autoAllowed;
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        cfgVersion: CFG_VERSION, master: state.master, rules: state.rules,
+        autoOnRun: state.autoOnRun, autoArmed: state.autoArmed, prev: state.prev,
+        autoAllowed: state.stats.autoAllowed
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ============ 面板尺寸持久化 ============ */
+
+  function loadPanelSize() {
+    try {
+      var s = JSON.parse(localStorage.getItem(SIZE_KEY) || 'null');
+      if (s && typeof s.w === 'number' && typeof s.h === 'number') return s;
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+  function savePanelSize(w, h) {
+    try { localStorage.setItem(SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(h) })); } catch (e) { /* ignore */ }
+  }
+  function applyPanelSize(w, h) {
+    if (!dom.panel) return;
+    // 限制在合理范围：宽 300~min(720, 视口-36)，高 260~视口-100
+    var maxW = Math.max(300, Math.min(860, (window.innerWidth || 1200) - 36));
+    var maxH = Math.max(260, (window.innerHeight || 800) - 100);
+    var nw = Math.max(300, Math.min(maxW, w));
+    var nh = Math.max(260, Math.min(maxH, h));
+    dom.panel.style.width = nw + 'px';
+    dom.panel.style.height = nh + 'px';
+    dom.panel.style.maxHeight = 'none';
+  }
+
+  /* ============ 工具 ============ */
+
+  function mk(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function fmtTime(ts) {
+    var d = new Date(ts);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  function fmtDate(ts) {
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  function addLog(kind, msg) {
+    state.logs.push({ id: ++logSeq, t: Date.now(), kind: kind || 'info', msg: String(msg) });
+    if (state.logs.length > MAX_LOGS) state.logs.shift();
+    if (dom.logsEl) renderLocalLogs();
+  }
+
+  function toast(msg) {
+    if (!dom.toast) return;
+    dom.toast.textContent = msg;
+    dom.toast.classList.add('show');
+    clearTimeout(ui.toastTimer);
+    ui.toastTimer = setTimeout(function () { dom.toast.classList.remove('show'); }, 2200);
+  }
+
+  /* ============ 本地 API 客户端 ============ */
+
+  function api(method, path, body) {
+    var opts = { method: method, headers: { 'X-DD-Token': TOKEN } };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    return fetch(API_BASE + path, opts).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        return data;
+      });
+    });
+  }
+
+  function loadRemote(silent) {
+    return api('GET', '/api/state').then(function (data) {
+      remote = data;
+      remoteError = '';
+      if (data.config && data.config.lang) ui.lang = data.config.lang;
+      if (!silent) renderTabs();
+      return data;
+    }).catch(function (e) {
+      remoteError = e.message || String(e);
+      throw e;
+    });
+  }
+
+  /* ============ 页面侧 DOM 工具 ============ */
+
+  function isVisible(e) {
+    if (!e || !e.isConnected) return false;
+    var r = e.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    var s = getComputedStyle(e);
+    if (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false;
+    return true;
+  }
+  function labelOf(e) { return (e.innerText || e.textContent || '').replace(/\s+/g, ''); }
+
+  function findComposer() {
+    var sels = ['textarea', '[contenteditable="true"]', 'input[type="text"]'];
+    for (var i = 0; i < sels.length; i++) {
+      var list = document.querySelectorAll(sels[i]);
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].closest('#doubao-daddy-host')) continue;
+        if (isVisible(list[j])) return list[j];
+      }
+    }
+    return null;
+  }
+
+  function getComposerText() {
+    var c = findComposer();
+    if (!c) return '';
+    return c.tagName === 'TEXTAREA' || c.tagName === 'INPUT' ? c.value : (c.innerText || '');
+  }
+
+  function setComposerText(text) {
+    var c = findComposer();
+    if (!c) return false;
+    text = String(text == null ? '' : text);
+    if (c.tagName === 'TEXTAREA' || c.tagName === 'INPUT') {
+      var proto = c.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(c, text); else c.value = text;
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+      c.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      c.focus();
+      try {
+        var range = document.createRange();
+        range.selectNodeContents(c);
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        if (!document.execCommand('insertText', false, text)) c.textContent = text;
+      } catch (e) { c.textContent = text; }
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return true;
+  }
+
+  function clearComposer() {
+    var c = findComposer();
+    if (!c) return false;
+    if (c.tagName === 'TEXTAREA' || c.tagName === 'INPUT') {
+      var proto = c.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (desc && desc.set) desc.set.call(c, ''); else c.value = '';
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      c.textContent = '';
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    return true;
+  }
+
+  function findSendButton() {
+    var btns = document.querySelectorAll('button, [role="button"]');
+    for (var i = 0; i < btns.length; i++) {
+      if (btns[i].closest('#doubao-daddy-host')) continue;
+      if (!isVisible(btns[i])) continue;
+      var t = labelOf(btns[i]);
+      if (/^(发送|send)$/i.test(t) || /^(发送|send)$/i.test(btns[i].getAttribute('aria-label') || '')) return btns[i];
+    }
+    return null;
+  }
+
+  function sendMessage(text) {
+    if (!setComposerText(text)) return { ok: false, error: '找不到输入框' };
+    var btn = findSendButton();
+    if (btn) { btn.click(); return { ok: true, via: 'button' }; }
+    var c = findComposer();
+    if (c) {
+      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      return { ok: true, via: 'enter' };
+    }
+    return { ok: false, error: '找不到发送按钮' };
+  }
+
+  function listConversations() {
+    var out = [];
+    var seen = {};
+    var nodes = document.querySelectorAll('[data-conv-id], .conversation-item, nav [role="listitem"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.closest('#doubao-daddy-host')) continue;
+      var id = n.getAttribute('data-conv-id') || n.getAttribute('data-id') || '';
+      var title = (n.getAttribute('data-conv-title') || n.textContent || '').trim().replace(/\s+/g, ' ');
+      if (!title) continue;
+      if (!id) id = 'conv-' + title.slice(0, 12);
+      if (seen[id]) continue;
+      seen[id] = 1;
+      out.push({ id: id, title: title.slice(0, 80) });
+    }
+    return out;
+  }
+
+  function getTranscript() {
+    var out = [];
+    var nodes = document.querySelectorAll('[data-message-role], .message-item');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.closest('#doubao-daddy-host')) continue;
+      var role = n.getAttribute('data-message-role') || (n.classList.contains('assistant') ? 'assistant' : 'user');
+      var text = (n.innerText || n.textContent || '').trim();
+      if (text) out.push({ role: role, text: text.slice(0, 4000) });
+    }
+    return out;
+  }
+
+  function scanModels() {
+    var out = [];
+    var seen = {};
+    var nodes = document.querySelectorAll('[data-model-name], [role="option"][data-model]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i].getAttribute('data-model-name') || n.getAttribute('data-model') || (nodes[i].textContent || '').trim();
+      if (n && !seen[n]) { seen[n] = 1; out.push(n); }
+    }
+    if (!out.length) {
+      var sel = document.querySelector('[data-model-trigger], [class*="model-switch"]');
+      if (sel) out.push((sel.textContent || '').trim());
+    }
+    return out;
+  }
+
+  function switchModel(name) {
+    if (!name) return { ok: false, error: '缺少模型名' };
+    function norm(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
+    var want = norm(name);
+    var trigger = document.querySelector('[data-model-trigger]');
+    if (!trigger) return { ok: false, error: '页面上没有模型选择器（真实豆包需按实际 DOM 校准）', found: scanModels() };
+    if (norm(labelOf(trigger)).indexOf(want) !== -1) return { ok: true, already: true };
+    trigger.click();
+    var nodes = document.querySelectorAll('[data-model-name], [role="option"]');
+    var names = [];
+    var exact = null;
+    for (var i = 0; i < nodes.length; i++) {
+      var label = nodes[i].getAttribute('data-model-name') || (nodes[i].textContent || '').trim();
+      names.push(label);
+      if (norm(label) === want && !exact) exact = nodes[i];
+    }
+    if (exact) { exact.click(); return { ok: true, picked: exact.getAttribute('data-model-name') || (exact.textContent || '').trim() }; }
+    for (var j = 0; j < nodes.length; j++) {
+      var lb = nodes[j].getAttribute('data-model-name') || (nodes[j].textContent || '').trim();
+      if (norm(lb).indexOf(want) !== -1 || want.indexOf(norm(lb)) !== -1) {
+        nodes[j].click();
+        return { ok: true, picked: lb };
+      }
+    }
+    return { ok: false, error: '模型列表里没有「' + name + '」', found: names };
+  }
+
+  function startNewChatWith(text) {
+    var btns = document.querySelectorAll('button, [role="button"], a');
+    for (var i = 0; i < btns.length; i++) {
+      if (btns[i].closest('#doubao-daddy-host')) continue;
+      if (/^(新对话|新建对话|开启新对话|new chat)$/i.test(labelOf(btns[i]))) {
+        btns[i].click();
+        break;
+      }
+    }
+    return new Promise(function (resolve) {
+      setTimeout(function () {
+        var r = sendMessage(text);
+        resolve(r.ok ? { ok: true } : r);
+      }, 160);
+    });
+  }
+
+  /* ============ 授权弹窗识别（免打扰） ============ */
+
+  function isOurPanelNode(el) {
+    var n = el;
+    while (n) {
+      if (n === host || (n.id && n.id === 'doubao-daddy-host')) return true;
+      n = n.getRootNode ? n.getRootNode().host : null;
+    }
+    return false;
+  }
+
+  /** 收集页面里所有可点击按钮，穿透 Shadow DOM（豆包/Electron 常用 shadow root 封装弹窗） */
+  function collectClickables() {
+    var out = [];
+    var seen = [];
+    function walk(root, depth) {
+      if (!root || !root.querySelectorAll || depth > 6) return;
+      var nodes;
+      try { nodes = root.querySelectorAll('button, [role="button"], [role="menuitem"], [class*="btn"], [class*="button"]'); }
+      catch (e) { return; }
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        if (seen.indexOf(n) !== -1) continue;
+        seen.push(n);
+        out.push(n);
+      }
+      // 递归进入所有 shadow root
+      var all;
+      try { all = root.querySelectorAll('*'); } catch (e) { all = []; }
+      for (var j = 0; j < all.length; j++) {
+        if (all[j].shadowRoot && seen.indexOf(all[j]) === -1) {
+          seen.push(all[j]);
+          walk(all[j].shadowRoot, depth + 1);
+        }
+      }
+    }
+    walk(document, 0);
+    return out;
+  }
+
+  function dialogContext(btn) {
+    var node = btn;
+    for (var i = 0; i < 12 && node && node !== document.body && node !== document.documentElement; i++) {
+      var text = (node.innerText || node.textContent || '').trim();
+      if (text.length > 0 && text.length <= 4000 && DIALOG_HINT.test(text)) {
+        var role = (node.getAttribute && node.getAttribute('role')) || '';
+        var ariaModal = node.getAttribute && node.getAttribute('aria-modal') === 'true';
+        var cls = typeof node.className === 'string' ? node.className : '';
+        var cs = getComputedStyle(node);
+        var topLayer = false;
+        try { topLayer = !!node.matches(':modal'); } catch (e) { /* ignore */ }
+        var floating = (cs.position === 'fixed' || cs.position === 'absolute') &&
+          (parseInt(cs.zIndex || '0', 10) >= 10 || topLayer);
+        var namedDialog = /dialog|modal|confirm|permission|alert|popup|overlay|auth|grant|mask|message-box/i.test(role + ' ' + cls);
+        if (role === 'dialog' || role === 'alertdialog' || ariaModal || topLayer || floating || namedDialog) {
+          return { node: node, text: text };
+        }
+      }
+      node = node.parentElement || (node.getRootNode && node.getRootNode().host);
+    }
+    return null;
+  }
+
+  function matchRule(text) {
+    var t = String(text || '');
+    if (state.rules.autoApprove) return 'autoApprove';
+    var keys = Object.keys(KEYWORDS);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      if (!state.rules[k]) continue;
+      var kws = KEYWORDS[k];
+      for (var j = 0; j < kws.length; j++) if (t.indexOf(kws[j]) !== -1) return k;
+    }
+    return null;
+  }
+
+  function normLabel(s) {
+    return String(s || '').replace(/[\s:：·…]/g, '').toLowerCase();
+  }
+
+  function findAllowCandidate() {
+    if (!state.master) return null;
+    var btns = collectClickables();
+    var best = null;
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (isOurPanelNode(b)) continue;
+      if (!isVisible(b)) continue;
+      var label = labelOf(b);
+      if (!label || label.length > 18) continue;
+      var nl = normLabel(label);
+      if (DENY_RE.test(nl)) continue;
+      var score = 0;
+      for (var j = 0; j < ALLOW_LABELS.length; j++) {
+        if (nl === normLabel(ALLOW_LABELS[j])) { score = 200 - j; break; }
+      }
+      // 「始终是允许的」「点击允许访问」这类短语，命中开头的关键字也算
+      if (!score && ALLOW_PREFIX.test(label.replace(/\s/g, '')) && label.length <= 12) score = 20;
+      if (!score) continue;
+      var ctx = dialogContext(b);
+      if (!ctx) continue;
+      var rule = matchRule(ctx.text);
+      if (!rule) continue;
+      if (!best || score > best.score) {
+        var r = b.getBoundingClientRect();
+        best = {
+          score: score, rule: rule, label: label,
+          text: ctx.text.replace(/\s+/g, ' ').slice(0, 120),
+          x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
+        };
+      }
+    }
+    if (best) delete best.score;
+    return best;
+  }
+
+  /* ============ 运行中自动开启增强（有任务/项目在跑 → 全开；结束 → 还原） ============ */
+
+  function isAllOn() {
+    return state.master && Object.keys(state.rules).every(function (k) { return state.rules[k]; });
+  }
+
+  function setAllRules(on) {
+    state.master = !!on;
+    Object.keys(state.rules).forEach(function (k) { state.rules[k] = !!on; });
+  }
+
+  /** 判断当前是否有任务/项目在运行（extRunningTasks：守护进程实时传入的自动化运行数） */
+  function detectRunning(extRunningTasks) {
+    // 1) 外挂自身的自动化任务引擎在跑
+    if (typeof extRunningTasks === 'number' && extRunningTasks > 0) return true;
+    if (remote && remote.runtime && Number(remote.runtime.runningTasks) > 0) return true;
+    // 2) 页面上出现「停止生成 / 停止回答 / 停止任务 / Stop」等按钮 → 豆包正在生成或执行任务
+    var btns = document.querySelectorAll('button, [role="button"], [aria-label]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.closest && b.closest('#doubao-daddy-host')) continue;
+      if (!isVisible(b)) continue;
+      var label = labelOf(b) || String(b.getAttribute('aria-label') || '').replace(/\s+/g, '');
+      if (label && label.length <= 12 && STOP_RUN_RE.test(label)) return true;
+    }
+    // 3) 明确的运行中标记（aria-busy / data-running / data-streaming）
+    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"]');
+    for (var j = 0; j < marks.length; j++) {
+      if (marks[j].closest && marks[j].closest('#doubao-daddy-host')) continue;
+      if (isVisible(marks[j])) return true;
+    }
+    return false;
+  }
+
+  /** 用户手动改动总开关/规则时调用：此后不再由自动逻辑接管 */
+  function manualOverride() {
+    state.autoArmed = false;
+    state.prev = null;
+  }
+
+  /**
+   * 每次轮询调用：状态迁移时自动开关增强。
+   * 返回 { running, changed, master, autoArmed }
+   */
+  function autoEnhanceTick(extRunningTasks) {
+    var r = detectRunning(extRunningTasks);
+    var changed = false;
+    if (r === state.running) return { running: r, changed: false, master: state.master, autoArmed: state.autoArmed };
+    state.running = r;
+    if (r) {
+      // 开始运行：自动开关开启且当前不是全开 → 快照当前设置并全开
+      if (state.autoOnRun && !isAllOn()) {
+        state.prev = { master: state.master, rules: {} };
+        Object.keys(state.rules).forEach(function (k) { state.prev.rules[k] = state.rules[k]; });
+        setAllRules(true);
+        state.autoArmed = true;
+        addLog('info', '检测到任务/项目开始运行：已自动开启增强（全自动放行）');
+        changed = true;
+      }
+    } else if (state.autoArmed) {
+      // 运行结束且当前全开是自动触发的 → 还原到自动开启前的设置（默认全关）
+      var pv = state.prev || { master: false, rules: {} };
+      state.master = !!pv.master;
+      Object.keys(state.rules).forEach(function (k) { state.rules[k] = !!(pv.rules && pv.rules[k]); });
+      state.autoArmed = false;
+      state.prev = null;
+      addLog('info', '任务/项目已结束：已自动还原增强设置');
+      changed = true;
+    }
+    if (changed) {
+      persist();
+      syncLocalDom();
+      if (panel && panel.classList.contains('open') && ui.tab === 'enhance') {
+        try { renderActive(); } catch (e) { /* ignore */ }
+      }
+    }
+    return { running: r, changed: changed, master: state.master, autoArmed: state.autoArmed };
+  }
+
+  function markAuto(rule, text) {
+    state.stats.autoAllowed++;
+    state.stats.lastAutoAt = Date.now();
+    state.stats.lastAutoText = String(text || '').slice(0, 80);
+    addLog('auto', '⚡ 自动放行 [' + rule + ']：' + state.stats.lastAutoText);
+    persist();
+    syncLocal();
+    return true;
+  }
+
+  /** 异常中断续接：找「继续生成 / 重试」按钮（带中断/错误上下文） */
+  function findContinueCandidate() {
+    var btns = document.querySelectorAll('button, [role="button"]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.closest('#doubao-daddy-host')) continue;
+      if (!isVisible(b)) continue;
+      var label = labelOf(b);
+      if (!/^(继续|继续生成|重试|重新生成|Continue)$/i.test(label)) continue;
+      var r = b.getBoundingClientRect();
+      var ctxEl = b.closest('[data-interrupted], .interrupted, .stream-error, [data-error]');
+      var text = '';
+      if (ctxEl) text = (ctxEl.innerText || '').replace(/\s+/g, ' ').slice(0, 120);
+      else {
+        var p = b.parentElement;
+        if (p) text = (p.innerText || '').replace(/\s+/g, ' ').slice(0, 120);
+      }
+      if (/interrupted|stream-error|data-error/.test('') && !ctxEl) {
+        // 无上下文标记时，只接受「继续生成/重试」文案本身，避免误点普通按钮
+      }
+      return {
+        label: label, text: text || label,
+        x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
+      };
+    }
+    return null;
+  }
+
+  function markAutoContinue(text) {
+    addLog('auto', '↻ 自动续接：' + String(text || '').slice(0, 60));
+    return true;
+  }
+
+  /* ============ 主题接管 ============ */
+
+  function ensurePageStyle() {
+    if (document.getElementById('doubao-daddy-page-style')) return;
+    var s = document.createElement('style');
+    s.id = 'doubao-daddy-page-style';
+    s.textContent = PAGE_STYLE;
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+  function applyTheme(payload) {
+    payload = payload || {};
+    ensurePageStyle();
+    var styleEl = document.getElementById('doubao-daddy-theme');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'doubao-daddy-theme';
+      (document.head || document.documentElement).appendChild(styleEl);
+    }
+    styleEl.textContent = payload.css || '';
+    if (payload.takeOver) document.documentElement.classList.add('dd-theme');
+    else document.documentElement.classList.remove('dd-theme');
+
+    var old = document.getElementById('doubao-daddy-wallpaper');
+    if (payload.video && payload.video.value) {
+      if (!old) {
+        old = document.createElement('video');
+        old.id = 'doubao-daddy-wallpaper';
+        old.autoplay = true;
+        old.muted = true;
+        old.loop = true;
+        old.setAttribute('playsinline', '');
+        (document.body || document.documentElement).appendChild(old);
+      }
+      if (old.getAttribute('src') !== payload.video.value) old.setAttribute('src', payload.video.value);
+    } else if (old) {
+      old.remove();
+    }
+    return true;
+  }
+
+  /* ============ 增强：输入框按钮（暂存 / 快捷短语）+ 分叉按钮 ============ */
+
+  var composerBar = null;
+
+  function enhanceComposer() {
+    if (!remote) return;
+    var on = remote.enhance && (remote.enhance.stagedPrompt || remote.enhance.quickPhrases);
+    var composer = findComposer();
+    if (!on || !composer) {
+      if (composerBar) { composerBar.remove(); composerBar = null; }
+      return;
+    }
+    if (composerBar && composerBar.isConnected) return;
+    var bar = document.createElement('div');
+    bar.id = 'doubao-daddy-composer-bar';
+    bar.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:6px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;';
+    if (remote.enhance.stagedPrompt) {
+      var b1 = document.createElement('button');
+      b1.textContent = '暂存';
+      b1.title = '把当前草稿暂存到待发送队列';
+      b1.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3c4759;background:#1c2230;color:#c9d3e3;cursor:pointer;';
+      b1.addEventListener('click', function () {
+        var text = getComposerText().trim();
+        if (!text) { toast('草稿为空，无需暂存'); return; }
+        api('POST', '/api/staged', { action: 'push', text: text, conversation: location.pathname }).then(function () {
+          clearComposer();
+          toast('已暂存 ' + text.length + ' 字，可在面板「增强」里发送');
+          loadRemote(true).then(function () { if (ui.tab === 'enhance') renderActive(); }).catch(function () {});
+        }).catch(function (e) { toast('暂存失败：' + e.message); });
+      });
+      bar.appendChild(b1);
+    }
+    if (remote.enhance.quickPhrases) {
+      var b2 = document.createElement('button');
+      b2.textContent = '快捷语';
+      b2.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3c4759;background:#1c2230;color:#c9d3e3;cursor:pointer;';
+      b2.addEventListener('click', function (e) {
+        e.stopPropagation();
+        showPhraseMenu(b2);
+      });
+      bar.appendChild(b2);
+    }
+    (document.body || document.documentElement).appendChild(bar);
+    composerBar = bar;
+    positionComposerBar();
+  }
+
+  function positionComposerBar() {
+    if (!composerBar) return;
+    var c = findComposer();
+    if (!c) { composerBar.style.display = 'none'; return; }
+    var r = c.getBoundingClientRect();
+    composerBar.style.display = 'flex';
+    composerBar.style.left = Math.max(8, r.left - 4) + 'px';
+    composerBar.style.top = Math.max(8, r.top - 30) + 'px';
+  }
+
+  var phraseMenu = null;
+  function showPhraseMenu(anchor) {
+    if (phraseMenu) { phraseMenu.remove(); phraseMenu = null; return; }
+    var phrases = (remote && remote.phrases) || [];
+    var menu = document.createElement('div');
+    menu.id = 'doubao-daddy-phrase-menu';
+    menu.style.cssText = 'position:fixed;z-index:2147483647;background:#161b24;border:1px solid #2a3240;border-radius:10px;padding:6px;min-width:180px;max-width:260px;max-height:220px;overflow:auto;box-shadow:0 12px 34px rgba(0,0,0,.5);font-family:-apple-system,"PingFang SC",sans-serif;';
+    var r = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(8, r.left) + 'px';
+    menu.style.top = Math.max(8, r.top - 8) + 'px';
+    menu.style.transform = 'translateY(-100%)';
+    if (!phrases.length) {
+      var empty = document.createElement('div');
+      empty.textContent = '还没有快捷短语，去面板「增强」添加';
+      empty.style.cssText = 'font-size:11px;color:#8b95a7;padding:6px 8px;';
+      menu.appendChild(empty);
+    }
+    phrases.forEach(function (p) {
+      var item = document.createElement('button');
+      item.textContent = p.title || p.text;
+      item.title = p.text;
+      item.style.cssText = 'display:block;width:100%;text-align:left;border:none;background:transparent;color:#e6e9ef;font-size:11.5px;padding:6px 8px;border-radius:7px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;';
+      item.addEventListener('mouseenter', function () { item.style.background = '#232b39'; });
+      item.addEventListener('mouseleave', function () { item.style.background = 'transparent'; });
+      item.addEventListener('click', function () {
+        var cur = getComposerText();
+        setComposerText(p.text + (cur ? '\n' + cur : ''));
+        menu.remove(); phraseMenu = null;
+        var c = findComposer(); if (c) c.focus();
+      });
+      menu.appendChild(item);
+    });
+    document.body.appendChild(menu);
+    phraseMenu = menu;
+    setTimeout(function () {
+      var off = function (ev) { if (menu && !menu.contains(ev.target)) { menu.remove(); phraseMenu = null; document.removeEventListener('mousedown', off, true); } };
+      document.addEventListener('mousedown', off, true);
+    }, 0);
+  }
+
+  /** 在助手消息上加「分叉」按钮（增强页 sessionFork 开启时） */
+  function enhanceForkButtons() {
+    if (!remote || !remote.enhance || !remote.enhance.sessionFork) return;
+    ensurePageStyle();
+    var nodes = document.querySelectorAll('[data-message-role="assistant"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = nodes[i];
+      if (n.querySelector('.dd-fork-btn')) continue;
+      (function (node) {
+        var btn = document.createElement('button');
+        btn.className = 'dd-fork-btn';
+        btn.textContent = '⑂ 从此分叉';
+        btn.title = '复制到这条回复为止的对话，在新会话里继续';
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var all = getTranscript();
+          var idx = -1;
+          var allNodes = Array.prototype.slice.call(document.querySelectorAll('[data-message-role], .message-item'));
+          var pos = allNodes.indexOf(node);
+          var seen = 0;
+          var collected = [];
+          for (var k = 0; k < allNodes.length; k++) {
+            if (allNodes[k].closest('#doubao-daddy-host')) continue;
+            collected.push({ role: allNodes[k].getAttribute('data-message-role') || 'user', text: (allNodes[k].innerText || '').trim() });
+            if (k === pos) break;
+          }
+          api('POST', '/api/sessions', { action: 'fork', messages: collected }).then(function () {
+            toast('已在新会话中分叉（保留到该回复为止的内容）');
+          }).catch(function (err) { toast('分叉失败：' + err.message); });
+        });
+        node.appendChild(btn);
+      })(n);
+    }
+  }
+
+  /* ============ 面板 UI ============ */
+
+  var TABS = [
+    { key: 'enhance', zh: '增强', en: 'Enhance' },
+    { key: 'accounts', zh: '账号', en: 'Accounts' },
+    { key: 'theme', zh: '主题', en: 'Theme' },
+    { key: 'sessions', zh: '会话', en: 'Sessions' },
+    { key: 'models', zh: '模型', en: 'Models' },
+    { key: 'automations', zh: '自动化', en: 'Automation' },
+    { key: 'computer', zh: '电脑', en: 'Computer' },
+    { key: 'about', zh: '关于', en: 'About' },
+    { key: 'settings', zh: '设置', en: 'Settings' }
+  ];
+
+  function L(zh, en) { return ui.lang === 'en' ? en : zh; }
+
+  var host = document.createElement('div');
+  host.id = 'doubao-daddy-host';
+  host.setAttribute('data-doubao-daddy', '1');
+  host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;';
+
+  var shadow = host.attachShadow({ mode: 'open' });
+  var styleEl = document.createElement('style');
+  styleEl.textContent = CSS_TEXT;
+  shadow.appendChild(styleEl);
+
+  var wrap = mk('div', 'dd-wrap');
+  var panel = mk('div', 'dd-panel');
+
+  var head = mk('div', 'dd-head');
+  var titleBox = mk('div', 'dd-title');
+  titleBox.appendChild(mk('span', 'dd-name', '豆包Daddy'));
+  var verBadge = mk('span', 'dd-badge', 'v' + VERSION);
+  titleBox.appendChild(verBadge);
+  var closeBtn = mk('button', 'dd-close', '✕');
+  closeBtn.setAttribute('title', '收起面板');
+  head.appendChild(titleBox);
+  head.appendChild(closeBtn);
+  panel.appendChild(head);
+
+  var tabBar = mk('div', 'dd-tabs');
+  panel.appendChild(tabBar);
+
+  var body = mk('div', 'dd-body');
+  panel.appendChild(body);
+
+  var toastEl = mk('div', 'dd-toast');
+  panel.appendChild(toastEl);
+
+  // 「选择登录方式」对话框（对齐 WorkDaddy），默认隐藏
+  var loginModal = mk('div', 'dd-login-modal');
+  loginModal.style.cssText = 'display:none;position:fixed;inset:0;z-index:2147483000;align-items:center;justify-content:center;background:rgba(0,0,0,.5);padding:16px;';
+  loginModal.innerHTML =
+    '<div class="dd-login-card" style="width:100%;max-width:320px;background:#1c2230;border:1px solid #3a4354;border-radius:14px;padding:18px 18px 14px;box-shadow:0 18px 50px rgba(0,0,0,.6);">' +
+      '<div style="font-size:14px;font-weight:700;color:#e6e9ef;margin-bottom:12px">' + L('选择登录方式', 'Choose sign-in mode') + '</div>' +
+      '<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #3a4354;border-radius:10px;margin-bottom:8px;cursor:pointer">' +
+        '<input type="radio" name="dd-login-mode" value="fakeExit" checked style="margin-top:3px">' +
+        '<span style="display:block"><b style="font-size:12.5px;color:#e6e9ef">' + L('假退出（推荐）', 'Soft exit (recommended)') + '</b>' +
+        '<small style="display:block;color:#8b95a7;font-size:11px;line-height:1.5;margin-top:3px">' + L('不让当前账号登录身份过期：先备份当前登录态，再退出到登录页登录新账号，之后可随时切回旧账号。', 'Backs up the current session first so it never expires, then signs out to the login page. You can switch back anytime.') + '</small></span>' +
+      '</label>' +
+      '<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #2a3240;border-radius:10px;margin-bottom:14px;cursor:pointer">' +
+        '<input type="radio" name="dd-login-mode" value="incognito" style="margin-top:3px">' +
+        '<span style="display:block"><b style="font-size:12.5px;color:#e6e9ef">' + L('无痕登录', 'Incognito sign-in') + '</b>' +
+        '<small style="display:block;color:#8b95a7;font-size:11px;line-height:1.5;margin-top:3px">' + L('不退出当前账号：在无痕窗口完成新账号授权后，回来点「备份当前账号」收录即可。', 'Keeps the current account signed in. Authorize the new account in a private window, then come back and back it up.') + '</small></span>' +
+      '</label>' +
+      '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+        '<button class="dd-btn dd-sm" data-act="login-cancel">' + L('取消', 'Cancel') + '</button>' +
+        '<button class="dd-btn dd-sm dd-primary" data-act="login-confirm">' + L('确定', 'OK') + '</button>' +
+      '</div>' +
+    '</div>';
+  shadow.appendChild(loginModal);
+  dom.loginModal = loginModal;
+
+  // 缩放控件：左上角斜向手柄 + 左边缘 + 上边缘（面板贴右下角，向左上扩展）
+  var resizeHandle = mk('div', 'dd-resize');
+  resizeHandle.setAttribute('title', L('拖动调整面板大小', 'Drag to resize panel'));
+  var edgeL = mk('div', 'dd-edge-l');
+  var edgeT = mk('div', 'dd-edge-t');
+  panel.appendChild(resizeHandle);
+  panel.appendChild(edgeL);
+  panel.appendChild(edgeT);
+  dom.panel = panel;
+  // 恢复上次保存的尺寸
+  var savedSize = loadPanelSize();
+  if (savedSize) applyPanelSize(savedSize.w, savedSize.h);
+  try {
+    var cachedUpdate = JSON.parse(localStorage.getItem('doubao_daddy_update_info') || 'null');
+    if (cachedUpdate && cachedUpdate.checkedAt) ui.updateInfo = cachedUpdate;
+  } catch (e) { /* ignore */ }
+
+  var fab = mk('button', 'dd-fab');
+  fab.setAttribute('title', '豆包Daddy · 点击展开面板');
+  fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>';
+
+  wrap.appendChild(panel);
+  wrap.appendChild(fab);
+  shadow.appendChild(wrap);
+  dom.toast = toastEl;
+
+  loginModal.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!b) {
+      if (e.target === loginModal) loginModal.style.display = 'none';
+      return;
+    }
+    var act = b.getAttribute('data-act');
+    if (act === 'login-cancel') { loginModal.style.display = 'none'; return; }
+    if (act === 'login-confirm') {
+      var picked = loginModal.querySelector('input[name="dd-login-mode"]:checked');
+      var mode = picked ? picked.value : 'fakeExit';
+      loginModal.style.display = 'none';
+      var nm2 = (body.querySelector('#dd-acc-name') || {}).value || '';
+      api('POST', '/api/accounts', { action: 'login', mode: mode, name: nm2.trim() || undefined })
+        .then(function (r) {
+          toast(r.message || L('已切换登录方式', 'Sign-in mode applied'));
+          setTimeout(loadRemote, 400);
+        })
+        .catch(function (err) { toast('失败：' + (err && err.message ? err.message : err)); });
+      return;
+    }
+  });
+
+  tabBar.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.dd-tab') : null;
+    if (!b) return;
+    ui.tab = b.getAttribute('data-tab');
+    renderTabs();
+    if (!remote) {
+      loadRemote().then(renderActive).catch(renderActive);
+    } else renderActive();
+  });
+
+  fab.addEventListener('click', function () {
+    var opening = !panel.classList.contains('open');
+    panel.classList.toggle('open');
+    if (opening) {
+      loadRemote(true).then(function () { renderTabs(); renderActive(); }).catch(function () { renderTabs(); renderActive(); });
+      api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
+    }
+  });
+  closeBtn.addEventListener('click', function () { panel.classList.remove('open'); });
+
+  /* ---------- 面板拖拽缩放 ----------
+   * 面板锚定在视口右下角：向左拖 = 变宽，向上拖 = 变高。
+   * 用 pointer 事件统一鼠标 / 触摸；拖动时禁止选中文本，松手后持久化尺寸。
+   */
+  function beginResize(mode, e) {
+    if (!dom.panel) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var rect = dom.panel.getBoundingClientRect();
+    var startX = e.clientX, startY = e.clientY;
+    var startW = rect.width, startH = rect.height;
+    var curW = startW, curH = startH;
+    document.documentElement.classList.add('dd-resizing');
+    function onMove(ev) {
+      var dx = ev.clientX - startX; // 向左为负
+      var dy = ev.clientY - startY; // 向上为负
+      if (mode === 'corner' || mode === 'left') curW = startW - dx;
+      if (mode === 'corner' || mode === 'top') curH = startH - dy;
+      applyPanelSize(curW, curH);
+    }
+    function onUp() {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      document.documentElement.classList.remove('dd-resizing');
+      var finalRect = dom.panel.getBoundingClientRect();
+      savePanelSize(finalRect.width, finalRect.height);
+    }
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
+  }
+  resizeHandle.addEventListener('pointerdown', function (e) { beginResize('corner', e); });
+  edgeL.addEventListener('pointerdown', function (e) { beginResize('left', e); });
+  edgeT.addEventListener('pointerdown', function (e) { beginResize('top', e); });
+
+  function renderTabs() {
+    if (!tabBar) return;
+    tabBar.innerHTML = TABS.map(function (t) {
+      return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
+    }).join('');
+  }
+
+  function renderActive() {
+    if (!body) return;
+    if (remoteError && !remote) {
+      body.innerHTML = '<div class="dd-err">本地服务未连接：' + esc(remoteError) + '</div>' +
+        '<div class="dd-desc">确认已运行 <code>doubao-daddy start/attach</code>，本地 API ' + esc(API_BASE) + '</div>' +
+        '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="reload">重试连接</button></div>';
+      bindDelegates();
+      return;
+    }
+    if (!remote) { body.innerHTML = '<div class="dd-empty">加载中…</div>'; return; }
+    var fn = RENDER[ui.tab] || RENDER.enhance;
+    body.innerHTML = fn();
+    bindDelegates();
+    if (ui.tab === 'enhance') { syncLocalDom(); renderLocalLogs(); }
+  }
+
+  function bindDelegates() {
+    if (body.__ddBound) return;
+    body.__ddBound = true;
+    body.addEventListener('click', onBodyClick);
+    body.addEventListener('change', onBodyChange);
+  }
+
+  function sw(act, checked, attrs) {
+    return '<label class="dd-sw"><input type="checkbox" data-act="' + act + '"' + (attrs || '') + (checked ? ' checked' : '') + '><span class="dd-track"></span></label>';
+  }
+
+  /* ---------- 各标签渲染 ---------- */
+
+  function triggerSummary(t) {
+    var tr = (t && t.trigger) || {};
+    if (tr.type === 'manual') return L('手动', 'Manual');
+    if (tr.type === 'interval') return L('每 ', 'Every ') + (tr.minutes || 30) + L(' 分钟', ' min');
+    if (tr.type === 'daily') return L('每天 ', 'Daily ') + (tr.time || '');
+    if (tr.type === 'weekly') return L('每周 ', 'Weekly ') + ((tr.days || []).join(',')) + ' ' + (tr.time || '');
+    if (tr.type === 'monthly') return L('每月 ', 'Monthly ') + (tr.day || 1) + L(' 日 ', ' ') + (tr.time || '');
+    if (tr.type === 'event') return L('事件 ', 'Event ') + (tr.event || '');
+    return tr.type;
+  }
+
+  var RENDER = {};
+
+  RENDER.enhance = function () {
+    var e = remote.enhance || {};
+    var r = state.rules;
+    var allOn = state.master && Object.keys(r).every(function (k) { return r[k]; });
+    var h = '';
+    var bannerText, bannerColor;
+    if (allOn && state.autoArmed) {
+      bannerText = L('● 任务/项目运行中：已自动开启全自动，授权弹窗将自动点「允许」，无需手动操作。', '● Task/project running: full auto enabled automatically, permission dialogs are auto-approved.');
+      bannerColor = '#7fe0a6';
+    } else if (allOn) {
+      bannerText = L('● 全自动已手动开启：授权弹窗将自动点「允许」，无需手动操作。', '● Full auto enabled manually: permission dialogs are auto-approved.');
+      bannerColor = '#7fe0a6';
+    } else if (state.autoOnRun) {
+      bannerText = L('○ 待命中：有任务或项目在运行时将自动开启全自动；平时也可以点下方开关手动开启。', '○ Standby: full auto turns on automatically when a task/project runs; you can also enable it manually below.');
+      bannerColor = '#8ab4ff';
+    } else {
+      bannerText = L('○ 增强已关闭：自动开启已停用，授权弹窗需手动确认。', '○ Enhance is off: permission dialogs need manual confirmation.');
+      bannerColor = '#ffb27a';
+    }
+    h += '<div class="dd-note" style="border-color:' + (allOn ? 'rgba(46,204,113,.35)' : 'rgba(138,180,255,.25)') + ';color:' + bannerColor + '">' + bannerText + '</div>';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('任务/项目运行时自动开启', 'Auto-enable when task/project runs') + '</div><div class="dd-desc">' + L('检测到有任务或项目在运行时自动全开以下规则，结束后还原；平时也可手动开启', 'Auto-enable all rules while a task/project is running, restore when finished') + '</div></div>' + sw('nd-auto', state.autoOnRun) + '</div></div>';
+    h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('免打扰模式', 'No-disturb mode') + '</div><div class="dd-desc">' + L('总开关：手动开启后一直生效，也受运行自动开启控制', 'Master switch: manual ON stays on; also toggled by auto-run mode') + '</div></div>' +
+      sw('nd-master', state.master) + '</div>';
+
+    h += '<div class="dd-card">';
+    RULE_DEFS.forEach(function (d) {
+      h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L(d.label, d.key) + '</div><div class="dd-desc">' + L(d.desc, d.key) + '</div></div>' + sw('nd-rule', r[d.key], ' data-rule="' + d.key + '"') + '</div>';
+    });
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="nd-all">' + (state.master && Object.keys(r).every(function (k) { return r[k]; }) ? L('全部关闭', 'Disable all') : L('全部开启', 'Enable all')) + '</button>' +
+      '<button class="dd-btn" data-act="nd-clear">' + L('清空记录', 'Clear logs') + '</button></div>';
+    h += '<div class="dd-stats" data-el="stats">' + L('已自动放行 ', 'Auto-allowed ') + state.stats.autoAllowed + L(' 次', '') + '</div>';
+    h += '<div class="dd-logs" data-el="logs"></div>';
+    h += '</div>';
+
+    h += '<div class="dd-sec">' + L('其他增强', 'More') + '</div>';
+    h += '<div class="dd-card">';
+    var rows = [
+      ['autoContinue', L('异常中断自动续接', 'Auto-continue interrupted reply'), L('检测到「继续生成/重试」按钮时自动点击（由守护进程执行）', 'Auto-click Continue/Retry when reply is interrupted')],
+      ['sessionFork', L('会话分支按钮', 'Fork button on replies'), L('在每条助手回复旁加「从此分叉」，复制到该回复并开新会话', 'Add a Fork button on each assistant reply')],
+      ['stagedPrompt', L('暂存提示词', 'Staged prompts'), L('输入框旁加「暂存」按钮，草稿进待发送队列', 'Stage composer drafts into a queue')],
+      ['quickPhrases', L('快捷短语', 'Quick phrases'), L('输入框旁加「快捷语」菜单，一键插入常用语', 'Quick-insert saved phrases next to composer')],
+      ['autoCopyOnSwitch', L('切换账号时复制会话', 'Copy sessions on account switch'), L('切换账号后自动把关键会话接续到新账号', 'Continue key sessions after switching account')]
+    ];
+    rows.forEach(function (row) {
+      h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + row[1] + '</div><div class="dd-desc">' + row[2] + '</div></div>' +
+        sw('enh-toggle', !!e[row[0]], ' data-key="' + row[0] + '"') + '</div>';
+    });
+    h += '</div>';
+
+    // 暂存队列
+    h += '<div class="dd-sec">' + L('暂存提示词队列', 'Staged prompts') + ' (' + (remote.staged || []).length + ')</div>';
+    if (!(remote.staged || []).length) h += '<div class="dd-empty">' + L('暂无暂存草稿', 'No staged drafts') + '</div>';
+    (remote.staged || []).forEach(function (st) {
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-sub">' + fmtDate(st.createdAt) + ' · ' + esc(String(st.conversation || '').slice(0, 24)) + '</div><div class="dd-item-title">' + esc(st.text.slice(0, 80)) + '</div></div>' +
+        '<div class="dd-item-acts"><button class="dd-btn dd-sm dd-primary" data-act="staged-send" data-id="' + esc(st.id) + '">' + L('发送', 'Send') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="staged-del" data-id="' + esc(st.id) + '">✕</button></div></div>';
+    });
+
+    // 快捷短语
+    h += '<div class="dd-sec">' + L('快捷短语', 'Quick phrases') + ' (' + (remote.phrases || []).length + ')</div>';
+    (remote.phrases || []).forEach(function (p) {
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(p.title || p.text) + '</div><div class="dd-item-sub">' + esc(p.text) + '</div></div>' +
+        '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="phrase-use" data-id="' + esc(p.id) + '">' + L('插入', 'Insert') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="phrase-del" data-id="' + esc(p.id) + '">✕</button></div></div>';
+    });
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-phrase-input" placeholder="' + L('输入常用语，回车/点添加', 'New quick phrase') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="phrase-add">' + L('添加', 'Add') + '</button></div>';
+    return h;
+  };
+
+  RENDER.accounts = function () {
+    var list = remote.accounts || [];
+    var u = remote.usage || {};
+    var h = '';
+    h += '<div class="dd-note">' + L('豆包适配：账号 = 本机豆包登录态快照（cookie + localStorage）。豆包没有公开的积分/签到接口，这里展示本机今日用量统计。', 'Doubao adaptation: an account = local login snapshot (cookies + localStorage). Doubao has no public credits API; local daily usage is shown instead.') + '</div>';
+    h += '<div class="dd-stats">' + L('本机今日：消息 ', 'Today: messages ') + (u.messages || 0) + L(' 条 · 自动放行 ', ' · auto-allowed ') + (u.autoAllows || 0) + L(' · 自动续接 ', ' · auto-continue ') + (u.autoContinues || 0) + '</div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-acc-name" placeholder="' + L('账号备注（可选）', 'Account label (optional)') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="acc-capture">' + L('备份当前账号', 'Backup current') + '</button></div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><button class="dd-btn dd-sm" data-act="acc-login" style="width:100%">＋ ' + L('登录新账号（选择登录方式）', 'Log in another account (choose mode)') + '</button></div>';
+
+    h += '<div class="dd-sec">' + L('已备份账号', 'Saved accounts') + ' (' + list.length + ')</div>';
+    if (!list.length) h += '<div class="dd-empty">' + L('还没有备份，点上面的「备份当前账号」', 'No accounts backed up yet') + '</div>';
+    list.forEach(function (a) {
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(a.name) + (a.active ? '<span class="dd-tag on">' + L('当前', 'active') + '</span>' : '') + '</div>' +
+        '<div class="dd-item-sub">' + fmtDate(a.createdAt) + ' · cookie ' + (a.cookieCount || 0) + (a.note ? ' · ' + esc(a.note) : '') + '</div></div>' +
+        '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="acc-switch" data-id="' + esc(a.id) + '">' + L('切换', 'Switch') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="acc-rename" data-id="' + esc(a.id) + '">' + L('改名', 'Rename') + '</button>' +
+        '<button class="dd-btn dd-sm dd-danger" data-act="acc-del" data-id="' + esc(a.id) + '">✕</button></div></div>';
+    });
+
+    h += '<div class="dd-sec">' + L('账号导入导出（加密）', 'Import / export (encrypted)') + '</div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-acc-pwd" type="password" placeholder="' + L('导出/导入密码', 'Password') + '" style="margin-top:0"><button class="dd-btn dd-sm" data-act="acc-export">' + L('导出', 'Export') + '</button></div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-acc-file" type="file" accept=".json,application/json" style="margin-top:0;font-size:10px"><button class="dd-btn dd-sm" data-act="acc-import">' + L('导入', 'Import') + '</button></div>';
+    return h;
+  };
+
+  RENDER.theme = function () {
+    var th = remote.theme || {};
+    var meta = remote.themeMeta || { modes: {}, presets: {} };
+    var modes = [
+      ['system', '跟随系统', 'System'], ['light', '浅色', 'Light'], ['dark', '深色', 'Dark'],
+      ['green', '护眼绿', 'Green'], ['purple', '赛博紫', 'Purple'], ['glass', '毛玻璃', 'Glass']
+    ];
+    var w = th.wallpaper || { type: 'none', value: '' };
+    var h = '';
+    h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('接管主题', 'Take over theme') + '</div><div class="dd-desc">' + L('关闭后恢复豆包原生外观', 'Turn off to restore native look') + '</div></div>' + sw('th-takeover', !!th.takeOver) + '</div>';
+    h += '<div class="dd-sec">' + L('外观', 'Appearance') + '</div><div class="dd-chips">';
+    modes.forEach(function (m) {
+      h += '<button class="dd-chip' + (th.mode === m[0] ? ' on' : '') + '" data-act="th-mode" data-mode="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-sec">' + L('壁纸 · 预设', 'Wallpaper · presets') + '</div><div class="dd-chips">';
+    h += '<button class="dd-chip' + (w.type === 'none' ? ' on' : '') + '" data-act="th-wp" data-type="none" data-value="">' + L('无', 'None') + '</button>';
+    Object.keys(meta.presets || {}).forEach(function (k) {
+      h += '<button class="dd-chip' + (w.type === 'preset' && w.value === k ? ' on' : '') + '" data-act="th-wp" data-type="preset" data-value="' + k + '">' + esc(meta.presets[k].label) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-sec">' + L('壁纸 · 图片 / 视频 URL', 'Wallpaper · image / video URL') + '</div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-wp-url" placeholder="https://…jpg / .mp4" value="' + esc(w.type === 'image' || w.type === 'video' ? w.value : '') + '" style="margin-top:0"></div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="th-wp-img">' + L('设为图片壁纸', 'Use image') + '</button><button class="dd-btn" data-act="th-wp-video">' + L('设为视频壁纸', 'Use video') + '</button></div>';
+    h += '<div class="dd-note">' + L('毛玻璃会加背景模糊；视频壁纸静音循环播放。真实豆包页面升级后如遮挡异常，可点「接管主题」关掉即可恢复。', 'Glass adds backdrop blur; video wallpaper loops muted. Toggle off to restore native UI.') + '</div>';
+    return h;
+  };
+
+  RENDER.sessions = function () {
+    var list = remote.sessions || [];
+    var h = '';
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="ses-sync">' + L('从页面同步会话列表', 'Sync from page') + '</button><button class="dd-btn" data-act="ses-capture">' + L('保存当前对话', 'Save current chat') + '</button></div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-ses-filter" placeholder="' + L('筛选标题…', 'Filter title…') + '" style="margin-top:0"></div>';
+    h += '<div class="dd-sec">' + L('已保存会话', 'Saved sessions') + ' (' + list.length + ')</div>';
+    if (!list.length) h += '<div class="dd-empty">' + L('暂无会话。点「从页面同步」抓取侧边栏会话列表。', 'No sessions yet.') + '</div>';
+    list.forEach(function (s) {
+      h += '<div class="dd-item" data-ses-title="' + esc((s.title || '').toLowerCase()) + '"><div class="dd-col"><div class="dd-item-title">' + esc(s.title) + '</div>' +
+        '<div class="dd-item-sub">' + fmtDate(s.updatedAt) + ' · ' + (s.count || 0) + L(' 条消息', ' msgs') + (s.account ? ' · ' + esc(s.account) : '') + '</div></div>' +
+        '<div class="dd-item-acts"><button class="dd-btn dd-sm dd-primary" data-act="ses-continue" data-id="' + esc(s.id) + '">' + L('接续', 'Continue') + '</button>' +
+        '<button class="dd-btn dd-sm dd-danger" data-act="ses-del" data-id="' + esc(s.id) + '">✕</button></div></div>';
+    });
+    h += '<div class="dd-note">' + L('会话按豆包页面 DOM 抓取；「接续」会打开新对话并把已保存的对话内容作为引用前缀发送。可在「增强」里开启切换账号自动复制。', 'Sessions are scraped from Doubao page DOM; Continue opens a new chat with saved transcript as prefix.') + '</div>';
+    return h;
+  };
+
+  RENDER.models = function () {
+    var list = remote.models || [];
+    var h = '';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="mdl-scan">' + L('从页面读取模型', 'Scan page models') + '</button></div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-mdl-name" placeholder="' + L('添加模型名…', 'Add model name…') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="mdl-add">' + L('添加', 'Add') + '</button></div>';
+    h += '<div class="dd-sec">' + L('模型与备选', 'Models & backups') + ' (' + list.length + ')</div>';
+    list.forEach(function (m) {
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(m.name) + (m.primary ? '<span class="dd-tag on">' + L('主用', 'primary') + '</span>' : '') + (!m.enabled ? '<span class="dd-tag warn">' + L('已停用', 'off') + '</span>' : '') + '</div>' +
+        '<div class="dd-item-sub">' + esc(m.note || m.id) + '</div></div>' +
+        '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="mdl-primary" data-id="' + esc(m.id) + '">' + L('主用', 'Primary') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="mdl-test" data-id="' + esc(m.id) + '">' + L('测试', 'Test') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="mdl-toggle" data-id="' + esc(m.id) + '">' + (m.enabled ? L('停用', 'Disable') : L('启用', 'Enable')) + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="mdl-copy" data-id="' + esc(m.id) + '">' + L('复制', 'Copy') + '</button>' +
+        '<button class="dd-btn dd-sm dd-danger" data-act="mdl-del" data-id="' + esc(m.id) + '">✕</button></div></div>';
+    });
+    h += '<div class="dd-note">' + L('「测试」会尝试在豆包页面的模型选择器里匹配该模型名并切换，同时验证页面可达；不是调用官方 API。', '"Test" tries to match and switch the model in Doubao\'s model picker; it does not call an official API.') + '</div>';
+    return h;
+  };
+
+  RENDER.automations = function () {
+    var list = remote.automations || [];
+    var h = '';
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="auto-new">' + L('＋ 新建任务', '+ New task') + '</button>' +
+      '<button class="dd-btn" data-act="auto-export">' + L('导出', 'Export') + '</button>' +
+      '<button class="dd-btn" data-act="auto-import">' + L('导入', 'Import') + '</button></div>';
+    h += '<input class="dd-inp" id="dd-auto-file" type="file" accept=".json,application/json" style="display:none">';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-auto-repo" placeholder="' + L('发现任务：GitHub / Gitee 仓库地址', 'Discover: GitHub / Gitee repo URL') + '" style="margin-top:0"><button class="dd-btn dd-sm" data-act="auto-discover">' + L('发现', 'Find') + '</button></div>';
+
+    if (!list.length) h += '<div class="dd-empty">' + L('暂无自动化任务。可以新建，或从公开仓库发现导入。', 'No automation tasks yet.') + '</div>';
+    list.forEach(function (t) {
+      h += '<div class="dd-item" style="align-items:flex-start;flex-wrap:wrap">' +
+        sw('auto-toggle', t.enabled, ' data-id="' + esc(t.id) + '"') +
+        '<div class="dd-col"><div class="dd-item-title">' + esc(t.name) + (t.enabled ? '<span class="dd-tag on">' + L('启用', 'on') + '</span>' : '') + '</div>' +
+        '<div class="dd-item-sub">' + triggerSummary(t) + ' · ' + (t.steps || []).length + L(' 步', ' steps') + (t.lastResult ? ' · ' + esc(t.lastResult.slice(0, 40)) : '') + '</div>' +
+        '<div class="dd-item-acts" style="margin-top:5px"><button class="dd-btn dd-sm dd-primary" data-act="auto-run" data-id="' + esc(t.id) + '">' + L('运行', 'Run') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="auto-logs" data-id="' + esc(t.id) + '">' + L('日志', 'Logs') + '</button>' +
+        '<button class="dd-btn dd-sm dd-danger" data-act="auto-del" data-id="' + esc(t.id) + '">✕</button></div>' +
+        '<div class="dd-pre" data-logs-for="' + esc(t.id) + '" style="display:none">' + ((t.logs || []).slice(-6).map(function (lg) {
+          return (lg.ok ? '✓ ' : '✗ ') + fmtDate(lg.t) + ' ' + esc(lg.msg.slice(0, 140));
+        }).join('\n') || L('暂无运行日志', 'No logs')) + '</div></div></div>';
+    });
+
+    h += '<div class="dd-note">' + L('触发：手动 / 间隔 / 每日 / 每周 / 每月 / 事件（panel-open、page-ready、account-switch）。步骤：免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、通知。', 'Triggers: manual / interval / daily / weekly / monthly / event. Steps: noDisturb, sendMessage, switchAccount, captureAccount, applyTheme, syncSessions, power, wait, notify.') + '</div>';
+    return h;
+  };
+
+  RENDER.computer = function () {
+    var p = remote.power || {};
+    var h = '';
+    h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('阻止电脑休眠', 'Prevent sleep') + '</div><div class="dd-desc">' + L('睡前挂任务用；对应 WorkDaddy 的休眠模式', 'Keep machine awake while tasks run') + '</div></div>' +
+      sw('pc-prevent', p.prevented || p.preventSleep) + '</div>';
+    h += '<div class="dd-stats">' + L('状态：', 'Status: ') + (p.prevented ? L('已阻止休眠', 'sleep prevented') : L('允许休眠', 'sleep allowed')) + (p.mode ? ' · ' + esc(p.mode) : '') + '</div>';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('所有任务结束后自动恢复允许休眠', 'Auto-restore sleep after tasks') + '</div><div class="dd-desc">' + L('关闭后需手动点上面的开关恢复', 'Otherwise restore manually') + '</div></div>' + sw('pc-auto', !!p.autoRestore) + '</div></div>';
+
+    // 任务完成后自动关机
+    var sd = p.shutdown || {};
+    var delayOpts = [0, 30, 60, 300];
+    var curDelay = Number(p.shutdownDelaySec);
+    if (delayOpts.indexOf(curDelay) === -1) curDelay = 60;
+    h += '<div class="dd-card">';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('任务完成后自动关机', 'Shut down after tasks finish') + '</div><div class="dd-desc">' + L('自动化任务全部跑完后倒计时关机，留出时间可取消', 'Power off after automation tasks finish, with a cancel window') + '</div></div>' + sw('pc-shutdown', !!p.shutdownAfterTasks) + '</div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('关机延迟', 'Shutdown delay') + '</div><div class="dd-desc">' + L('开始关机前留给你取消的时间', 'Time to cancel before shutdown') + '</div></div>' +
+      '<select class="dd-inp" data-act="pc-shutdown-delay" style="width:112px;margin-top:0;flex:none">' +
+      delayOpts.map(function (v) {
+        return '<option value="' + v + '"' + (v === curDelay ? ' selected' : '') + '>' + (v === 0 ? L('立即（0 秒）', '0s') : v + ' ' + L('秒', 's')) + '</option>';
+      }).join('') + '</select></div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="pc-shutdown-now">' + L('立即开始关机倒计时', 'Start shutdown countdown now') + '</button></div>';
+    h += '</div>';
+    if (sd.scheduled) {
+      var left = Math.max(0, Math.ceil(((sd.at || 0) - Date.now()) / 1000));
+      h += '<div class="dd-update dd-has-update"><div class="dd-update-t">⏻ ' + L('自动关机已进入倒计时', 'Shutdown countdown running') + '</div>' +
+        '<div class="dd-update-d">' + L('剩余约 ', 'about ') + left + L(' 秒', ' s') + (sd.dryRun ? ' · ' + L('演练模式，不会真的关机', 'dry-run, will not really power off') : '') + '</div>' +
+        '<div class="dd-btnrow"><button class="dd-btn dd-danger" data-act="pc-shutdown-cancel">' + L('取消自动关机', 'Cancel shutdown') + '</button></div></div>';
+    }
+    h += '<div class="dd-note">' + L('实现：Windows 用 SetThreadExecutionState 循环，macOS 用 caffeinate，Linux 用 systemd-inhibit；无桌面/容器环境仅记录状态。关机使用系统命令，倒计时期间新任务启动会自动取消。', 'Sleep: SetThreadExecutionState / caffeinate / systemd-inhibit. Shutdown uses the OS command; starting a new task cancels a pending countdown.') + '</div>';
+    return h;
+  };
+
+  RENDER.about = function () {
+    var a = remote.about || {};
+    var h = '';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">豆包Daddy</div><div class="dd-desc">v' + esc(a.version || VERSION) + ' · ' + L('豆包桌面端外挂（CDP 注入，不改安装包）', 'Doubao desktop add-on via CDP') + '</div></div></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('数据目录', 'Data dir') + '</div><div class="dd-desc">' + esc(a.home || '') + '</div></div></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('审计日志', 'Audit logs') + '</div><div class="dd-desc">' + esc(a.auditDir || '') + '</div></div></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('运行环境', 'Runtime') + '</div><div class="dd-desc">' + esc(a.platform || '') + ' · Node ' + esc(a.node || '') + '</div></div></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('发送错误诊断', 'Diagnostics') + '</div><div class="dd-desc">' + L('仅本机日志，不上传（未接入远程上报）', 'Local-only logs, no remote upload') + '</div></div>' + sw('ab-diag', !!(remote.config && remote.config.diagnostics)) + '</div></div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="about-check">' + L('检查更新', 'Check update') + '</button><button class="dd-btn" data-act="about-refresh">' + L('刷新状态', 'Refresh') + '</button></div>';
+    var u = ui.updateInfo;
+    if (u && u.checkedAt) {
+      if (u.failed) {
+        h += '<div class="dd-update dd-update-fail"><div class="dd-update-t">! ' + L('检查更新失败', 'Update check failed') + '</div>' +
+          '<div class="dd-update-d">' + esc(u.note || '') + '</div></div>';
+      } else if (u.updateAvailable) {
+        h += '<div class="dd-update dd-has-update"><div class="dd-update-t">' + L('发现新版本', 'New version available') + ' v' + esc(u.latest) + ' 🎉</div>' +
+          '<div class="dd-update-d">' + (u.note ? esc(u.note) + '<br>' : '') + L('当前版本', 'Current') + ' v' + esc(u.current) + '</div>' +
+          '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="about-download">' + L('前往下载', 'Download') + '</button></div></div>';
+      } else {
+        h += '<div class="dd-update dd-no-update"><div class="dd-update-t">✓ ' + L('已是最新版本', 'You are up to date') + ' v' + esc(u.current || u.latest) + '</div>' +
+          '<div class="dd-update-d">' + (u.note ? esc(u.note) : L('检查于', 'Checked at') + ' ' + esc(u.checkedAt)) + '</div></div>';
+      }
+    }
+    h += '<div class="dd-note">' + L('参考 WorkDaddy 的开源实现与功能布局；豆包官方无隶属关系。', 'Inspired by WorkDaddy; not affiliated with Doubao.') + '</div>';
+    return h;
+  };
+
+  RENDER.settings = function () {
+    var c = remote.config || {};
+    var h = '';
+    h += '<div class="dd-sec">' + L('语言', 'Language') + '</div>';
+    h += '<div class="dd-chips"><button class="dd-chip' + (ui.lang !== 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="zh">中文</button><button class="dd-chip' + (ui.lang === 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="en">English</button></div>';
+    h += '<div class="dd-sec">' + L('本地接口', 'Local API') + '</div><div class="dd-pre">' + esc(API_BASE) + '</div>';
+    h += '<div class="dd-sec">' + L('诊断', 'Diagnostics') + '</div>';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('记录本机诊断日志', 'Local diagnostics') + '</div><div class="dd-desc">' + L('只写本地文件，默认开启', 'Local files only, on by default') + '</div></div>' + sw('set-diag', c.diagnostics !== false) + '</div></div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="reload">' + L('重新连接本地服务', 'Reconnect') + '</button></div>';
+    return h;
+  };
+
+  /* ---------- 本地（免打扰）DOM 同步 ---------- */
+
+  function syncLocalDom() {
+    var els = body.querySelectorAll('[data-act]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.getAttribute('data-act') === 'nd-master') el.checked = state.master;
+      else if (el.getAttribute('data-act') === 'nd-auto') el.checked = !!state.autoOnRun;
+      else if (el.getAttribute('data-act') === 'nd-rule') el.checked = !!state.rules[el.getAttribute('data-rule')];
+    }
+    if (dom.logsEl) renderLocalLogs();
+  }
+
+  function renderLocalLogs() {
+    var box = body.querySelector('[data-el="logs"]');
+    if (!box) return;
+    dom.logsEl = box;
+    var list = state.logs.slice(-12);
+    if (!list.length) { box.innerHTML = '<div class="dd-empty">' + L('暂无记录', 'No logs') + '</div>'; return; }
+    box.innerHTML = list.map(function (item) {
+      return '<div class="dd-litem dd-' + esc(item.kind || 'info') + '"><span class="dd-time">' + fmtTime(item.t) + '</span><span class="dd-msg">' + esc(item.msg) + '</span></div>';
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }
+
+  /* ---------- 交互 ---------- */
+
+  function refresh(keepTab) {
+    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); }).catch(function (e) { toast('刷新失败：' + e.message); });
+  }
+
+  function onBodyChange(e) {
+    var el = e.target;
+    if (!el || !el.getAttribute) return;
+    var act = el.getAttribute('data-act');
+    if (act === 'nd-master') {
+      manualOverride();
+      state.master = !!el.checked; persist(); addLog('info', '免打扰模式已' + (state.master ? '手动开启' : '手动关闭')); syncLocalDom();
+    } else if (act === 'nd-auto') {
+      state.autoOnRun = !!el.checked;
+      if (!state.autoOnRun && state.autoArmed) {
+        var pv0 = state.prev || { master: false, rules: {} };
+        state.master = !!pv0.master;
+        Object.keys(state.rules).forEach(function (k) { state.rules[k] = !!(pv0.rules && pv0.rules[k]); });
+        state.autoArmed = false; state.prev = null;
+        addLog('info', '已停用「运行自动开启」，并还原为之前的设置');
+      } else if (state.autoOnRun) {
+        state.running = false; // 立刻重新检测：若正有任务在运行会马上生效
+        addLog('info', '已启用「任务/项目运行时自动开启」');
+      } else {
+        addLog('info', '已停用「任务/项目运行时自动开启」');
+      }
+      persist(); syncLocalDom();
+    } else if (act === 'nd-rule') {
+      manualOverride();
+      var k = el.getAttribute('data-rule');
+      state.rules[k] = !!el.checked;
+      if (el.checked) state.master = true;
+      persist(); addLog('info', '规则「' + k + '」已' + (el.checked ? '开启' : '关闭')); syncLocalDom();
+    } else if (act === 'enh-toggle') {
+      var key = el.getAttribute('data-key');
+      var patch = {}; patch[key] = !!el.checked;
+      api('POST', '/api/enhance', { patch: patch }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'th-takeover') {
+      api('POST', '/api/theme', { takeOver: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-prevent') {
+      api('POST', '/api/power', { action: el.checked ? 'prevent' : 'allow' }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-auto') {
+      api('POST', '/api/power', { autoRestore: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-shutdown') {
+      api('POST', '/api/power', { shutdownAfterTasks: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-shutdown-delay') {
+      api('POST', '/api/power', { shutdownDelaySec: Number(el.value) }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'auto-toggle') {
+      api('POST', '/api/automations', { action: 'toggle', id: el.getAttribute('data-id'), enabled: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'ab-diag' || act === 'set-diag') {
+      api('POST', '/api/config', { diagnostics: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    }
+  }
+
+  function downloadFile(filename, content, mime) {
+    var blob = content instanceof Blob ? content : new Blob([content], { type: mime || 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  function base64ToBlob(b64, mime) {
+    var bin = atob(b64);
+    var arr = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime || 'application/zip' });
+  }
+
+  function onBodyClick(e) {
+    var el = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!el || el.tagName === 'INPUT') return;
+    var act = el.getAttribute('data-act');
+    var id = el.getAttribute('data-id');
+    var done = function (msg) { if (msg) toast(msg); refresh(); };
+    var fail = function (err) { toast('失败：' + (err && err.message ? err.message : err)); };
+
+    if (act === 'reload') { loadRemote().then(function () { renderTabs(); renderActive(); }).catch(function () {}); return; }
+    if (act === 'nd-all') {
+      var allOn = state.master && Object.keys(state.rules).every(function (k) { return state.rules[k]; });
+      manualOverride();
+      state.master = !allOn;
+      Object.keys(state.rules).forEach(function (k) { state.rules[k] = !allOn; });
+      persist(); addLog('info', allOn ? '已关闭全部免打扰规则' : '已手动开启全部免打扰规则'); syncLocalDom();
+      var btn = body.querySelector('[data-act="nd-all"]'); if (btn) btn.textContent = allOn ? L('全部开启', 'Enable all') : L('全部关闭', 'Disable all');
+      return;
+    }
+    if (act === 'nd-clear') { state.logs = []; renderLocalLogs(); return; }
+
+    if (act === 'staged-send') {
+      var st = (remote.staged || []).find(function (x) { return x.id === id; });
+      if (!st) return;
+      var r = sendMessage(st.text);
+      if (!r.ok) return toast('发送失败：' + r.error);
+      api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done('已发送并移出暂存队列'); }).catch(fail);
+      return;
+    }
+    if (act === 'staged-del') { api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'phrase-add') {
+      var inp = body.querySelector('#dd-phrase-input');
+      var txt = inp ? inp.value.trim() : '';
+      if (!txt) return toast('请输入短语内容');
+      api('POST', '/api/phrases', { action: 'add', text: txt }).then(function () { done('已添加快捷短语'); }).catch(fail);
+      return;
+    }
+    if (act === 'phrase-del') { api('POST', '/api/phrases', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'phrase-use') {
+      var p = (remote.phrases || []).find(function (x) { return x.id === id; });
+      if (!p) return;
+      var cur = getComposerText();
+      setComposerText(p.text + (cur ? '\n' + cur : ''));
+      el.textContent = '✓'; toast('已插入输入框');
+      return;
+    }
+
+    if (act === 'acc-login') {
+      if (dom.loginModal) dom.loginModal.style.display = 'flex';
+      return;
+    }
+    if (act === 'acc-capture') {
+      var nm = (body.querySelector('#dd-acc-name') || {}).value || '';
+      api('POST', '/api/accounts', { action: 'capture', name: nm.trim() || undefined }).then(function (r) { done('已备份账号：' + (r.account && r.account.name)); }).catch(fail);
+      return;
+    }
+    if (act === 'acc-switch') {
+      api('POST', '/api/accounts', { action: 'switch', id: id }).then(function (r) { done('已切换账号：' + (r.account && r.account.name)); }).catch(fail);
+      return;
+    }
+    if (act === 'acc-rename') {
+      var a = (remote.accounts || []).find(function (x) { return x.id === id; });
+      var name = prompt('新的账号备注名', a ? a.name : '');
+      if (!name) return;
+      api('POST', '/api/accounts', { action: 'rename', id: id, name: name.trim() }).then(function () { done('已改名'); }).catch(fail);
+      return;
+    }
+    if (act === 'acc-del') {
+      if (!confirm('删除这个账号备份？（不影响当前登录）')) return;
+      api('POST', '/api/accounts', { action: 'delete', id: id }).then(function () { done('已删除备份'); }).catch(fail);
+      return;
+    }
+    if (act === 'acc-export') {
+      var pwd = (body.querySelector('#dd-acc-pwd') || {}).value || '';
+      if (pwd.length < 4) return toast('导出密码至少 4 位');
+      api('POST', '/api/accounts/export', { password: pwd }).then(function (blob) {
+        downloadFile('doubao-daddy-accounts-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(blob, null, 2));
+        toast('账号已加密导出');
+      }).catch(fail);
+      return;
+    }
+    if (act === 'acc-import') {
+      var finput = body.querySelector('#dd-acc-file');
+      var pwd2 = (body.querySelector('#dd-acc-pwd') || {}).value || '';
+      var file = finput && finput.files && finput.files[0];
+      if (!file) return toast('先选择导出的 JSON 文件');
+      file.text().then(function (txt) {
+        api('POST', '/api/accounts/import', { blob: txt, password: pwd2 }).then(function (r) { done('已导入 ' + r.imported + ' 个账号'); }).catch(fail);
+      });
+      return;
+    }
+
+    if (act === 'th-mode') { api('POST', '/api/theme', { mode: el.getAttribute('data-mode'), takeOver: true }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'th-wp') { api('POST', '/api/theme', { wallpaper: { type: el.getAttribute('data-type'), value: el.getAttribute('data-value') } }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'th-wp-img' || act === 'th-wp-video') {
+      var u = (body.querySelector('#dd-wp-url') || {}).value || '';
+      if (!u.trim()) return toast('请输入图片或视频 URL');
+      api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done('壁纸已应用'); }).catch(fail);
+      return;
+    }
+
+    if (act === 'ses-sync') { api('POST', '/api/sessions', { action: 'sync' }).then(function (r) { done('已同步 ' + (r.count || 0) + ' 个会话'); }).catch(fail); return; }
+    if (act === 'ses-capture') { api('POST', '/api/sessions', { action: 'capture' }).then(function () { done('已保存当前对话'); }).catch(fail); return; }
+    if (act === 'ses-continue') { api('POST', '/api/sessions', { action: 'startNew', id: id }).then(function () { done('已在新对话中接续'); }).catch(fail); return; }
+    if (act === 'ses-del') { api('POST', '/api/sessions', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
+
+    if (act === 'mdl-add') {
+      var mn = (body.querySelector('#dd-mdl-name') || {}).value || '';
+      if (!mn.trim()) return toast('请输入模型名');
+      api('POST', '/api/models', { action: 'add', name: mn.trim() }).then(function () { done('已添加模型'); }).catch(fail);
+      return;
+    }
+    if (act === 'mdl-scan') { api('POST', '/api/models', { action: 'scan' }).then(function (r) { done('页面读到 ' + (r.found || []).length + ' 个模型，新增 ' + r.added); }).catch(fail); return; }
+    if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done('已设为主用模型'); }).catch(fail); return; }
+    if (act === 'mdl-toggle') { api('POST', '/api/models', { action: 'toggle', id: id }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'mdl-copy') { api('POST', '/api/models', { action: 'copy', id: id }).then(function () { done('已复制模型'); }).catch(fail); return; }
+    if (act === 'mdl-del') { api('POST', '/api/models', { action: 'delete', id: id }).then(function () { done('已删除'); }).catch(fail); return; }
+    if (act === 'mdl-test') {
+      el.disabled = true;
+      api('POST', '/api/models', { action: 'test', id: id }).then(function (r) {
+        el.disabled = false;
+        toast(r.ok ? '✓ 页面模型选择器已切到该模型' : '✗ ' + ((r.detail && r.detail.error) || '未匹配到模型'));
+        refresh();
+      }).catch(function (err) { el.disabled = false; fail(err); });
+      return;
+    }
+
+    if (act === 'auto-new') { openTaskForm(); return; }
+    if (act === 'auto-del') { api('POST', '/api/automations', { action: 'delete', id: id }).then(function () { done('已删除任务'); }).catch(fail); return; }
+    if (act === 'auto-run') {
+      el.disabled = true; el.textContent = '…';
+      api('POST', '/api/automations', { action: 'run', id: id }).then(function (r) { toast(r.ok ? '✓ 任务完成' : '✗ 任务失败，看日志'); refresh(); }).catch(function (err) { fail(err); refresh(); });
+      return;
+    }
+    if (act === 'auto-logs') {
+      var box = body.querySelector('[data-logs-for="' + id + '"]');
+      if (box) box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      return;
+    }
+    if (act === 'auto-discover') {
+      var repo = (body.querySelector('#dd-auto-repo') || {}).value || '';
+      if (!repo.trim()) return toast('请输入仓库地址');
+      el.disabled = true;
+      api('POST', '/api/automations', { action: 'discover', repo: repo.trim() }).then(function (r) {
+        done('发现 ' + r.found + ' 个任务，导入 ' + r.report.added.length + ' 个（其余跳过：' + r.report.skipped.length + '）');
+      }).catch(function (err) { el.disabled = false; fail(err); });
+      return;
+    }
+    if (act === 'auto-export') {
+      api('POST', '/api/automations', { action: 'export', zip: false }).then(function (r) {
+        downloadFile(r.filename, JSON.stringify(r.json, null, 2));
+        toast('已导出任务 JSON');
+      }).catch(fail);
+      return;
+    }
+    if (act === 'auto-import') {
+      var f = body.querySelector('#dd-auto-file');
+      if (f) f.click();
+      return;
+    }
+
+    if (act === 'about-check') {
+      var btn = el.closest('button');
+      if (btn) { btn.disabled = true; btn.textContent = L('检查中…', 'Checking…'); }
+      toast(L('正在检查更新…', 'Checking for updates…'));
+      api('POST', '/api/about', { action: 'check-update' }).then(function (r) {
+        ui.updateInfo = r;
+        try { localStorage.setItem('doubao_daddy_update_info', JSON.stringify(r)); } catch (e) {}
+        renderActive();
+        toast(r.failed ? (L('检查更新失败', 'Update check failed') + '：' + (r.note || '')) : (r.updateAvailable ? (L('发现新版本', 'New version') + ' ' + r.latest) : (L('已是最新', 'Up to date') + ' v' + (r.current || r.latest))));
+      }).catch(function (err) {
+        if (btn) { btn.disabled = false; btn.textContent = L('检查更新', 'Check update'); }
+        fail(err);
+      });
+      return;
+    }
+    if (act === 'pc-shutdown-now') {
+      api('POST', '/api/power', { action: 'shutdown-now' }).then(function () {
+        toast(L('已开始关机倒计时', 'Shutdown countdown started'));
+        refresh();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'pc-shutdown-cancel') {
+      api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () {
+        toast(L('已取消自动关机', 'Shutdown cancelled'));
+        refresh();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'about-download') {
+      var u = ui.updateInfo || {};
+      var url = u.downloadUrl || '';
+      if (url) { window.open(url, '_blank', 'noopener'); toast(L('已打开发布页', 'Opening download page')); }
+      else toast(L('下载链接未配置，请访问发布页', 'Download link unavailable'));
+      return;
+    }
+    if (act === 'about-refresh') { refresh(); return; }
+
+    if (act === 'set-lang') {
+      var lang = el.getAttribute('data-lang');
+      api('POST', '/api/config', { lang: lang }).then(function () { ui.lang = lang; refresh(); }).catch(fail);
+      return;
+    }
+  }
+
+  // 文件选择（自动化导入）
+  body.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t && t.id === 'dd-auto-file' && t.files && t.files[0]) {
+      t.files[0].text().then(function (txt) {
+        api('POST', '/api/automations', { action: 'import', payload: txt }).then(function (r) {
+          toast('导入 ' + r.report.added.length + ' 个任务，跳过 ' + r.report.skipped.length + ' 个');
+          refresh();
+        }).catch(function (err) { toast('导入失败：' + err.message); });
+      });
+    }
+    if (t && t.id === 'dd-ses-filter') {
+      var q = t.value.trim().toLowerCase();
+      var items = body.querySelectorAll('[data-ses-title]');
+      for (var i = 0; i < items.length; i++) {
+        items[i].style.display = !q || items[i].getAttribute('data-ses-title').indexOf(q) !== -1 ? '' : 'none';
+      }
+    }
+  });
+
+  // 会话筛选输入
+  body.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t && t.id === 'dd-ses-filter') {
+      var q = t.value.trim().toLowerCase();
+      var items = body.querySelectorAll('[data-ses-title]');
+      for (var i = 0; i < items.length; i++) {
+        items[i].style.display = !q || items[i].getAttribute('data-ses-title').indexOf(q) !== -1 ? '' : 'none';
+      }
+    }
+  });
+
+  /** 新建自动化任务：用 prompt 收集（保持单文件紧凑） */
+  function openTaskForm() {
+    var name = prompt('任务名称', '每日自动任务');
+    if (!name) return;
+    var trigRaw = prompt('触发方式：manual / interval / daily / weekly / monthly / event', 'manual');
+    if (!trigRaw) return;
+    var trigger = { type: trigRaw.trim() };
+    if (trigger.type === 'interval') {
+      var mins = prompt('间隔分钟数（1-1440）', '60');
+      trigger.minutes = Number(mins) || 60;
+    } else if (trigger.type === 'daily' || trigger.type === 'weekly' || trigger.type === 'monthly') {
+      trigger.time = prompt('时间 HH:MM', '09:00') || '09:00';
+      if (trigger.type === 'weekly') trigger.days = (prompt('星期几（0-6，逗号分隔，0=周日）', '1,3,5') || '1').split(',').map(Number);
+      if (trigger.type === 'monthly') trigger.day = Number(prompt('每月几号（1-31）', '1')) || 1;
+    } else if (trigger.type === 'event') {
+      trigger.event = prompt('事件名：panel-open / page-ready / account-switch', 'panel-open') || 'panel-open';
+    }
+    var stepRaw = prompt('步骤类型：noDisturb / sendMessage / captureAccount / applyTheme / notify / wait', 'noDisturb');
+    if (!stepRaw) return;
+    var step = { type: stepRaw.trim() };
+    if (step.type === 'sendMessage') step.text = prompt('要发送的消息', '') || '';
+    if (step.type === 'noDisturb') step.rule = prompt('开启哪条规则（留空=仅总开关）', 'autoApprove') || '';
+    if (step.type === 'notify') step.text = prompt('通知内容', '') || '';
+    if (step.type === 'wait') step.ms = Number(prompt('等待毫秒', '1000')) || 1000;
+    api('POST', '/api/automations', { action: 'save', task: { name: name.trim(), trigger: trigger, steps: [step] } }).then(function () {
+      toast('任务已创建（默认停用，可在列表里打开开关）');
+      refresh();
+    }).catch(function (err) { toast('创建失败：' + err.message); });
+  }
+
+  /* ---------- 页面侧增强的副作用（每次刷新/定时调用） ---------- */
+
+  function applyEnhanceSideEffects() {
+    enhanceComposer();
+    enhanceForkButtons();
+  }
+
+  setInterval(function () {
+    try { enhanceComposer(); positionComposerBar(); enhanceForkButtons(); } catch (e) { /* ignore */ }
+  }, 1200);
+  window.addEventListener('resize', positionComposerBar);
+  document.addEventListener('scroll', positionComposerBar, true);
+
+  /* ============ 对外 API ============ */
+
+  window.__DOUBAO_DADDY__ = {
+    version: VERSION,
+    ping: function () { return 'pong'; },
+    getState: function () {
+      return JSON.parse(JSON.stringify({
+        version: VERSION, master: state.master, rules: state.rules, stats: state.stats, logs: state.logs.slice(-40),
+        autoOnRun: state.autoOnRun, running: state.running, autoArmed: state.autoArmed,
+        tab: ui.tab, lang: ui.lang, enhanced: !!(remote && remote.enhance)
+      }));
+    },
+    setMaster: function (v) { manualOverride(); state.master = !!v; persist(); syncLocalDom(); return state.master; },
+    setRule: function (k, v) {
+      if (!(k in state.rules)) return false;
+      manualOverride();
+      state.rules[k] = !!v;
+      if (v) state.master = true;
+      persist(); syncLocalDom();
+      return state.rules[k];
+    },
+    setAll: function (v) {
+      manualOverride();
+      var on = !!v;
+      state.master = on;
+      Object.keys(state.rules).forEach(function (k) { state.rules[k] = on; });
+      persist(); syncLocalDom();
+      return on;
+    },
+    setAutoOnRun: function (v) {
+      state.autoOnRun = !!v;
+      if (state.autoOnRun) state.running = false;
+      persist(); syncLocalDom();
+      return state.autoOnRun;
+    },
+    detectRunning: detectRunning,
+    autoEnhanceTick: autoEnhanceTick,
+    isAllOn: isAllOn,
+    findAllowCandidate: findAllowCandidate,
+    markAuto: markAuto,
+    findContinueCandidate: findContinueCandidate,
+    markAutoContinue: markAutoContinue,
+    openPanel: function () {
+      panel.classList.add('open');
+      loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); }).catch(function () { renderTabs(); renderActive(); });
+      return true;
+    },
+    closePanel: function () { panel.classList.remove('open'); return true; },
+    getPanel: function () {
+      var tabs = [];
+      var btns = tabBar.querySelectorAll('.dd-tab');
+      for (var i = 0; i < btns.length; i++) tabs.push(btns[i].textContent);
+      return { open: panel.classList.contains('open'), tab: ui.tab, tabs: tabs, html: body.innerHTML.length };
+    },
+    getPanelSize: function () {
+      var r = dom.panel.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), saved: loadPanelSize() };
+    },
+    setPanelSize: function (w, h) { applyPanelSize(w, h); var r = dom.panel.getBoundingClientRect(); savePanelSize(r.width, r.height); return { w: Math.round(r.width), h: Math.round(r.height) }; },
+    setTab: function (name) { ui.tab = name; renderTabs(); return loadRemote(true).then(function () { renderActive(); return true; }).catch(function () { renderActive(); return false; }); },
+    refresh: refresh,
+    applyTheme: applyTheme,
+    listConversations: listConversations,
+    getTranscript: getTranscript,
+    getComposerText: getComposerText,
+    setComposerText: setComposerText,
+    clearComposer: clearComposer,
+    sendMessage: sendMessage,
+    startNewChatWith: startNewChatWith,
+    scanModels: scanModels,
+    switchModel: switchModel,
+    // 供守护进程 / 测试调用：模拟点击面板里的按钮
+    clickAct: function (act, dataId) {
+      var sel = '[data-act="' + act + '"]' + (dataId ? '[data-id="' + dataId + '"]' : '');
+      var el = body.querySelector(sel);
+      if (!el) return false;
+      el.click();
+      return true;
+    }
+  };
+
+  load();
+  ensurePageStyle();
+  (document.documentElement || document.body).appendChild(host);
+  renderTabs();
+
+  // 首次自动拉取远程状态（面板未打开也保持 remote 同步，供输入框增强等使用）
+  function initialSync() {
+    loadRemote(true).then(function () {
+      applyEnhanceSideEffects();
+      if (panel.classList.contains('open')) { renderTabs(); renderActive(); }
+    }).catch(function () {});
+  }
+  initialSync();
+  setInterval(initialSync, 5000);
+
+  return 'injected';
+}
+
+function buildInjectScript(cfg) {
+  return '(' + pageSide.toString() + ')(' + JSON.stringify(cfg || {}) + ')';
+}
+
+module.exports = { VERSION: VERSION, buildInjectScript: buildInjectScript, pageSideSource: pageSide.toString() };

@@ -1,0 +1,33 @@
+# 豆包Daddy · 长期偏好（用户明确要求，每次回复都必须遵守）
+
+## 强制规则：每次回复结尾必须附下载链接
+
+用户要求：**每次回答结束时，回复里都要带上下载链接**，不要让用户每次都重复提醒。
+
+固定附带的链接（发布页访问凭据 `sharecode=MVFLZI2GPP` 不可省略）：
+
+- 发布页（常青链接，始终指向线上最新版）：
+  https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
+- 主下载：
+  https://a6793302ce80998eb.app.workbuddy.host/downloads/DoubaoDaddy-Portable-<当前版本>.zip?sharecode=MVFLZI2GPP
+- 备用下载：
+  https://a6793302ce80998eb.app.workbuddy.host/backup/DoubaoDaddy-Portable-<当前版本>.zip?sharecode=MVFLZI2GPP
+
+其中 `<当前版本>` 取**线上发布页当前最新版本号**；如本地新版本尚未发布，链接指向线上现版本，并注明本地包待发布。
+每次回复结束前自查：是否带了上述链接。
+
+## 强制规则：每个版本都保留，发布物随时可推 GitHub
+
+用户要求：**每个版本都要保留**（不要覆盖或删除历史版本安装包/文档），等到发布到 GitHub 时所有版本与相关文档都要齐全。
+
+每次发新版本时必须同步维护：
+
+1. `release/DoubaoDaddy-Portable-<新版本>.zip` 新包与旧包都留在 `release/`（站点 `downloads/`、`backup/` 也全量保留历史包，不删除）。
+2. `release/SHA256SUMS` 追加/更新全部版本校验值。
+3. `CHANGELOG.md` 顶部追加新版本条目。
+4. `docs/RELEASES.md` 版本总表追加新行；新增 `docs/releases/v<新版本>.md`（可直接作为 GitHub Release 说明）。
+5. `docs/GITHUB_PUBLISH.md` 中的发布检查清单保持一致有效。
+6. `README.md` 版本号、测试项数、目录结构同步更新。
+7. 更新站点 `index.html` 与 `version.json`，保持可随时发布。
+
+确保本地 Git 仓库（`/workspace/doubao-daddy`）提交完整，可随时 `git push`（remote / tag / GitHub Release 说明见 `docs/GITHUB_PUBLISH.md`）。

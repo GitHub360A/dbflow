@@ -1,0 +1,448 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { CDP, listTargets, waitForPort, sleep } = require('./cdp');
+const { findApp, candidateApps, isProcessRunning, closeApp } = require('./discover');
+const { Daemon, AUDIT_DIR } = require('./daemon');
+const store = require('./store');
+const pkg = require('../package.json');
+
+const VERSION = pkg.version;
+const DEFAULT_PORT = Number(process.env.DOUBAO_DADDY_CDP_PORT || 9222);
+const VALID_RULES = ['outsideWrite', 'commands', 'bulkDelete', 'systemTools', 'autoApprove'];
+
+function parseArgs(argv) {
+  const out = { _: [], flags: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-h' || a === '--help') {
+      out.flags.help = true;
+    } else if (a === '-v' || a === '--version') {
+      out.flags.version = true;
+    } else if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        out.flags[a.slice(2, eq)] = a.slice(eq + 1);
+      } else {
+        const k = a.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith('--')) {
+          out.flags[k] = next;
+          i++;
+        } else {
+          out.flags[k] = true;
+        }
+      }
+    } else {
+      out._.push(a);
+    }
+  }
+  return out;
+}
+
+function printHelp() {
+  console.log([
+    '豆包Daddy v' + VERSION + ' — 豆包桌面端外挂 · 授权弹窗免打扰',
+    '',
+    '用法:',
+    '  doubao-daddy start                 启动豆包Daddy：自动带起豆包（带调试端口）+ 守护进程',
+    '  doubao-daddy stop                  停止后台守护进程（豆包客户端保持运行）',
+    '  doubao-daddy attach                连接已带调试端口运行的豆包',
+    '  doubao-daddy status                查看注入面板的免打扰状态',
+    '  doubao-daddy set <规则> <on|off>   远程开关规则（需守护进程在跑）',
+    '  doubao-daddy doctor                环境体检（找客户端 / 查端口 / 看进程）',
+    '',
+    '规则名:',
+    '  outsideWrite   沙箱外写文件免确认',
+    '  commands       常用命令免确认',
+    '  bulkDelete     大批量删除免确认',
+    '  systemTools    系统级工具放行',
+    '  autoApprove    弹窗自动点「允许」（兜底）',
+    '  master         免打扰总开关',
+    '  all            全部规则一键开关',
+    '',
+    '选项:',
+    '  --port <n>     调试端口（默认 9222，也可用环境变量 DOUBAO_DADDY_CDP_PORT）',
+    '  --app <path>   指定豆包可执行文件（也可用环境变量 DOUBAO_APP）',
+    '  --target <str> 只注入 url/title 含指定字符串的页面',
+    '  --no-restart   豆包已开但无调试端口时不自动重启（改为报错退出）',
+    '',
+    '示例:',
+    '  node bin/doubao-daddy.js start',
+    '  node bin/doubao-daddy.js set autoApprove on',
+    '  node bin/doubao-daddy.js set master off'
+  ].join('\n'));
+}
+
+async function checkPort(port) {
+  try {
+    const res = await fetch('http://127.0.0.1:' + port + '/json/version');
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) {
+    return null;
+  }
+}
+
+async function currentDaemonInfo() {
+  const info = store.daemonInfo();
+  const tryPort = async function (p) {
+    try {
+      const res = await fetch('http://127.0.0.1:' + p + '/api/health', { signal: AbortSignal.timeout(800) });
+      if (!res.ok) return null;
+      const h = await res.json();
+      return h && h.app === 'doubao-daddy' ? { info: info, port: p, health: h } : null;
+    } catch (e) { return null; }
+  };
+  if (info && info.apiPort) {
+    const hit = await tryPort(info.apiPort);
+    if (hit) return hit;
+  }
+  const base = Number(process.env.DOUBAO_DADDY_API_PORT || store.load().config.apiPort || 47832);
+  for (let i = 0; i < 10; i++) {
+    const hit = await tryPort(base + i);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function stamp() {
+  const d = new Date();
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return String(n).padStart(2, '0'); }).join(':');
+}
+
+function runDaemon(port, flags) {
+  const daemon = new Daemon({
+    port: port,
+    target: (flags.target && flags.target !== true) ? flags.target : (process.env.DOUBAO_DADDY_TARGET || '')
+  });
+  daemon.logger = function () {
+    const args = Array.prototype.slice.call(arguments);
+    console.log('[' + stamp() + '] ' + args.join(' '));
+  };
+  console.log('');
+  console.log('豆包Daddy v' + VERSION + ' 已启动  ·  CDP 端口 ' + port + '  ·  Ctrl+C 停止守护进程');
+  console.log('本地 API：' + (daemon.apiBase || ('http://127.0.0.1:' + daemon.apiPort)) + '  ·  面板标签：增强/账号/主题/会话/模型/自动化/电脑/关于/设置');
+  console.log('提示：免打扰默认「全自动」已开启——授权弹窗会自动点「允许」，无需手动操作。');
+  console.log('      在豆包右下角点击机器人按钮可打开面板查看/调整；如需关闭用 doubao-daddy set all off。');
+  console.log('审计日志：' + path.join(AUDIT_DIR, 'no-disturb.jsonl'));
+  console.log('');
+  daemon.start().catch(function (e) { console.log('[启动] 异常: ' + e.message); });
+
+  const bye = function () {
+    console.log('\n[退出] 守护进程已停止（豆包客户端保持运行）');
+    daemon.stop();
+    process.exit(0);
+  };
+  process.on('SIGINT', bye);
+  process.on('SIGTERM', bye);
+  return daemon;
+}
+
+async function cmdStart(port, flags) {
+  console.log('豆包Daddy v' + VERSION);
+
+  const existing = await currentDaemonInfo();
+  if (existing) {
+    console.log('豆包Daddy 守护进程已在运行（PID ' + (existing.info && existing.info.pid || '?') + '，API 端口 ' + existing.port + '）。');
+    console.log('如需重启：先运行 doubao-daddy stop，再运行 start。');
+    return;
+  }
+
+  const info = await checkPort(port);
+  if (info) {
+    console.log('检测到调试端口 ' + port + ' 已开启，直接接管（等同于 attach）。');
+    return runDaemon(port, flags);
+  }
+
+  let appPath = flags.app || flags.appPath || process.env.DOUBAO_APP || '';
+  if (typeof appPath !== 'string') appPath = '';
+
+  if (!appPath) {
+    const found = await findApp();
+    if (found) {
+      appPath = found.path;
+      console.log('探测到豆包客户端（' + found.from + '）：' + appPath);
+    } else {
+      console.log('正在从注册表/快捷方式/运行中进程深度探测豆包路径…');
+    }
+  }
+
+  if (!appPath || !fs.existsSync(appPath)) {
+    console.error('✗ 没找到豆包客户端可执行文件（已查注册表 / 快捷方式 / 运行进程 / 常见路径）。');
+    console.error('');
+    console.error('  请手动指定豆包主程序 Doubao.exe 的完整路径，二选一：');
+    console.error('  ① 在解压目录的 scripts 文件夹里新建一个 doubao-app.txt，把路径贴进去（一行），再双击启动。');
+    console.error('     例：C:\\Users\\admin\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe');
+    console.error('  ② 命令行：doubao-daddy start --app "Doubao.exe完整路径"');
+    console.error('');
+    console.error('  不知道路径？打开任务管理器 → 找到豆包进程 → 右键「打开文件所在的位置」，把地址栏路径连同 Doubao.exe 一起贴进去。');
+    const cands = candidateApps();
+    if (cands.length) {
+      console.error('  已尝试的常见路径:');
+      cands.forEach(function (p) {
+        console.error('    ' + (fs.existsSync(p) ? '✓ ' : '· ') + p);
+      });
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  const running = isProcessRunning();
+  if (running) {
+    // WorkDaddy 式体验：豆包开着但没调试端口时，自动退出旧实例并用调试端口重启，
+    // 用户只需启动豆包Daddy一个动作即可，无需手动退出豆包。
+    if (flags['no-restart']) {
+      console.error('✗ 豆包正在运行，但调试端口 ' + port + ' 没有开启。');
+      console.error('  已指定 --no-restart，不自动重启；请先手动退出豆包再运行 start。');
+      process.exitCode = 10;
+      return;
+    }
+    console.log('检测到豆包已在运行，但没有调试端口。');
+    console.log('正在自动关闭旧实例（先温和退出，必要时强制）…');
+    const res = await closeApp({ aliasName: process.env.DOUBAO_CLOSE_ALIAS || '' });
+    if (!res.ok) {
+      console.error('✗ ' + (res.reason || '无法关闭旧豆包进程'));
+      console.error('  请从托盘/菜单手动退出豆包后重试，或用 --app 指定正确路径。');
+      process.exitCode = 10;
+      return;
+    }
+    console.log('✓ 旧实例已关闭（' + res.killed + ' 个进程' + (res.usedForce ? '，使用强制退出' : '') + '）');
+    await sleep(400);
+  }
+
+  console.log('拉起豆包: ' + appPath);
+  console.log('启动参数: --remote-debugging-port=' + port);
+  const child = spawn(appPath, ['--remote-debugging-port=' + port], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false
+  });
+  child.unref();
+
+  console.log('等待调试端口就绪…');
+  try {
+    await waitForPort(port, 30000, function (sec) {
+      if (sec > 0 && sec % 5 === 0) console.log('  …已等待 ' + sec + 's');
+    });
+  } catch (e) {
+    console.error('✗ 豆包已重新启动，但调试端口 ' + port + ' 一直未就绪。');
+    console.error('  可能原因：该版本豆包不支持调试端口，或需要特定启动方式。可用 --no-restart 手动排查。');
+    process.exitCode = 11;
+    return;
+  }
+  console.log('✓ 调试端口 ' + port + ' 已就绪');
+  return runDaemon(port, flags);
+}
+
+async function cmdAttach(port, flags) {
+  const info = await checkPort(port);
+  if (!info) {
+    console.error('✗ 调试端口 ' + port + ' 不可用。');
+    console.error('  请确认豆包是用 --remote-debugging-port=' + port + ' 启动的，或直接运行 start。');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('连接到已有调试端口 ' + port + (info.Browser ? '（' + info.Browser + '）' : ''));
+  return runDaemon(port, flags);
+}
+
+async function cmdStop() {
+  const info = store.daemonInfo();
+  const token = store.token();
+  let stopped = false;
+  const ports = [];
+  if (info && info.apiPort) ports.push(info.apiPort);
+  const base = Number(process.env.DOUBAO_DADDY_API_PORT || store.load().config.apiPort || 47832);
+  for (let i = 0; i < 10; i++) if (ports.indexOf(base + i) === -1) ports.push(base + i);
+
+  for (const p of ports) {
+    try {
+      const res = await fetch('http://127.0.0.1:' + p + '/api/shutdown', {
+        method: 'POST',
+        headers: { 'X-DD-Token': token },
+        signal: AbortSignal.timeout(1200)
+      });
+      if (res.ok) { stopped = true; break; }
+    } catch (e) { /* 试下一个端口 */ }
+  }
+
+  if (!stopped && info && store.pidAlive(info.pid)) {
+    try { process.kill(info.pid, 'SIGTERM'); stopped = true; } catch (e) { /* ignore */ }
+  }
+
+  if (!stopped) {
+    store.clearDaemonInfo();
+    console.log('豆包Daddy 当前没有在运行。');
+    return;
+  }
+
+  for (let i = 0; i < 30; i++) {
+    await sleep(150);
+    const alive = info && store.pidAlive(info.pid);
+    if (!alive) break;
+  }
+  store.clearDaemonInfo(info && info.pid);
+  console.log('豆包Daddy 已停止（豆包客户端保持运行，账号数据未删除）。');
+}
+
+async function cmdStatus(port, flags) {
+  const info = await checkPort(port);
+  if (!info) {
+    console.error('✗ 调试端口 ' + port + ' 不可用。先运行 start，或确认豆包带 --remote-debugging-port=' + port + ' 启动。');
+    process.exitCode = 1;
+    return;
+  }
+  const targets = await listTargets(port);
+  if (!targets.length) {
+    console.log('调试端口在线，但没有发现可注入的页面 target。');
+    return;
+  }
+  let found = 0;
+  for (const t of targets) {
+    let cdp;
+    try {
+      cdp = await new CDP(t.webSocketDebuggerUrl).connect();
+      const st = await cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.getState() : null');
+      if (!st) continue;
+      found++;
+      console.log('\n页面: ' + (t.title || t.url || t.id));
+      console.log('  免打扰模式: ' + (st.master ? '✓ 开启' : '✗ 关闭'));
+      Object.keys(st.rules).forEach(function (k) {
+        console.log('  - ' + k.padEnd(12) + ' : ' + (st.rules[k] ? '开' : '关'));
+      });
+      console.log('  已自动放行: ' + st.stats.autoAllowed + ' 次');
+      if (st.stats.lastAutoAt) {
+        console.log('  最近一次: ' + new Date(st.stats.lastAutoAt).toLocaleString('zh-CN') + ' · ' + st.stats.lastAutoText);
+      }
+    } catch (e) {
+      /* 某个页面连不上就跳过 */
+    } finally {
+      if (cdp) cdp.close();
+    }
+  }
+  if (!found) {
+    console.log('还连不上已注入的页面（先运行 start 或 attach 让守护进程注入）。');
+  }
+}
+
+async function cmdSet(port, flags, args) {
+  const key = args[0];
+  const raw = args[1];
+
+  if (!key || raw === undefined) {
+    console.error('用法: doubao-daddy set <规则|master|all> <on|off>');
+    console.error('规则: ' + VALID_RULES.join(' / '));
+    process.exitCode = 1;
+    return;
+  }
+  if (key !== 'master' && key !== 'all' && VALID_RULES.indexOf(key) === -1) {
+    console.error('未知规则: ' + key + '。可用: ' + VALID_RULES.join(' / ') + ' / master / all');
+    process.exitCode = 1;
+    return;
+  }
+  const on = /^(on|true|1|开|开启)$/i.test(String(raw));
+
+  const targets = await listTargets(port);
+  let hit = 0;
+  for (const t of targets) {
+    let cdp;
+    try {
+      cdp = await new CDP(t.webSocketDebuggerUrl).connect();
+      let expr;
+      if (key === 'master') expr = 'window.__DOUBAO_DADDY__.setMaster(' + on + ')';
+      else if (key === 'all') expr = 'window.__DOUBAO_DADDY__.setAll(' + on + ')';
+      else expr = 'window.__DOUBAO_DADDY__.setRule(' + JSON.stringify(key) + ',' + on + ')';
+      const r = await cdp.evaluate('window.__DOUBAO_DADDY__ ? (' + expr + ') : undefined');
+      if (r !== undefined && r !== null) hit++;
+    } catch (e) {
+      /* ignore */
+    } finally {
+      if (cdp) cdp.close();
+    }
+  }
+  if (!hit) {
+    console.error('没有找到已注入豆包Daddy的页面，先运行 start 或 attach。');
+    process.exitCode = 1;
+    return;
+  }
+  console.log('已设置 ' + key + ' = ' + (on ? '开' : '关') + '（' + hit + ' 个页面生效）');
+}
+
+async function cmdDoctor(port, flags) {
+  console.log('豆包Daddy 环境体检');
+  console.log('  平台: ' + process.platform + ' / Node ' + process.version);
+  console.log('  内置 WebSocket: ' + (typeof WebSocket !== 'undefined' ? '✓' : '✗（需要 Node 22+）'));
+
+  let appPath = (flags.app && flags.app !== true) ? flags.app : (process.env.DOUBAO_APP || '');
+  let appFrom = '';
+  if (!appPath) {
+    const found = await findApp();
+    if (found) { appPath = found.path; appFrom = found.from; }
+  }
+  if (appPath && fs.existsSync(appPath)) {
+    console.log('  豆包客户端: ✓ ' + appPath + (appFrom ? '（' + appFrom + '）' : ''));
+  } else {
+    console.log('  豆包客户端: ✗ 没找到（用 --app 或 DOUBAO_APP 指定）');
+    candidateApps().forEach(function (p) {
+      console.log('    ' + (fs.existsSync(p) ? '✓ ' : '· ') + p);
+    });
+  }
+
+  console.log('  豆包进程运行中: ' + (isProcessRunning() ? '是' : '否'));
+
+  const info = await checkPort(port);
+  console.log('  CDP 端口 ' + port + ': ' + (info ? '✓ 可连接' + (info.Browser ? '（' + info.Browser + '）' : '') : '✗ 未开启'));
+  let apiOk = false;
+  try {
+    const r = await fetch('http://127.0.0.1:' + (process.env.DOUBAO_DADDY_API_PORT || 47832) + '/api/health');
+    if (r.ok) {
+      const h = await r.json();
+      apiOk = true;
+      console.log('  本地 API: ✓ ' + h.version + '（http://127.0.0.1:' + (process.env.DOUBAO_DADDY_API_PORT || 47832) + '）');
+    }
+  } catch (e) { /* ignore */ }
+  if (!apiOk) console.log('  本地 API: ✗ 未启动（守护进程没在跑时正常，start/attach 后会监听 47832）');
+  if (info) {
+    try {
+      const targets = await listTargets(port);
+      console.log('  可注入页面数: ' + targets.length);
+      targets.forEach(function (t) {
+        console.log('    · [' + (t.title || '无标题') + '] ' + (t.url || '').slice(0, 80));
+      });
+    } catch (e) { /* ignore */ }
+  } else {
+    console.log('    下一步：运行 doubao-daddy start（会自动带调试端口拉起豆包）');
+  }
+}
+
+function main(argv) {
+  const parsed = parseArgs(argv);
+  const flags = parsed.flags;
+  const cmd = (parsed._[0] || 'help').toLowerCase();
+  const port = Number((flags.port && flags.port !== true ? flags.port : DEFAULT_PORT));
+
+  if (flags.version) { console.log(VERSION); return Promise.resolve(); }
+  if (flags.help || cmd === 'help') { printHelp(); return Promise.resolve(); }
+  if (Number.isNaN(port) || port <= 0 || port > 65535) {
+    console.error('端口不合法: ' + flags.port);
+    process.exitCode = 1;
+    return Promise.resolve();
+  }
+
+  if (cmd === 'doctor') return cmdDoctor(port, flags);
+  if (cmd === 'start') return cmdStart(port, flags);
+  if (cmd === 'stop') return cmdStop();
+  if (cmd === 'attach') return cmdAttach(port, flags);
+  if (cmd === 'status') return cmdStatus(port, flags);
+  if (cmd === 'set') return cmdSet(port, flags, parsed._.slice(1));
+
+  console.error('未知命令: ' + cmd);
+  printHelp();
+  process.exitCode = 1;
+  return Promise.resolve();
+}
+
+module.exports = { main: main };

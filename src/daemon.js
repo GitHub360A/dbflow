@@ -1,0 +1,558 @@
+'use strict';
+
+/**
+ * 豆包Daddy 守护进程：
+ *   - 轮询 CDP 调试端口上的页面 target，注入面板运行时（inject.js）
+ *   - 按免打扰规则找授权弹窗的「允许」按钮，用真实鼠标事件点击并记审计
+ *   - 增强页的「异常中断自动续接」：找「继续生成/重试」按钮自动点击
+ *   - 承载本地 HTTP API（server.js）、自动化引擎（automation.js）、休眠控制（power.js）
+ *   - 账号登录态快照/切换、会话同步/分叉、主题推送
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { CDP, listTargets, sleep } = require('./cdp');
+const { buildInjectScript } = require('./inject');
+const store = require('./store');
+const { AutomationEngine } = require('./automation');
+const { ApiServer } = require('./server');
+const { Power } = require('./power');
+const { buildThemeCss, wallpaperPayload } = require('./theme');
+
+const DATA_DIR = store.HOME;
+const AUDIT_DIR = store.AUDIT_DIR;
+
+function ensureDir(dir) {
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
+}
+
+class Daemon {
+  constructor(opts) {
+    opts = opts || {};
+    this.port = Number(opts.port || 9222);
+    this.cdpHost = opts.host || process.env.DOUBAO_DADDY_CDP_HOST || '127.0.0.1';
+    this.targetMatch = String(opts.target || '').toLowerCase();
+    this.cycleMs = Number(opts.cycleMs || 700);
+    this.logger = typeof opts.logger === 'function'
+      ? opts.logger
+      : function () { console.log.apply(console, arguments); };
+
+    this.apiPort = Number(opts.apiPort !== undefined ? opts.apiPort : (process.env.DOUBAO_DADDY_API_PORT || store.load().config.apiPort || 47832));
+    this.apiHost = opts.apiHost || process.env.DOUBAO_DADDY_API_HOST || '127.0.0.1';
+    this.apiBase = opts.apiBase || process.env.DOUBAO_DADDY_API_BASE || ('http://127.0.0.1:' + this.apiPort);
+    this.serve = opts.serve !== false;
+    this.token = store.token();
+
+    this.conns = new Map(); // targetId -> { cdp, title, url, injected, lastSig, lastSigAt, lastContSig, lastContAt }
+    this.stopped = false;
+    this.timer = null;
+    this.tickBusy = false;
+    this.readyAnnounced = false;
+    this.downAnnounced = false;
+
+    this.server = null;
+    this.engine = new AutomationEngine({ getDaemon: () => this, logger: (m) => this.log(m) });
+    this.power = new Power({ logger: (m) => this.log(m), dryRun: process.env.DD_POWER_DRY_RUN === '1' });
+    if (store.load().power.preventSleep) {
+      // 重启后恢复休眠抑制
+      try { this.power.prevent(); } catch (e) { /* ignore */ }
+    }
+
+    ensureDir(AUDIT_DIR);
+    ensureDir(store.ACCOUNTS_DIR);
+  }
+
+  log(msg) { this.logger(msg); }
+
+  /* =================== CDP 页面生命周期 =================== */
+
+  async tick() {
+    if (this.stopped || this.tickBusy) return;
+    this.tickBusy = true;
+    try {
+      const all = await listTargets(this.port, this.cdpHost);
+      const targets = this.targetMatch
+        ? all.filter(function (t) {
+            return ((t.url || '') + ' ' + (t.title || '')).toLowerCase().includes(this.targetMatch);
+          }, this)
+        : all;
+
+      for (const [id, conn] of Array.from(this.conns)) {
+        if (!targets.some(function (t) { return t.id === id; })) {
+          try { conn.cdp.close(); } catch (e) { /* ignore */ }
+          this.conns.delete(id);
+          this.log('[断开] ' + (conn.title || id));
+        }
+      }
+
+      const enhance = store.load().enhance || {};
+
+      for (const t of targets) {
+        let conn = this.conns.get(t.id);
+        if (!conn) {
+          try {
+            const cdp = await new CDP(t.webSocketDebuggerUrl).connect();
+            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0 };
+            this.conns.set(t.id, conn);
+          } catch (e) {
+            continue;
+          }
+        }
+        if (conn.cdp.closed) {
+          this.conns.delete(t.id);
+          continue;
+        }
+
+        try {
+          if (!conn.injected) {
+            // 页面还在解析、或仍处于导航前的初始 about:blank 时不要注入（注入会被随后提交的文档冲掉）
+            const probe = await conn.cdp.evaluate(
+              'JSON.stringify({r:document.readyState,h:location.href,b:!!document.body})'
+            );
+            let pi = null;
+            try { pi = JSON.parse(probe); } catch (e) { pi = null; }
+            if (!pi || pi.r === 'loading' || !pi.b || /^about:/i.test(pi.h || '')) continue;
+            await conn.cdp.evaluate(buildInjectScript({ apiBase: this.apiBase, token: this.token }));
+            const ping = await conn.cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.ping() : null');
+            if (ping === 'pong') {
+              conn.injected = true;
+              this.log('[注入] ✓ 已为页面装上豆包Daddy面板 → ' + conn.title);
+              await this.pushThemeTo(conn);
+              this.engine.emitEvent('page-ready').catch(function () {});
+            }
+            continue;
+          }
+
+          // 增强自动开关：检测到有任务/项目在运行 → 自动全开；结束 → 还原
+          try {
+            const runCount = this.engine && this.engine.running ? this.engine.running.size : 0;
+            const tk = await conn.cdp.evaluate(
+              '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.autoEnhanceTick?a.autoEnhanceTick(' + Number(runCount) + '):null;})()'
+            );
+            if (tk && tk.changed) {
+              this.audit({ type: 'auto-enhance', running: !!tk.running, master: !!tk.master, page: conn.title });
+              this.log(tk.running ? '[增强] 检测到任务/项目运行，自动开启全自动放行' : '[增强] 任务/项目已结束，自动还原为之前的设置');
+            }
+          } catch (e) { /* 页面跳转中，下一轮重试 */ }
+
+          // 免打扰：找候选允许按钮
+          const cand = await conn.cdp.evaluate(
+            '(function(){var a=window.__DOUBAO_DADDY__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
+          );
+
+          if (cand && cand.gone) {
+            conn.injected = false;
+            continue;
+          }
+
+          if (cand && typeof cand.x === 'number' && typeof cand.y === 'number') {
+            const sig = cand.rule + '|' + cand.label + '|' + String(cand.text || '').slice(0, 60);
+            const now = Date.now();
+            const cooling = conn.lastSig === sig && now - conn.lastSigAt < 1500;
+            if (!cooling) {
+              conn.lastSig = sig;
+              conn.lastSigAt = now;
+
+              await conn.cdp.clickAt(cand.x, cand.y);
+              await sleep(120);
+
+              try {
+                await conn.cdp.evaluate(
+                  'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAuto(' + JSON.stringify(cand.rule) + ',' + JSON.stringify(cand.text) + ')'
+                );
+              } catch (e) { /* 页面可能已经切走，不影响点击 */ }
+
+              store.bumpUsage('autoAllows');
+              this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title });
+              this.log('[自动允许] 规则=' + cand.rule + ' 按钮「' + cand.label + '」 弹窗=' + String(cand.text || '').slice(0, 60));
+            }
+          }
+
+          // 增强：异常中断自动续接
+          if (enhance.autoContinue) {
+            const cc = await conn.cdp.evaluate(
+              '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
+            );
+            if (cc && typeof cc.x === 'number' && typeof cc.y === 'number') {
+              const csig = cc.label + '|' + String(cc.text || '').slice(0, 60);
+              const cnow = Date.now();
+              if (conn.lastContSig === csig && cnow - conn.lastContAt < 4000) { /* 冷却中 */ }
+              else {
+                conn.lastContSig = csig;
+                conn.lastContAt = cnow;
+                await conn.cdp.clickAt(cc.x, cc.y);
+                await sleep(120);
+                try {
+                  await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAutoContinue(' + JSON.stringify(cc.text) + ')');
+                } catch (e) { /* ignore */ }
+                store.bumpUsage('autoContinues');
+                this.audit({ type: 'auto-continue', label: cc.label, text: cc.text, page: conn.title });
+                this.log('[自动续接] 按钮「' + cc.label + '」 上下文=' + String(cc.text || '').slice(0, 60));
+              }
+            }
+          }
+        } catch (e) {
+          // 页面跳转 / 销毁 / evaluate 失败，下一轮重试即可
+        }
+      }
+
+      // 自动化调度
+      await this.engine.tick();
+
+      if (!this.readyAnnounced) {
+        this.readyAnnounced = true;
+        this.downAnnounced = false;
+        this.log('[就绪] 已连接调试端口 ' + this.port + '，发现 ' + targets.length + ' 个页面');
+      }
+    } catch (e) {
+      if (!this.downAnnounced) {
+        this.downAnnounced = true;
+        this.log('[等待] 无法访问调试端口 ' + this.port + '：' + e.message);
+      }
+    } finally {
+      this.tickBusy = false;
+    }
+  }
+
+  /* =================== 页面 RPC =================== */
+
+  primaryConn() {
+    let best = null;
+    for (const conn of this.conns.values()) {
+      if (!conn.injected) continue;
+      if (!best) best = conn;
+      const txt = ((conn.url || '') + ' ' + (conn.title || '')).toLowerCase();
+      if (this.targetMatch && txt.includes(this.targetMatch)) return conn;
+    }
+    return best;
+  }
+
+  async pageEval(expr) {
+    const conn = this.primaryConn();
+    if (!conn) throw new Error('没有已注入的页面（先启动/连接豆包客户端）');
+    return await conn.cdp.evaluate(expr);
+  }
+
+  async pushTheme() {
+    for (const conn of this.conns.values()) {
+      if (!conn.injected) continue;
+      try { await this.pushThemeTo(conn); } catch (e) { /* ignore */ }
+    }
+  }
+
+  async pushThemeTo(conn) {
+    const theme = store.load().theme;
+    const payload = {
+      takeOver: !!theme.takeOver,
+      mode: theme.mode,
+      css: buildThemeCss(theme),
+      video: wallpaperPayload(theme)
+    };
+    await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.applyTheme(' + JSON.stringify(payload) + ')');
+  }
+
+  /* =================== 账号 =================== */
+
+  async captureAccount(name) {
+    const conn = this.primaryConn();
+    if (!conn) throw new Error('没有已注入的页面（先启动/连接豆包客户端）');
+    let cookies = [];
+    try {
+      const r = await conn.cdp.send('Network.getAllCookies');
+      cookies = (r && r.cookies) || [];
+    } catch (e) { /* 某些环境拿不到 cookie，不影响 storage 快照 */ }
+
+    const raw = await conn.cdp.evaluate(
+      '(function(){var o={local:{},session:{}};try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);o.local[k]=localStorage.getItem(k);}}catch(e){}' +
+      'try{for(var j=0;j<sessionStorage.length;j++){var k2=sessionStorage.key(j);o.session[k2]=sessionStorage.getItem(k2);}}catch(e){}' +
+      'return JSON.stringify(o);})()'
+    );
+    const storage = JSON.parse(raw || '{"local":{},"session":{}}');
+    const existing = this.server ? this.server.loadAccounts() : [];
+    const base = String(name || '').trim() || ('账号 ' + (existing.length + 1));
+    const acc = {
+      id: 'acc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      name: base,
+      note: '',
+      uid: (storage.local && (storage.local.uid || storage.local.user_id)) || '',
+      createdAt: new Date().toISOString(),
+      url: conn.url,
+      cookies: cookies,
+      storage: storage,
+      active: false
+    };
+    this.log('[账号] 已备份登录态「' + acc.name + '」（cookie ' + cookies.length + ' 个，storage ' + Object.keys(storage.local).length + ' 项）');
+    return acc;
+  }
+
+  async switchAccount(id) {
+    const conn = this.primaryConn();
+    if (!conn) throw new Error('没有已注入的页面');
+    if (!this.server) throw new Error('本地 API 未启动，无法读取账号备份');
+    const acc = this.server.loadAccounts().find(function (a) { return a.id === id; });
+    if (!acc) throw new Error('账号不存在: ' + id);
+
+    // 1) 恢复 cookie
+    try {
+      await conn.cdp.send('Network.clearBrowserCookies');
+      if (acc.cookies && acc.cookies.length) {
+        await conn.cdp.send('Network.setCookies', { cookies: acc.cookies });
+      }
+    } catch (e) {
+      this.log('[账号] 恢复 cookie 失败（可忽略）：' + e.message);
+    }
+
+    // 2) 恢复 localStorage / sessionStorage
+    const payload = JSON.stringify(acc.storage || { local: {}, session: {} });
+    await conn.cdp.evaluate(
+      '(function(){var s=' + payload + ';try{localStorage.clear();var l=s.local||{};Object.keys(l).forEach(function(k){localStorage.setItem(k,l[k]);});}catch(e){}' +
+      'try{sessionStorage.clear();var ss=s.session||{};Object.keys(ss).forEach(function(k){sessionStorage.setItem(k,ss[k]);});}catch(e){}' +
+      'return true;})()'
+    );
+    this.audit({ type: 'account-switch', account: acc.name, accountId: acc.id });
+    this.log('[账号] 已切换到「' + acc.name + '」，页面即将重载');
+    // 3) 重载页面让新登录态生效
+    try { await conn.cdp.evaluate('location.reload(); true'); } catch (e) { /* reload 后 evaluate 可能断开 */ }
+    conn.injected = false;
+    return { id: acc.id, name: acc.name };
+  }
+
+  /**
+   * 登录新账号（对齐 WorkDaddy 账号页的「选择登录方式」）：
+   *   - fakeExit（假退出·推荐）：先把当前登录态存成快照（避免身份过期），再清空
+   *     cookie/localStorage/sessionStorage 并重载到未登录态，用户可在豆包里登录新号；
+   *     旧账号随时可从「已备份账号」切回。
+   *   - incognito（无痕登录）：不动当前登录态，仅给出引导，让用户在豆包的无痕/新窗口
+   *     完成授权后回来点「备份当前账号」收录。
+   */
+  async loginNewAccount(mode, name) {
+    const conn = this.primaryConn();
+    if (!conn) throw new Error('没有已注入的页面（先启动/连接豆包客户端）');
+
+    if (mode === 'incognito') {
+      this.audit({ type: 'login-mode', mode: 'incognito' });
+      this.log('[账号] 无痕登录：当前登录态保持不变，请在无痕/新窗口完成授权后点「备份当前账号」');
+      return {
+        mode: 'incognito',
+        message: '当前账号未退出。请在豆包的无痕窗口或浏览器中完成新账号授权，然后回来点「备份当前账号」收录。'
+      };
+    }
+
+    // 默认 fakeExit：先备份当前账号，再退出到登录页
+    let backup = null;
+    try {
+      backup = await this.captureAccount(typeof name === 'string' ? name : '');
+      if (this.server && backup) {
+        this.server.clearActiveAccount();
+        backup.active = true;
+        this.server.writeAccount(backup);
+      }
+    } catch (e) {
+      this.log('[账号] 假退出前备份失败（继续退出）：' + e.message);
+    }
+
+    // 清空登录态并重载，让豆包进入登录页
+    try { await conn.cdp.send('Network.clearBrowserCookies'); } catch (e) { /* ignore */ }
+    await conn.cdp.evaluate(
+      '(function(){try{localStorage.clear();}catch(e){}try{sessionStorage.clear();}catch(e){}return true;})()'
+    );
+    this.audit({ type: 'login-mode', mode: 'fakeExit', backedUp: !!backup });
+    this.log('[账号] 假退出：已备份当前账号并清空登录态，页面即将重载到登录页');
+    try { await conn.cdp.evaluate('location.reload(); true'); } catch (e) { /* reload 会断开 evaluate */ }
+    conn.injected = false;
+    return {
+      mode: 'fakeExit',
+      backedUp: !!backup,
+      account: backup ? { id: backup.id, name: backup.name } : null,
+      message: '当前账号已备份（可随时切回），已退出到登录页。请在豆包里登录新账号，登录后点「备份当前账号」收录。'
+    };
+  }
+
+  /* =================== 会话 =================== */
+
+  async syncSessions() {
+    const convs = await this.pageEval('window.__DOUBAO_DADDY__.listConversations()');
+    const list = Array.isArray(convs) ? convs : [];
+    const activeAcc = this.server ? this.server.loadAccounts().find(function (a) { return a.active; }) : null;
+    let added = 0;
+    store.update(function (db) {
+      list.forEach(function (c) {
+        const existing = db.sessions.find(function (s) { return s.id === c.id; });
+        if (existing) {
+          existing.title = c.title || existing.title;
+          existing.updatedAt = Date.now();
+        } else {
+          db.sessions.unshift({
+            id: c.id, title: c.title || '未命名会话', account: activeAcc ? activeAcc.name : '',
+            updatedAt: Date.now(), messages: [], source: 'page'
+          });
+          added++;
+        }
+      });
+      if (db.sessions.length > 200) db.sessions.length = 200;
+    });
+    this.log('[会话] 已同步页面会话列表：' + list.length + ' 个（新增 ' + added + '）');
+    return { count: list.length, added: added };
+  }
+
+  async captureSession(title) {
+    const msgs = await this.pageEval('window.__DOUBAO_DADDY__.getTranscript()');
+    const list = Array.isArray(msgs) ? msgs : [];
+    const activeAcc = this.server ? this.server.loadAccounts().find(function (a) { return a.active; }) : null;
+    const firstUser = list.find(function (m) { return m.role === 'user'; });
+    const t = String(title || '').trim() || (firstUser ? firstUser.text.slice(0, 24) : '') || ('对话 ' + new Date().toLocaleTimeString('zh-CN'));
+    const ses = {
+      id: 'ses-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      title: t, account: activeAcc ? activeAcc.name : '', updatedAt: Date.now(), messages: list, source: 'capture'
+    };
+    store.update(function (db) { db.sessions.unshift(ses); if (db.sessions.length > 200) db.sessions.length = 200; });
+    this.log('[会话] 已保存当前对话「' + t + '」（' + list.length + ' 条消息）');
+    return ses;
+  }
+
+  async startNewChatWith(text) {
+    return await this.pageEval('window.__DOUBAO_DADDY__.startNewChatWith(' + JSON.stringify(String(text || '')) + ')');
+  }
+
+  async forkSession(messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    const text = '【会话分支】以下是分叉点之前的对话，请基于它继续：\n' +
+      list.map(function (m) { return (m.role === 'assistant' ? '助手' : '我') + '：' + String(m.text || '').slice(0, 500); }).join('\n').slice(0, 2500);
+    const r = await this.startNewChatWith(text);
+    const ses = {
+      id: 'fork-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      title: '分支 · ' + (list.length ? String(list[list.length - 1].text || '').slice(0, 16) : '会话'),
+      account: '', updatedAt: Date.now(), messages: list, source: 'fork'
+    };
+    store.update(function (db) { db.sessions.unshift(ses); if (db.sessions.length > 200) db.sessions.length = 200; });
+    this.audit({ type: 'session-fork', messages: list.length });
+    this.log('[会话] 已从第 ' + list.length + ' 条消息处创建分支并发送到新对话');
+    return { ok: !!(r && r.ok), session: { id: ses.id, title: ses.title }, result: r };
+  }
+
+  /* =================== 休眠 =================== */
+
+  powerAction(action) {
+    if (action === 'prevent') {
+      const st = this.power.prevent();
+      store.update(function (db) { db.power.preventSleep = true; });
+      return st;
+    }
+    if (action === 'allow') {
+      const st = this.power.allow();
+      store.update(function (db) { db.power.preventSleep = false; });
+      return st;
+    }
+    return this.power.status();
+  }
+
+  powerStatus() {
+    return this.power.status();
+  }
+
+  afterAutomationRun() {
+    const db = store.load();
+    if (db.power.preventSleep && db.power.autoRestore && this.engine.running.size === 0) {
+      this.log('[电脑] 所有自动化任务已结束，自动恢复允许休眠');
+      this.powerAction('allow');
+    }
+    if (db.power.shutdownAfterTasks && this.engine.running.size === 0) {
+      let delay = Number(db.power.shutdownDelaySec);
+      if (!isFinite(delay) || delay < 0) delay = 60;
+      if (delay > 3600) delay = 3600;
+      this.power.scheduleShutdown(delay);
+      this.audit({ type: 'auto-shutdown-scheduled', delaySec: Math.round(delay) });
+      this.log('[电脑] 自动化任务全部完成，将在 ' + Math.round(delay) + ' 秒后自动关机（可在「电脑」页取消）');
+    }
+  }
+
+  /** 新任务开始运行时调用：取消尚未触发的自动关机倒计时 */
+  onTaskStart() {
+    if (this.power.shutdownStatus().scheduled) {
+      this.power.cancelShutdown();
+      this.audit({ type: 'auto-shutdown-cancelled', reason: 'task-start' });
+      this.log('[电脑] 检测到新任务开始运行，已取消自动关机倒计时');
+    }
+  }
+
+  /* =================== 审计 =================== */
+
+  audit(entry) {
+    try {
+      ensureDir(AUDIT_DIR);
+      const file = path.join(AUDIT_DIR, 'no-disturb.jsonl');
+      const line = JSON.stringify(Object.assign({ ts: new Date().toISOString() }, entry)) + '\n';
+      fs.appendFileSync(file, line, 'utf8');
+    } catch (e) {
+      this.log('[审计] 写入失败：' + e.message);
+    }
+  }
+
+  /* =================== 启动/停止 =================== */
+
+  async startServer() {
+    if (!this.serve) return null;
+    let lastErr = null;
+    for (let i = 0; i < 10; i++) {
+      const port = this.apiPort + i;
+      const srv = new ApiServer({ daemon: this, port: port, host: this.apiHost, logger: (m) => this.log(m) });
+      try {
+        await srv.start();
+        this.server = srv;
+        if (port !== this.apiPort) {
+          this.log('[API] 端口 ' + this.apiPort + ' 被占用，改用 ' + port);
+          this.apiPort = port;
+          this.apiBase = 'http://127.0.0.1:' + port;
+        }
+        store.writeDaemonInfo({
+          pid: process.pid,
+          apiPort: port,
+          cdpPort: this.port,
+          startedAt: Date.now()
+        });
+        return srv;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    this.log('[API] 启动失败：' + (lastErr && lastErr.message));
+    return null;
+  }
+
+  start() {
+    this.stopped = false;
+    const loop = () => {
+      if (this.stopped) return;
+      this.tick().then(() => {
+        if (!this.stopped) this.timer = setTimeout(loop, this.cycleMs);
+      }).catch(() => {
+        if (!this.stopped) this.timer = setTimeout(loop, this.cycleMs);
+      });
+    };
+    const begin = this.serve && !this.server ? this.startServer() : Promise.resolve(this.server);
+    return begin.then(() => { loop(); return this; });
+  }
+
+  stop() {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    for (const conn of this.conns.values()) {
+      try { conn.cdp.close(); } catch (e) { /* ignore */ }
+    }
+    this.conns.clear();
+    if (this.server) { try { this.server.stop(); } catch (e) { /* ignore */ } }
+    try { this.power.allow(); } catch (e) { /* ignore */ }
+    try { this.power.cancelShutdown(); } catch (e) { /* ignore */ }
+    store.clearDaemonInfo(process.pid);
+  }
+
+  snapshot() {
+    const out = [];
+    for (const [id, conn] of this.conns) {
+      out.push({ id: id, title: conn.title, url: conn.url, injected: conn.injected });
+    }
+    return out;
+  }
+}
+
+module.exports = { Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR };

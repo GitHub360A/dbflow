@@ -1,0 +1,212 @@
+'use strict';
+
+/**
+ * 本地数据目录（对齐 WorkDaddy 绿色版：数据不写程序目录，卸载/换包不丢账号）
+ *   Windows: %APPDATA%\DoubaoDaddy
+ *   macOS  : ~/Library/Application Support/DoubaoDaddy
+ *   Linux  : ~/.doubao-daddy
+ * 可用环境变量 DOUBAO_DADDY_HOME 改目录。
+ * 布局：
+ *   db.json            设置 / 增强开关 / 模型 / 会话 / 自动化 / 快捷短语 / 暂存 / 主题
+ *   accounts/*.json    账号登录态快照（含 cookie / storage，敏感，权限 0600）
+ *   audit/*.jsonl      审计日志（免打扰 / 自动续接 / 自动化运行）
+ *   exports/           账号导出、自动化导出
+ *   token.txt          本地 API 鉴权令牌（0600）
+ *   daemon.json        运行中的守护进程 PID / API 端口（供 stop / 启动器探测）
+ */
+
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+
+function defaultHome() {
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    return path.join(appData, 'DoubaoDaddy');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'DoubaoDaddy');
+  }
+  return path.join(os.homedir(), '.doubao-daddy');
+}
+
+const HOME = process.env.DOUBAO_DADDY_HOME || defaultHome();
+const DB_FILE = path.join(HOME, 'db.json');
+const ACCOUNTS_DIR = path.join(HOME, 'accounts');
+const AUDIT_DIR = path.join(HOME, 'audit');
+const EXPORT_DIR = path.join(HOME, 'exports');
+const TOKEN_FILE = path.join(HOME, 'token.txt');
+const DAEMON_FILE = path.join(HOME, 'daemon.json');
+const LOG_DIR = path.join(HOME, 'logs');
+
+function ensure(dir) {
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
+}
+
+const DEFAULT_MODELS = [
+  { id: 'doubao-seed-1.6', name: '豆包 Seed 1.6', enabled: true, primary: true, note: '通用对话' },
+  { id: 'doubao-seed-1.6-thinking', name: '豆包 Seed 1.6 深度思考', enabled: true, primary: false, note: '深度思考' },
+  { id: 'doubao-seed-1.6-flash', name: '豆包 Seed 1.6 极速', enabled: true, primary: false, note: '快速响应' }
+];
+
+function today() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+function defaults() {
+  return {
+    config: { lang: 'zh', diagnostics: true, apiPort: 47832 },
+    enhance: {
+      autoContinue: false,
+      sessionFork: false,
+      stagedPrompt: false,
+      quickPhrases: false,
+      autoCopyOnSwitch: false
+    },
+    theme: { takeOver: false, mode: 'system', wallpaper: { type: 'none', value: '' } },
+    phrases: [],
+    staged: [],
+    models: DEFAULT_MODELS.map(function (m) { return Object.assign({}, m); }),
+    sessions: [],
+    automations: [],
+    power: { preventSleep: false, autoRestore: true, shutdownAfterTasks: false, shutdownDelaySec: 60 },
+    usage: { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 },
+    about: { version: '' }
+  };
+}
+
+function mergeDefaults(db) {
+  const d = defaults();
+  const out = Object.assign({}, d, db || {});
+  ['config', 'enhance', 'theme', 'power', 'usage', 'about'].forEach(function (k) {
+    out[k] = Object.assign({}, d[k], (db && db[k]) || {});
+  });
+  out.usage.day = out.usage.day || today();
+  if (out.usage.day !== today()) {
+    out.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 };
+  }
+  ['phrases', 'staged', 'models', 'sessions', 'automations'].forEach(function (k) {
+    if (!Array.isArray(out[k])) out[k] = d[k];
+  });
+  return out;
+}
+
+let cache = null;
+
+function load() {
+  if (cache) return cache;
+  ensure(HOME);
+  let raw = null;
+  try {
+    raw = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+  } catch (e) { /* 首次运行或文件损坏 */ }
+  cache = mergeDefaults(raw);
+  return cache;
+}
+
+function save(db) {
+  ensure(HOME);
+  const data = db || cache || defaults();
+  const tmp = DB_FILE + '.' + process.pid + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, DB_FILE);
+  try { fs.chmodSync(DB_FILE, 0o600); } catch (e) { /* ignore */ }
+  cache = data;
+  return data;
+}
+
+function update(fn) {
+  const db = load();
+  const r = fn(db);
+  save(db);
+  return r === undefined ? db : r;
+}
+
+function reload() {
+  cache = null;
+  return load();
+}
+
+let tokenCache = null;
+function token() {
+  if (tokenCache) return tokenCache;
+  ensure(HOME);
+  try {
+    const t = fs.readFileSync(TOKEN_FILE, 'utf8').trim();
+    if (t.length >= 16) { tokenCache = t; return t; }
+  } catch (e) { /* 首次生成 */ }
+  const t = crypto.randomBytes(24).toString('hex');
+  fs.writeFileSync(TOKEN_FILE, t, { mode: 0o600 });
+  tokenCache = t;
+  return t;
+}
+
+function bumpUsage(field, n) {
+  return update(function (db) {
+    if (db.usage.day !== today()) {
+      db.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 };
+    }
+    db.usage[field] = (db.usage[field] || 0) + (n === undefined ? 1 : n);
+    return db.usage;
+  });
+}
+
+function daemonInfo() {
+  try {
+    const info = JSON.parse(fs.readFileSync(DAEMON_FILE, 'utf8'));
+    return info && info.pid ? info : null;
+  } catch (e) { return null; }
+}
+
+function writeDaemonInfo(info) {
+  ensure(HOME);
+  try {
+    fs.writeFileSync(DAEMON_FILE, JSON.stringify(info) + '\n', 'utf8');
+  } catch (e) { /* ignore */ }
+  return info;
+}
+
+function clearDaemonInfo(pid) {
+  try {
+    const cur = daemonInfo();
+    if (cur && pid && cur.pid !== pid) return;
+    fs.unlinkSync(DAEMON_FILE);
+  } catch (e) { /* ignore */ }
+}
+
+function pidAlive(pid) {
+  pid = Number(pid);
+  if (!pid || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e && e.code === 'EPERM';
+  }
+}
+
+module.exports = {
+  HOME: HOME,
+  DB_FILE: DB_FILE,
+  ACCOUNTS_DIR: ACCOUNTS_DIR,
+  AUDIT_DIR: AUDIT_DIR,
+  EXPORT_DIR: EXPORT_DIR,
+  TOKEN_FILE: TOKEN_FILE,
+  DAEMON_FILE: DAEMON_FILE,
+  LOG_DIR: LOG_DIR,
+  DEFAULT_MODELS: DEFAULT_MODELS,
+  ensure: ensure,
+  today: today,
+  load: load,
+  save: save,
+  update: update,
+  reload: reload,
+  token: token,
+  bumpUsage: bumpUsage,
+  daemonInfo: daemonInfo,
+  writeDaemonInfo: writeDaemonInfo,
+  clearDaemonInfo: clearDaemonInfo,
+  pidAlive: pidAlive
+};

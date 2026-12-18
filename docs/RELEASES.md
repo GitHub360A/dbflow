@@ -1,0 +1,35 @@
+# 发布总览（所有版本均保留）
+
+每个版本的 Windows 绿色便携包都保留在 `release/` 目录，不做覆盖或删除。
+
+| 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
+|---|---|---|---|---|---|
+| v1.3.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.3.0.zip` | 35,338,122 | `8fd8ff050289dc59b5179bbf642ed318f56a69bbfdee00a13d8f8cb9a55fb9f5` | 增强按任务自动开启 |
+| v1.2.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.2.0.zip` | 35,335,570 | `e985e542e807b4c8b1c07484c8c7b100cf486ef7667e4e2cd127fed3f1976897` | 面板缩放 + 在线检查更新 + 自动关机 |
+| v1.1.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.1.0.zip` | 35,330,294 | `1ab4ab4af151d40f4918895fde646591674185ebd81f755e2e7b04885bf372f5` | 全自动放行 + 登录方式 |
+| v1.0.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.0.0.zip` | 35,326,912 | `589137ca0b09f7f9d40573e85f1165875fb9bcd781c18a7b515385fc3273960c` | 首个绿色便携版 |
+
+## 各版本详细说明
+
+- [v1.3.0](releases/v1.3.0.md)
+- [v1.2.0](releases/v1.2.0.md)
+- [v1.1.0](releases/v1.1.0.md)
+- [v1.0.0](releases/v1.0.0.md)
+
+## 线上分发（发布页）
+
+- 发布页：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
+- 当前线上版本：**v1.2.0**（v1.3.0 已在本地打包，待同步发布）
+- 下载路径：
+  - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
+  - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
+- 历史版本文件也保留在发布页站点的 `downloads/` 与 `backup/` 目录中，可直接按文件名下载。
+
+## 校验方法
+
+```bash
+# Linux / macOS
+sha256sum -c release/SHA256SUMS
+# Windows PowerShell
+Get-FileHash .\release\DoubaoDaddy-Portable-1.3.0.zip -Algorithm SHA256
+```

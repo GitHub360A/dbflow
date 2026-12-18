@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>豆包（模拟客户端）</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #0f1319;
+    color: #e6e9ef;
+    min-height: 100vh;
+    display: flex;
+  }
+  .sidebar { width: 200px; background: #12161e; border-right: 1px solid #232b39; padding: 14px 10px; display: flex; flex-direction: column; gap: 10px; }
+  .sidebar h2 { font-size: 12px; color: #8b95a7; margin: 0 0 2px; font-weight: 600; }
+  #new-chat { font: inherit; font-size: 12px; cursor: pointer; background: #1c2230; color: #e6e9ef; border: 1px solid #2a3240; border-radius: 8px; padding: 7px 10px; }
+  .conv-list { display: flex; flex-direction: column; gap: 4px; }
+  .conversation-item { font-size: 12px; color: #c9d3e3; padding: 7px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conversation-item:hover { background: #1c2230; }
+  .acc { margin-top: auto; font-size: 11px; color: #8b95a7; border-top: 1px solid #232b39; padding-top: 10px; }
+  #acc-badge { color: #ffb27a; }
+  main { flex: 1; padding: 22px 26px; display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: relative; }
+  h1 { font-size: 17px; margin: 0; }
+  .tag { font-size: 10px; color: #ff8a8f; background: rgba(255, 90, 95, .15); padding: 2px 8px; border-radius: 20px; vertical-align: middle; font-weight: 400; }
+  #model-trigger { font: inherit; font-size: 12px; background: #1c2230; color: #e6e9ef; border: 1px solid #2a3240; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  #model-menu { position: absolute; right: 0; top: 34px; background: #1c2230; border: 1px solid #3a4354; border-radius: 10px; padding: 5px; z-index: 50; min-width: 190px; }
+  #model-menu [role="option"] { padding: 7px 9px; border-radius: 7px; font-size: 12px; cursor: pointer; }
+  #model-menu [role="option"]:hover { background: #2a3240; }
+  #transcript { flex: 1; min-height: 160px; max-height: 260px; overflow-y: auto; border: 1px solid #232b39; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: #12161e; }
+  .message-item { font-size: 12.5px; padding: 8px 10px; border-radius: 10px; max-width: 90%; white-space: pre-wrap; word-break: break-word; }
+  .message-item[data-message-role="user"] { align-self: flex-end; background: #2a3240; color: #eef2f8; }
+  .message-item[data-message-role="assistant"] { align-self: flex-start; background: #1c2a22; color: #d7f2e0; }
+  .composer { display: flex; gap: 8px; align-items: flex-end; }
+  #composer { flex: 1; min-height: 62px; resize: vertical; font: inherit; font-size: 12.5px; background: #161b24; color: #e6e9ef; border: 1px solid #2a3240; border-radius: 10px; padding: 9px 11px; outline: none; }
+  #composer:focus { border-color: #ff8a5b; }
+  #send-btn { font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; background: linear-gradient(135deg, #ff5a5f, #ff8a5b); border: none; border-radius: 9px; color: #fff; padding: 9px 18px; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  #trigger, #interrupt-btn { font: inherit; font-size: 12px; cursor: pointer; background: #1c2230; color: #e6e9ef; border: 1px solid #2a3240; border-radius: 9px; padding: 7px 12px; }
+  #trigger { background: linear-gradient(135deg, #ff5a5f, #ff8a5b); border-color: transparent; color: #fff; font-weight: 600; }
+  #output { font-size: 12px; color: #8b95a7; }
+  .interrupted { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #ffb27a; background: rgba(255, 160, 90, .08); border: 1px solid rgba(255, 160, 90, .3); border-radius: 9px; padding: 8px 10px; }
+  #continue-btn { font: inherit; font-size: 11.5px; cursor: pointer; border: 1px solid #3c4759; background: #1c2230; color: #e6e9ef; padding: 4px 12px; border-radius: 7px; }
+  .mock-dialog {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 420px; background: #1c2230; border: 1px solid #3a4354; border-radius: 14px;
+    padding: 22px 24px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); z-index: 1000;
+  }
+  .mock-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+  .mock-text { font-size: 13px; color: #c9d3e3; margin-bottom: 18px; }
+  .mock-actions { display: flex; justify-content: flex-end; gap: 10px; }
+  .mock-actions button { font: inherit; font-size: 12.5px; cursor: pointer; border: 1px solid #2a3240; background: #161b24; color: #e6e9ef; padding: 8px 18px; border-radius: 8px; }
+  #mock-allow { background: linear-gradient(135deg, #ff5a5f, #ff8a5b); border-color: transparent; color: #fff; }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <h2>豆包 · 会话</h2>
+    <button id="new-chat">新对话</button>
+    <div class="conv-list">
+      <div class="conversation-item" data-conv-id="c1" data-conv-title="周报生成">周报生成</div>
+      <div class="conversation-item" data-conv-id="c2" data-conv-title="代码审查">代码审查</div>
+      <div class="conversation-item" data-conv-id="c3" data-conv-title="旅行规划">旅行规划</div>
+    </div>
+    <div class="acc">登录态：<span id="acc-badge"></span></div>
+  </aside>
+
+  <main>
+    <header>
+      <h1>豆包 · 工作任务模式 <span class="tag">模拟客户端</span></h1>
+      <button id="model-trigger" data-model-trigger>豆包 Seed 1.6 ▾</button>
+      <div id="model-menu" style="display:none">
+        <div role="option" data-model-name="豆包 Seed 1.6">豆包 Seed 1.6</div>
+        <div role="option" data-model-name="豆包 Seed 1.6 深度思考">豆包 Seed 1.6 深度思考</div>
+        <div role="option" data-model-name="豆包 Seed 1.6 极速">豆包 Seed 1.6 极速</div>
+      </div>
+    </header>
+
+    <section id="transcript">
+      <div class="message-item" data-message-role="user">帮我把这周的进展整理成周报</div>
+      <div class="message-item" data-message-role="assistant">好的，以下是本周进展：1. 完成登录模块重构；2. 修复 3 个线上问题。</div>
+    </section>
+
+    <section class="composer">
+      <textarea id="composer" placeholder="输入消息…"></textarea>
+      <button id="send-btn">发送</button>
+    </section>
+
+    <div class="row">
+      <button id="trigger">开始任务（触发授权弹窗）</button>
+      <button id="variant-btn">选择登录方式弹窗</button>
+      <button id="shadow-btn">Shadow DOM 弹窗</button>
+      <button id="running-btn">模拟任务开始/结束</button>
+      <button id="interrupt-btn">模拟回复中断</button>
+      <span id="output">等待任务…</span>
+    </div>
+
+    <div id="interrupt-box" class="interrupted" data-interrupted="1" style="display:none">
+      <span>回复被中断（网络超时）</span>
+      <button id="continue-btn">继续生成</button>
+    </div>
+  </main>
+
+  <script>
+    window.__allowed = 0;
+    window.__dialogOpen = false;
+    window.__sentCount = 0;
+    window.__lastSent = '';
+    window.__continued = 0;
+    window.__newChats = 0;
+    window.__variantAllowed = 0;
+
+    function refreshAccountBadge() {
+      document.getElementById('acc-badge').textContent = localStorage.getItem('mock_account') || '默认账号';
+    }
+    refreshAccountBadge();
+
+    document.getElementById('trigger').addEventListener('click', openPermissionDialog);
+
+    // 模拟「任务/项目运行中」：点击后页面出现「停止生成」按钮，再点移除
+    document.getElementById('running-btn').addEventListener('click', function () {
+      var b = document.getElementById('mock-stop');
+      if (b) { b.remove(); return; }
+      b = document.createElement('button');
+      b.id = 'mock-stop';
+      b.textContent = '停止生成';
+      b.style.cssText = 'position:fixed;right:16px;top:90px;z-index:60';
+      document.body.appendChild(b);
+    });
+
+    function openPermissionDialog() {
+      if (document.querySelector('.mock-dialog')) return;
+      window.__dialogOpen = true;
+      var dlg = document.createElement('div');
+      dlg.className = 'mock-dialog';
+      dlg.setAttribute('role', 'dialog');
+      dlg.setAttribute('aria-modal', 'true');
+      dlg.innerHTML =
+        '<div class="mock-title">豆包请求你的授权</div>' +
+        '<div class="mock-text">豆包想要访问你的本地文件，是否允许？</div>' +
+        '<div class="mock-actions">' +
+          '<button id="mock-deny">拒绝</button>' +
+          '<button id="mock-allow">允许</button>' +
+        '</div>';
+      document.body.appendChild(dlg);
+      dlg.querySelector('#mock-deny').addEventListener('click', function () { closeDialog(false); });
+      dlg.querySelector('#mock-allow').addEventListener('click', function () { closeDialog(true); });
+    }
+
+    function closeDialog(allow) {
+      var dlg = document.querySelector('.mock-dialog');
+      if (dlg) dlg.remove();
+      window.__dialogOpen = false;
+      var out = document.getElementById('output');
+      if (allow) {
+        window.__allowed++;
+        out.textContent = '授权已允许 ✓（第 ' + window.__allowed + ' 次）';
+      } else {
+        out.textContent = '已拒绝 ✗';
+      }
+    }
+
+    // 变体弹窗：模拟「选择登录方式」——按钮文案「确定」，容器无 role、仅 class 含 confirm
+    document.getElementById('variant-btn').addEventListener('click', function () {
+      if (document.querySelector('.mock-login-confirm')) return;
+      var dlg = document.createElement('div');
+      dlg.className = 'mock-login-confirm';
+      dlg.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1200;background:#fff;color:#222;padding:20px;border-radius:12px;width:340px;box-shadow:0 20px 60px rgba(0,0,0,.5)';
+      dlg.innerHTML =
+        '<div style="font-weight:700;margin-bottom:10px">选择登录方式</div>' +
+        '<div style="font-size:12px;color:#555;margin-bottom:16px">以不让当前账号登录身份过期的方式切换到登录页。是否确定？</div>' +
+        '<div style="text-align:right"><button id="v-cancel" style="margin-right:8px">取消</button><button id="v-ok">确定</button></div>';
+      document.body.appendChild(dlg);
+      dlg.querySelector('#v-cancel').addEventListener('click', function () { dlg.remove(); });
+      dlg.querySelector('#v-ok').addEventListener('click', function () { dlg.remove(); window.__variantAllowed++; });
+    });
+
+    // Shadow DOM 弹窗：授权按钮「允许一次」藏在 shadow root 里
+    document.getElementById('shadow-btn').addEventListener('click', function () {
+      if (document.getElementById('mock-shadow-host')) return;
+      var hostEl = document.createElement('div');
+      hostEl.id = 'mock-shadow-host';
+      document.body.appendChild(hostEl);
+      var sr = hostEl.attachShadow({ mode: 'open' });
+      var dlg = document.createElement('div');
+      dlg.setAttribute('role', 'dialog');
+      dlg.style.cssText = 'position:fixed;left:40%;top:45%;z-index:1300;background:#1c2230;color:#fff;padding:18px;border-radius:12px;width:320px;box-shadow:0 20px 60px rgba(0,0,0,.6)';
+      dlg.innerHTML =
+        '<div style="font-weight:700;margin-bottom:8px">权限请求</div>' +
+        '<div style="font-size:12px;color:#c9d3e3;margin-bottom:14px">豆包想要读取你的剪贴板，是否允许？</div>' +
+        '<button id="s-allow">允许一次</button>';
+      sr.appendChild(dlg);
+      dlg.querySelector('#s-allow').addEventListener('click', function () { hostEl.remove(); window.__variantAllowed++; });
+    });
+
+    var transcript = document.getElementById('transcript');
+    function appendMessage(role, text) {
+      var m = document.createElement('div');
+      m.className = 'message-item';
+      m.setAttribute('data-message-role', role);
+      m.textContent = text;
+      transcript.appendChild(m);
+      transcript.scrollTop = transcript.scrollHeight;
+      return m;
+    }
+
+    document.getElementById('new-chat').addEventListener('click', function () {
+      transcript.innerHTML = '';
+      window.__newChats++;
+    });
+
+    document.getElementById('send-btn').addEventListener('click', function () {
+      var c = document.getElementById('composer');
+      var text = (c.value || '').trim();
+      if (!text) return;
+      appendMessage('user', text);
+      window.__sentCount++;
+      window.__lastSent = text;
+      c.value = '';
+      c.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    var modelTrigger = document.getElementById('model-trigger');
+    var modelMenu = document.getElementById('model-menu');
+    modelTrigger.addEventListener('click', function () {
+      modelMenu.style.display = modelMenu.style.display === 'none' ? 'block' : 'none';
+    });
+    Array.prototype.forEach.call(modelMenu.querySelectorAll('[role="option"]'), function (opt) {
+      opt.addEventListener('click', function () {
+        modelTrigger.textContent = opt.getAttribute('data-model-name') + ' ▾';
+        modelMenu.style.display = 'none';
+        window.__model = opt.getAttribute('data-model-name');
+      });
+    });
+
+    document.getElementById('interrupt-btn').addEventListener('click', function () {
+      document.getElementById('interrupt-box').style.display = 'flex';
+      window.__interrupted = true;
+    });
+    document.getElementById('continue-btn').addEventListener('click', function () {
+      document.getElementById('interrupt-box').style.display = 'none';
+      window.__interrupted = false;
+      window.__continued++;
+      appendMessage('assistant', '（续接成功）继续输出剩余内容……');
+    });
+  </script>
+</body>
+</html>

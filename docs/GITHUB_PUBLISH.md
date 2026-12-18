@@ -1,0 +1,66 @@
+# 发布到 GitHub 指南
+
+仓库已初始化好本地 Git 并完成首次提交，所有版本安装包、文档和脚本都已在版本库内，**随时可以推送**。
+
+## 一、快速发布
+
+```bash
+cd doubao-daddy
+
+# 1) 在 GitHub 新建空仓库（不要勾选 README / .gitignore / License，避免首推冲突）
+# 2) 关联远程并推送
+git remote add origin https://github.com/<你的用户名>/doubao-daddy.git
+git branch -M main
+git push -u origin main
+```
+
+> 仓库里 `release/*.zip` 每个约 34 MB，4 个共约 141 MB。GitHub 单文件限制 100 MB，这些包都符合；若后续版本继续累积想瘦身，可改用 GitHub Releases 管理安装包（见下文），仓库内只保留 `SHA256SUMS` 与 release notes。
+
+## 二、按版本打 Tag + GitHub Release
+
+每个版本建议单独建 Release，安装包从 `release/` 上传：
+
+```bash
+# 版本 tag
+git tag -a v1.3.0 -m "v1.3.0: 增强按任务自动开启"
+git push origin v1.3.0
+
+# 用 GitHub CLI 创建 Release 并附加安装包（推荐）
+gh release create v1.3.0 release/DoubaoDaddy-Portable-1.3.0.zip \
+  --title "v1.3.0 — 增强按任务自动开启" \
+  --notes-file docs/releases/v1.3.0.md
+```
+
+> 历史版本同理：`docs/releases/v1.0.0.md` ~ `v1.3.0.md` 可直接作为各版本 Release 的说明正文；`release/SHA256SUMS` 可作为校验附件一起上传。
+
+## 三、文档索引
+
+| 文件 | 用途 |
+|---|---|
+| `README.md` | 主文档：安装、功能、用法、测试、校准、安全说明 |
+| `CHANGELOG.md` | 全版本更新日志 |
+| `docs/RELEASES.md` | 所有版本一览表（版本、大小、SHA-256、发布日期） |
+| `docs/releases/vX.Y.Z.md` | 单版本 Release Notes（可直接贴到 GitHub Release） |
+| `docs/GITHUB_PUBLISH.md` | 本文件 |
+| `release/SHA256SUMS` | 所有安装包 SHA-256 校验清单 |
+| `USER_PREFERENCES.md` | 协作约定（每次回复附下载链接、保留所有历史版本等） |
+
+## 四、发布前检查清单
+
+- [ ] `package.json` 版本号与 `src/inject.js` 的 `VERSION` 一致
+- [ ] `bash scripts/build-win-portable.sh` 构建出对应版本 ZIP，且旧版本 ZIP 未被删除
+- [ ] `node test/run-mock-test.js` 全部通过
+- [ ] 更新 `CHANGELOG.md`、`docs/RELEASES.md`、`docs/releases/vX.Y.Z.md`
+- [ ] 更新 `release/SHA256SUMS`
+- [ ] 更新站点 `index.html` 与 `version.json`（如发布页也同步上线）
+- [ ] `git add -A && git commit && git push`
+
+## 五、关于发布页与凭据
+
+- 发布页：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
+- `sharecode` 是访问凭据，属于链接的一部分；写进公开 README 时可按需决定是否保留（保留才能直接打开）。
+- 测试环境依赖 Chromium（`test/run-mock-test.js`）；CI 中需先安装 Chromium，或提供 `CHROMIUM` 环境变量指定路径。
+
+## 六、许可证
+
+本仓库尚未添加 `LICENSE` 文件；公开发布前请自行选择一个许可证（例如 MIT）并提交。
