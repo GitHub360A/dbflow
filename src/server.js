@@ -13,9 +13,11 @@ const store = require('./store');
 const security = require('./security');
 const { MODES, WALLPAPER_PRESETS } = require('./theme');
 const { normalizePowerAction } = require('./power');
+const { extractZip } = require('./zip');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
+const MAX_UPDATE_BYTES = 300 * 1024 * 1024;
 
 /* ============ 在线更新检查 ============
  * 从发布页的 version.json 拉取最新版本信息。
@@ -24,6 +26,46 @@ const VERSION = pkg.version;
  */
 const UPDATE_MANIFEST_URL = process.env.DD_UPDATE_URL ||
   'https://doubao-daddy-release.app.workbuddy.host/version.json?sharecode=EUEJPZPSTN';
+
+/** 更新包下载地址：仅 https；回环 http 仅用于本地测试源 */
+function isLoopbackUpdateUrl(u) {
+  return /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\//i.test(String(u || ''));
+}
+function isSafeUpdateUrl(u) {
+  const s = String(u || '').trim();
+  return /^https:\/\//i.test(s) || isLoopbackUpdateUrl(s);
+}
+
+/** 读取更新清单（8 秒超时 / 256KB 上限）；失败抛出异常由调用方决定回退 */
+async function fetchUpdateManifest() {
+  const ctl = new AbortController();
+  const timer = setTimeout(function () { ctl.abort(); }, 8000);
+  let res;
+  try {
+    res = await fetch(UPDATE_MANIFEST_URL, {
+      signal: ctl.signal,
+      headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' }
+    });
+  } finally { clearTimeout(timer); }
+  if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
+  const bodyText = await res.text();
+  if (bodyText.length > 256 * 1024) throw new Error('更新清单过大');
+  const info = JSON.parse(bodyText);
+  const latest = String(info.version || info.latest || VERSION).replace(/^v/i, '');
+  let downloadUrl = String(info.downloadUrl || '').trim();
+  if (downloadUrl && !isSafeUpdateUrl(downloadUrl)) downloadUrl = '';
+  return {
+    latest: latest,
+    note: info.note || info.notes || '',
+    downloadUrl: downloadUrl,
+    sha256: String(info.sha256 || '').trim().toLowerCase(),
+    size: Number(info.size) || 0
+  };
+}
+
+function readJsonFile(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fallback; }
+}
 
 /** 比较语义化版本：a>b 返回 1，a<b 返回 -1，相等返回 0 */
 function compareVersions(a, b) {
@@ -121,17 +163,24 @@ class ApiServer {
       automations: db.automations,
       runtime: {
         runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
-        pageRunning: !!(this.daemon && this.daemon.pageRunning)
+        pageRunning: !!(this.daemon && this.daemon.pageRunning),
+        paused: !!(this.daemon && this.daemon.emergencyPaused)
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
       doubao: this.daemon && this.daemon.doubaoStatus
         ? this.daemon.doubaoStatus()
         : { autoRestart: !!(db.config && db.config.autoRestartDoubao), running: null },
+      manualPending: this.daemon && this.daemon.uacStatus
+        ? (function (u) { return { uac: !!u.pending, since: u.since || 0, lastError: u.lastError || '' }; })(this.daemon.uacStatus())
+        : { uac: false, since: 0, lastError: '' },
+      uac: this.daemon && this.daemon.uacStatus ? this.daemon.uacStatus() : null,
       usage: db.usage,
+      audit: this.auditSummary(),
       pages: this.daemon ? this.daemon.snapshot() : [],
       about: {
         version: VERSION, home: store.HOME, auditDir: store.AUDIT_DIR,
-        node: process.version, platform: process.platform
+        node: process.version, platform: process.platform,
+        update: this.updateStatus()
       }
     };
   }
@@ -190,6 +239,12 @@ class ApiServer {
         if (req.method === 'GET' && p === '/api/state') {
           return send(200, self.state());
         }
+        if (req.method === 'GET' && p === '/api/audit') {
+          return send(200, self.readAudit(url.searchParams.get('limit'), url.searchParams.get('type')));
+        }
+        if (req.method === 'GET' && p === '/api/calibrate') {
+          return send(200, await self.onCalibrate());
+        }
         if (req.method !== 'POST') return send(405, { error: '方法不支持' });
         const body = await readBody(req);
 
@@ -212,6 +267,9 @@ class ApiServer {
         }
         if (p === '/api/doubao') return send(200, await self.onDoubao(body));
         if (p === '/api/about') return send(200, await self.onAbout(body));
+        if (p === '/api/emergency-pause') return send(200, await self.onEmergencyPause(body));
+        if (p === '/api/uac') return send(200, await self.onUac(body));
+        if (p === '/api/update') return send(200, await self.onUpdate(body));
         if (p === '/api/events') {
           const n = self.daemon ? await self.daemon.engine.emitEvent(String(body.name || '')) : 0;
           return send(200, { triggered: n });
@@ -634,6 +692,208 @@ class ApiServer {
     return this.state().power;
   }
 
+  /** 读取审计文件尾部（最多 maxBytes），按文件顺序返回可解析对象数组 */
+  _auditTail(maxBytes) {
+    maxBytes = maxBytes || 1024 * 1024;
+    const out = [];
+    const file = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
+    try {
+      const st = fs.statSync(file);
+      const start = Math.max(0, st.size - maxBytes);
+      const len = st.size - start;
+      if (len <= 0) return out;
+      const buf = Buffer.alloc(len);
+      const fd = fs.openSync(file, 'r');
+      try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
+      let text = buf.toString('utf8');
+      if (start > 0) {
+        const nl = text.indexOf('\n');
+        if (nl !== -1) text = text.slice(nl + 1);
+      }
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const ln = lines[i].trim();
+        if (!ln) continue;
+        try {
+          const obj = JSON.parse(ln);
+          if (obj && typeof obj === 'object') out.push(obj);
+        } catch (e) { /* 跳过损坏行 */ }
+      }
+    } catch (e) { /* 尚无审计文件 */ }
+    return out;
+  }
+
+  /** 读取最近审计事件（newest first；最多 500 条、最多读文件尾部 1MB） */
+  readAudit(limit, type) {
+    let n = Number(limit);
+    if (!isFinite(n) || n <= 0) n = 100;
+    n = Math.min(500, Math.round(n));
+    const wantedType = String(type || '').trim();
+    const all = this._auditTail(1024 * 1024);
+    const items = [];
+    for (let i = all.length - 1; i >= 0 && items.length < n; i--) {
+      if (wantedType && all[i].type !== wantedType) continue;
+      items.push(all[i]);
+    }
+    return { items: items, count: items.length, limit: n, type: wantedType || undefined };
+  }
+
+  /** 首页状态台汇总：今日各类事件计数 + 最近 5 条事件（单次读取审计尾部，最多 512KB） */
+  auditSummary() {
+    const now = new Date();
+    const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+    const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+    const todayStr = localDay(now);
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, uacPending: 0, uacCleared: 0, panicPause: 0, panicResume: 0 };
+    const map = {
+      'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed',
+      'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
+      'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared',
+      'panic-pause': 'panicPause', 'panic-resume': 'panicResume'
+    };
+    const all = this._auditTail(512 * 1024);
+    for (let i = 0; i < all.length; i++) {
+      const e = all[i];
+      if (!e || typeof e.ts !== 'string') continue;
+      const d = new Date(e.ts);
+      if (isNaN(d.getTime()) || localDay(d) !== todayStr) continue;
+      const k = map[e.type];
+      if (k) counts[k]++;
+    }
+    return { today: counts, recent: all.slice(-5).reverse() };
+  }
+
+  async onCalibrate() {
+    const d = this.daemon;
+    const pages = [];
+    if (d && d.conns) {
+      for (const [id, conn] of d.conns) {
+        if (!conn.injected) continue;
+        try {
+          const r = await conn.cdp.evaluate(
+            '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.calibrate?a.calibrate():null;})()'
+          );
+          if (r && Array.isArray(r.items)) {
+            pages.push({
+              id: id, title: String(conn.title || '').slice(0, 80), url: String(conn.url || '').slice(0, 200),
+              version: r.version || '', items: r.items, okCount: r.okCount || 0, total: r.total || r.items.length
+            });
+          } else {
+            pages.push({ id: id, title: String(conn.title || '').slice(0, 80), url: String(conn.url || '').slice(0, 200), error: '页面未返回校准结果（可能正在跳转）', items: [], okCount: 0, total: 0 });
+          }
+        } catch (e) {
+          pages.push({ id: id, title: String(conn.title || '').slice(0, 80), url: String(conn.url || '').slice(0, 200), error: e.message || String(e), items: [], okCount: 0, total: 0 });
+        }
+      }
+    }
+    return { ok: true, checkedAt: new Date().toISOString(), pages: pages };
+  }
+
+  /** 紧急暂停 / 恢复（一键停止自动授权、自动续接、自动化触发并取消关机倒计时） */
+  async onEmergencyPause(body) {
+    if (!this.daemon) throw new Error('守护进程未连接');
+    const paused = body.paused !== false;
+    await this.daemon.setEmergencyPause(paused, body.reason || 'panel');
+    const st = this.state();
+    return { ok: true, paused: paused, runtime: st.runtime, power: st.power };
+  }
+
+  /** UAC 检测状态 / 立即检查 */
+  async onUac(body) {
+    if (!this.daemon) throw new Error('守护进程未连接');
+    if (body && body.action === 'check' && this.daemon.checkUac) {
+      const u = await this.daemon.checkUac(true);
+      return Object.assign({ ok: true }, u);
+    }
+    return Object.assign({ ok: true }, this.daemon.uacStatus ? this.daemon.uacStatus() : {});
+  }
+
+  updatesDir() {
+    const dir = path.join(store.HOME, 'updates');
+    store.ensure(dir);
+    return dir;
+  }
+
+  updateStatus() {
+    const dir = this.updatesDir();
+    const staged = readJsonFile(path.join(dir, 'staged.json'), null);
+    const lastDownload = readJsonFile(path.join(dir, 'last-update.json'), null);
+    return {
+      lastDownload: lastDownload ? { version: lastDownload.version, file: lastDownload.file, size: lastDownload.size, sha256: lastDownload.sha256, verifiedAt: lastDownload.verifiedAt } : null,
+      staged: staged ? { version: staged.version, dir: staged.dir, files: staged.files, bytes: staged.bytes, stagedAt: staged.stagedAt } : null
+    };
+  }
+
+  /** 更新包下载校验 / 暂存解压（不静默安装、不覆盖正在运行的目录） */
+  async onUpdate(body) {
+    body = body || {};
+    const act = String(body.action || 'status');
+    if (act === 'status') return this.updateStatus();
+    if (act !== 'download' && act !== 'stage') throw new Error('未知操作: ' + act);
+    const dir = this.updatesDir();
+
+    if (act === 'download') {
+      const manifest = await fetchUpdateManifest();
+      if (compareVersions(manifest.latest, VERSION) <= 0) throw new Error('当前已是最新版本，无需下载');
+      if (!manifest.downloadUrl) throw new Error('没有可用的安全下载链接（仅允许 https）');
+      if (!/^[a-f0-9]{64}$/.test(manifest.sha256)) throw new Error('更新清单缺少合法的 sha256 校验值');
+      if (!(manifest.size > 0 && manifest.size <= MAX_UPDATE_BYTES)) throw new Error('更新清单的包大小不合法');
+      const ctl = new AbortController();
+      const timer = setTimeout(function () { ctl.abort(); }, 180000);
+      let res = null;
+      let buf = null;
+      try {
+        res = await fetch(manifest.downloadUrl, {
+          signal: ctl.signal,
+          headers: { 'User-Agent': 'doubao-daddy-updater', 'Accept': 'application/octet-stream, application/zip, */*' }
+        });
+        if (!res || !res.ok) throw new Error('下载失败 HTTP ' + (res && res.status));
+        if (res.url && !isSafeUpdateUrl(res.url)) throw new Error('下载被重定向到不安全地址');
+        const cl = Number(res.headers.get('content-length') || 0);
+        if (cl > MAX_UPDATE_BYTES) throw new Error('更新包超过大小上限');
+        buf = Buffer.from(await res.arrayBuffer());
+      } finally { clearTimeout(timer); }
+      if (buf.length !== manifest.size) throw new Error('更新包大小不匹配（期望 ' + manifest.size + '，实际 ' + buf.length + '）');
+      if (buf.length > MAX_UPDATE_BYTES) throw new Error('更新包超过大小上限');
+      const sha = crypto.createHash('sha256').update(buf).digest('hex');
+      if (sha !== manifest.sha256) throw new Error('更新包 SHA-256 校验失败（文件可能损坏或被篡改）');
+      const filename = 'DoubaoDaddy-Portable-' + manifest.latest + '.zip';
+      const file = path.join(dir, filename);
+      const tmp = file + '.part-' + process.pid;
+      fs.writeFileSync(tmp, buf);
+      fs.renameSync(tmp, file);
+      const meta = {
+        version: manifest.latest, file: filename, size: buf.length, sha256: sha,
+        downloadUrl: manifest.downloadUrl, note: manifest.note, verifiedAt: new Date().toISOString()
+      };
+      fs.writeFileSync(path.join(dir, 'last-update.json'), JSON.stringify(meta, null, 2));
+      if (this.daemon && this.daemon.audit) this.daemon.audit({ type: 'update-verified', version: manifest.latest, size: buf.length, sha256: sha.slice(0, 16) });
+      return Object.assign({ ok: true, verified: true }, meta);
+    }
+
+    // stage：复校验已下载更新包并解压到暂存目录（不覆盖正在运行的目录）
+    const meta = readJsonFile(path.join(dir, 'last-update.json'), null);
+    if (!meta || !meta.file) throw new Error('尚未下载更新包，请先执行下载并校验');
+    if (!/^[A-Za-z0-9._-]+$/.test(String(meta.file)) || !/^\d+\.\d+\.\d+$/.test(String(meta.version))) throw new Error('更新记录不合法');
+    const file = path.join(dir, meta.file);
+    if (!fs.existsSync(file)) throw new Error('已下载的更新包不存在，请重新下载');
+    const buf = fs.readFileSync(file);
+    const sha = crypto.createHash('sha256').update(buf).digest('hex');
+    if (sha !== meta.sha256) throw new Error('更新包复校验失败，请重新下载');
+    const target = path.join(dir, 'staged-' + meta.version);
+    try { fs.rmSync(target, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    const stats = extractZip(buf, target, { maxFiles: 2000, maxTotalBytes: MAX_UPDATE_BYTES * 2 });
+    if (!stats.files) throw new Error('更新包为空，无法暂存');
+    const staged = {
+      version: meta.version, dir: target, files: stats.files, bytes: stats.bytes,
+      stagedAt: new Date().toISOString(), sha256: sha,
+      instructions: '请先停止当前版本（Stop-DoubaoDaddy.cmd），再运行新目录的 Start-DoubaoDaddy.cmd；账号与数据保留在数据目录。'
+    };
+    fs.writeFileSync(path.join(dir, 'staged.json'), JSON.stringify(staged, null, 2));
+    if (this.daemon && this.daemon.audit) this.daemon.audit({ type: 'update-staged', version: meta.version, files: stats.files, bytes: stats.bytes });
+    return Object.assign({ ok: true }, staged);
+  }
+
   async onAbout(body) {
     if (body.action === 'check-update') {
       var fallback = {
@@ -645,31 +905,17 @@ class ApiServer {
         checkedAt: new Date().toISOString()
       };
       try {
-        var ctl = new AbortController();
-        var timer = setTimeout(function () { ctl.abort(); }, 8000);
-        var res;
-        try {
-          res = await fetch(UPDATE_MANIFEST_URL, {
-            signal: ctl.signal,
-            headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' }
-          });
-        } finally { clearTimeout(timer); }
-        if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
-        var bodyText = await res.text();
-        if (bodyText.length > 256 * 1024) throw new Error('更新清单过大');
-        var info = JSON.parse(bodyText);
-        var latest = String(info.version || info.latest || VERSION).replace(/^v/i, '');
+        var m = await fetchUpdateManifest();
+        var latest = m.latest;
         var available = compareVersions(latest, VERSION) > 0;
-        var downloadUrl = String(info.downloadUrl || '').trim();
-        if (downloadUrl && !/^https:\/\//i.test(downloadUrl)) downloadUrl = '';
         return {
           current: VERSION,
           latest: latest,
           updateAvailable: available,
-          note: info.note || info.notes || '',
-          downloadUrl: downloadUrl,
-          sha256: info.sha256 || '',
-          size: info.size || 0,
+          note: m.note,
+          downloadUrl: m.downloadUrl,
+          sha256: m.sha256 || '',
+          size: m.size || 0,
           checkedAt: new Date().toISOString()
         };
       } catch (e) {

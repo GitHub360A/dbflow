@@ -11,6 +11,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const { CDP, listTargets, sleep } = require('./cdp');
 const { buildInjectScript, VERSION } = require('./inject');
 const store = require('./store');
@@ -42,6 +43,39 @@ function localDate(now) {
 
 function ensureDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
+}
+
+/** 异步执行外部检测命令（隐藏窗口；失败返回 err，不抛异常） */
+function runExecFile(cmd, args, timeout) {
+  return new Promise(function (resolve) {
+    try {
+      execFile(cmd, args, { encoding: 'utf8', timeout: timeout, windowsHide: true }, function (err, stdout) {
+        resolve({ err: err, stdout: String(stdout || '') });
+      });
+    } catch (e) {
+      resolve({ err: e, stdout: '' });
+    }
+  });
+}
+
+/**
+ * 检测 Windows UAC 提权弹窗（consent.exe）是否正在显示。
+ * 只做提示/暂停自动电源，不去点击（安全桌面普通进程无法操作）。
+ * 返回 true / false；两条检测命令都不可用时返回 null（不确定，不改变状态）。
+ * 先跑较轻量的 tasklist，只有它失败/无输出（如机器繁忙时退出码 5 拒绝访问）才回退 PowerShell，
+ * 避免两个重进程同时跑把慢机器拖得更慢；超时放宽到 25 秒以适配高负载机器（实测 tasklist 可达 16 秒）。
+ */
+async function defaultConsentCheck() {
+  if (process.platform !== 'win32') return false;
+  const t = await runExecFile('tasklist', ['/FI', 'IMAGENAME eq consent.exe', '/NH', '/FO', 'CSV'], 25000);
+  const tout = t.stdout || '';
+  if (/consent\.exe/i.test(tout)) return true; // 即使进程被超时终止，已输出的结果仍然有效
+  if (!t.err && tout.trim()) return false; // 正常输出且不含 consent.exe
+  const p = await runExecFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    '(Get-Process -Name consent -ErrorAction SilentlyContinue | Measure-Object).Count'], 25000);
+  const pout = String(p.stdout || '').trim();
+  if (/^\d+$/.test(pout)) return parseInt(pout, 10) > 0;
+  return null;
 }
 
 class Daemon {
@@ -80,6 +114,19 @@ class Daemon {
     this.pageRunning = false;
     this.idleSince = null;
     this.pendingPower = null;
+
+    // v1.8：紧急暂停（持久化，重启守护后不自动恢复，需手动解除）
+    this.emergencyPaused = !!store.load().config.emergencyPaused;
+
+    // v1.8：Windows UAC 提权弹窗检测（人工介入提醒 + 暂停自动电源动作）
+    this.uacPending = false;
+    this.uacSince = 0;
+    this.uacLastError = '';
+    this._lastConsentAt = 0;
+    this._nextConsentAt = 0;
+    this._consentBusy = false;
+    this.consentIntervalMs = opts.consentIntervalMs !== undefined ? Number(opts.consentIntervalMs) : 5000;
+    this.consentCheckFn = typeof opts.consentCheckFn === 'function' ? opts.consentCheckFn : defaultConsentCheck;
 
     // 豆包状态守护（进程被关闭后自动拉起，受配置开关控制）
     this.guard = new DoubaoGuard({
@@ -188,8 +235,8 @@ class Daemon {
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
-          // 免打扰：找候选允许按钮
-          const cand = await conn.cdp.evaluate(
+          // 免打扰：找候选允许按钮（紧急暂停 / UAC 待人工确认期间不自动放行）
+          const cand = (this.emergencyPaused || this.uacPending) ? null : await conn.cdp.evaluate(
             '(function(){var a=window.__DOUBAO_DADDY__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
           );
 
@@ -264,8 +311,8 @@ class Daemon {
             }
           }
 
-          // 增强：异常中断自动续接
-          if (enhance.autoContinue) {
+          // 增强：异常中断自动续接（紧急暂停 / UAC 待人工确认期间不自动点击）
+          if (enhance.autoContinue && !this.emergencyPaused && !this.uacPending) {
             const cc = await conn.cdp.evaluate(
               '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
             );
@@ -332,8 +379,12 @@ class Daemon {
         this.log('[电脑] 检测到页面任务开始运行，已取消自动电源动作倒计时');
       }
 
-      // 自动化调度
-      await this.engine.tick();
+      // UAC 人工介入检测（节流；只记录/暂停自动动作，不尝试点击）
+      // 不阻塞主循环：慢机器上 tasklist / PowerShell 可能要十几秒，放到后台执行
+      try { this.checkUac().catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+
+      // 自动化调度（紧急暂停期间不触发任何任务）
+      if (!this.emergencyPaused) await this.engine.tick();
 
       if (pageRunningPrev && !this.pageRunning) {
         const dbPower = store.load().power || {};
@@ -601,6 +652,11 @@ class Daemon {
 
   /** 按当前配置安排一次延时电源动作（已存在倒计时时不重复安排） */
   triggerPower(action, reason, now) {
+    if (this.emergencyPaused) return false;
+    if (this.uacPending) {
+      this.log('[电脑] 检测到 Windows 管理员授权弹窗（UAC）待人工确认，暂不安排自动电源动作');
+      return false;
+    }
     const db = store.load();
     const p = db.power || {};
     if (this.power.shutdownStatus().scheduled) return false;
@@ -651,6 +707,8 @@ class Daemon {
    */
   checkPowerScenarios(now) {
     now = now || Date.now();
+    if (this.emergencyPaused) return;
+    if (this.uacPending) return;
     const db = store.load();
     const p = db.power || {};
     const active = this.engine.running.size > 0 || !!this.pageRunning;
@@ -724,6 +782,92 @@ class Daemon {
   checkDoubaoStatus(force) {
     if (!this.guard) return Promise.resolve(this.doubaoStatus());
     return this.guard.tick(!!force);
+  }
+
+  /* =================== UAC 人工介入 / 紧急暂停（v1.8） =================== */
+
+  uacStatus() {
+    return {
+      pending: !!this.uacPending,
+      since: this.uacSince || 0,
+      checkedAt: this._lastConsentAt || 0,
+      lastError: this.uacLastError || ''
+    };
+  }
+
+  /** 检测 Windows UAC 弹窗；状态变化时记审计并在弹出时取消/暂停自动电源倒计时 */
+  async checkUac(force) {
+    const now = Date.now();
+    if (!force && now < this._nextConsentAt) return this.uacStatus();
+    if (this._consentBusy) {
+      if (!force) return this.uacStatus();
+      // 手动检查：若后台正有一次检测在跑，等它结束（最多约 3 秒）后再强制检测一次
+      for (let i = 0; i < 60 && this._consentBusy; i++) await sleep(50);
+      if (this._consentBusy) return this.uacStatus();
+    }
+    this._consentBusy = true;
+    this._lastConsentAt = now;
+    try {
+      const r = await this.consentCheckFn();
+      if (r === null || r === undefined) {
+        this.uacLastError = this.uacPending
+          ? 'UAC 检测暂时不可用，暂按上次检测结果'
+          : 'UAC 检测不可用（tasklist 与 PowerShell 均失败）';
+        return this.uacStatus();
+      }
+      this.uacLastError = '';
+      if (r && !this.uacPending) {
+        this.uacPending = true;
+        this.uacSince = Date.now();
+        this.audit({ type: 'uac-pending', note: '检测到 Windows 管理员授权弹窗（UAC），需人工确认；不会自动点击' });
+        this.log('[人工介入] 检测到 Windows 管理员授权弹窗（UAC）：请手动确认；已暂停自动电源动作');
+        if (this.power.shutdownStatus().scheduled) {
+          this.cancelPowerSchedule('uac-pending');
+        }
+        if (this.pendingPower) this.pendingPower = null;
+      } else if (!r && this.uacPending) {
+        const dur = this.uacSince ? Math.max(0, Date.now() - this.uacSince) : 0;
+        this.uacPending = false;
+        this.uacSince = 0;
+        this.audit({ type: 'uac-cleared', durationMs: dur });
+        this.log('[人工介入] Windows 管理员授权弹窗已关闭（持续 ' + Math.round(dur / 1000) + ' 秒）');
+      }
+    } catch (e) {
+      this.uacLastError = e && e.message ? e.message : String(e);
+    } finally {
+      this._consentBusy = false;
+      // 间隔从本次检测结束算起：慢机器上检测本身要十几秒，避免上一次刚结束又立刻压上下一次
+      this._nextConsentAt = Date.now() + this.consentIntervalMs;
+    }
+    return this.uacStatus();
+  }
+
+  /**
+   * 紧急暂停 / 恢复：
+   *   - 暂停时：持久化标记（重启后不自动恢复）、取消自动电源倒计时与延后任务、记审计；
+   *     守护进程停止自动放行/自动续接/自动化触发（页面保持打开，可手动操作）。
+   *   - 恢复时：清除标记并让页面刷新状态，不主动替用户打开任何开关。
+   */
+  async setEmergencyPause(paused, reason) {
+    paused = !!paused;
+    store.update(function (db) { db.config.emergencyPaused = paused; });
+    this.emergencyPaused = paused;
+    if (paused) {
+      this.pendingPower = null;
+      this.cancelPowerSchedule('emergency-pause');
+      this.audit({ type: 'panic-pause', reason: reason || 'manual' });
+      this.log('[紧急暂停] 已暂停自动授权 / 自动续接 / 自动化触发，并取消自动电源倒计时；需手动恢复');
+    } else {
+      this.audit({ type: 'panic-resume', reason: reason || 'manual' });
+      this.log('[紧急暂停] 已解除紧急暂停');
+    }
+    for (const conn of this.conns.values()) {
+      if (!conn.injected) continue;
+      try {
+        await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.refresh && window.__DOUBAO_DADDY__.refresh()');
+      } catch (e) { /* 页面可能正在跳转 */ }
+    }
+    return { paused: paused };
   }
 
   /* =================== 审计 =================== */

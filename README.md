@@ -1,6 +1,6 @@
-# 豆包Daddy（doubao-daddy）v1.7.5
+# 豆包Daddy（doubao-daddy）v1.8.0
 
-[![version](https://img.shields.io/badge/version-v1.7.5-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-98%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.8.0-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-115%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆包桌面端外挂 · CDP 注入 · 不改官方安装包  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
@@ -9,16 +9,20 @@
 
 ## 这是什么
 
-豆包桌面端是 Chromium 内核，可用 `--remote-debugging-port` 启动。**豆包Daddy** 不修改豆包安装包一个字节：从外部通过 CDP（Chrome DevTools Protocol）连上豆包页面，在右下角注入一个机器人按钮 + 九标签面板，并承担：
+豆包桌面端是 Chromium 内核，可用 `--remote-debugging-port` 启动。**豆包Daddy** 不修改豆包安装包一个字节：从外部通过 CDP（Chrome DevTools Protocol）连上豆包页面，在右下角注入一个机器人按钮 + **五组导航控制台面板**（首页 / 运行 / 资产 / 自动化 / 系统，可在设置里切换回经典九标签），并承担：
 
-- **授权免打扰**：识别授权确认弹窗，按规则自动点「允许」，写审计日志；页面在后台（被其它窗口遮挡 / 切到后台标签 / 最小化，`visibilityState=hidden`）时优先 DOM 直点，不依赖前台焦点
+- **首页状态台**：自动授权、人工待确认（含 Windows UAC）、今日防护计数、自动化 4 张状态卡，头部状态胶囊与顶部提示条；悬浮球分状态样式与徽标
+- **紧急暂停**：面板头部一键停用自动授权 / 自动续接 / 自动化触发并取消关机倒计时，状态持久化，重启后仍保持暂停
+- **授权免打扰**：识别授权确认弹窗，按规则自动点「允许」，写审计日志；支持**关键词黑名单**拦截不想自动放行的弹窗；页面在后台（被其它窗口遮挡 / 切到后台标签 / 最小化，`visibilityState=hidden`）时优先 DOM 直点，不依赖前台焦点
+- **Windows UAC 人工介入提醒**：后台检测 `consent.exe`，只提醒不点击、不提权；期间提示条 / 胶囊 / 徽标提示，取消关机倒计时并跳过自动放行与续接
+- **审计中心**：自动放行、失败、续接、UAC、紧急暂停、更新事件可筛选、刷新与导出；**DOM 校准中心**：12 项选择器逐项命中自检，豆包升级改版时快速定位
 - **异常中断自动续接**（后台同样生效）、**暂存提示词 / 快捷短语**、**会话分叉**
 - **账号登录态备份 / 一键切换 / 加密导入导出**
-- **主题接管**（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃 + 壁纸）
+- **主题接管**（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃 + 壁纸）与面板外观偏好（浅/深/跟随系统、字号、密度、经典九标签）
 - **会话同步 / 保存 / 接续**、**模型管理与切换**
 - **自动化任务**（手动 / 间隔 / 每日 / 每周 / 每月 / 事件触发，发现导入、JSON/ZIP 导出）
 - **电脑页**（阻止休眠 / 任务结束自动恢复 / 关机增强版：关机·重启·睡眠·休眠·锁屏 × 任务结束·页面任务结束·空闲·一次性/每日定时 / 豆包状态检查与自动开启开关）
-- **关于 / 设置**（版本、诊断开关、中文/English）
+- **关于 / 设置**（版本、诊断开关、中文/English、检查更新 + 下载校验 + 暂存升级）
 
 ```
 ┌───────────────────────────────┐          ┌──────────────────────────────┐
@@ -38,15 +42,16 @@
 
 | 标签 | 豆包Daddy 能做什么 | 实现方式 / 与 WorkDaddy 的差异 |
 |---|---|---|
-| **增强** | 免打扰总开关 + 5 条规则（沙箱外写文件 / 常用命令 / 批量删除 / 系统工具 / 兜底 autoApprove）——**默认待命：有任务或项目在运行时自动全开，结束自动还原；也可随时手动开启（手动开启后一直保持）**；识别「确定 / 始终允许 / Allow / 允许一次 Ctrl+Enter」等多种文案（自动剥离快捷键后缀），支持内联确认卡片与 Shadow DOM；三级点击兜底（真实鼠标 → DOM 直点 → Ctrl+Enter 快捷键）；异常中断自动续接；会话分支按钮；暂存提示词；快捷短语；切换账号自动复制开关 | 豆包没有公开的 `settings.json sandbox` 配置通道，5 条规则统一走「页面内识别授权弹窗 → CDP 真实鼠标事件点允许」（相当于 WorkDaddy 的 autoApprove 思路）；运行检测：页面出现「停止生成/停止回答/停止任务/Stop」等按钮，或外挂自动化任务在跑 |
+| **首页 · 审计 · 校准**（v1.8 新增） | 首页 4 张状态卡（自动授权 / 人工待确认 / 今日防护 / 自动化）＋ 头部守护·豆包·UAC·暂停状态胶囊 ＋ 顶部提示条；审计中心按类型筛选、刷新、导出最近事件（`GET /api/audit?limit&type`）；校准中心逐项检查 12 个页面选择器并显示命中 / 按需未出现 / 未命中与样本，可复制诊断包；头部一键紧急暂停 | 只读总览优先、高频动作一步到达；UAC 只检测 `consent.exe` 提醒并暂停电源/自动动作，不点击不提权；紧急暂停持久化到本机配置 |
+| **增强** | 免打扰总开关 + 5 条规则（沙箱外写文件 / 常用命令 / 批量删除 / 系统工具 / 兜底 autoApprove）——**默认待命：有任务或项目在运行时自动全开，结束自动还原；也可随时手动开启（手动开启后一直保持）**；识别「确定 / 始终允许 / Allow / 允许一次 Ctrl+Enter」等多种文案（自动剥离快捷键后缀），支持内联确认卡片与 Shadow DOM；三级点击兜底（真实鼠标 → DOM 直点 → Ctrl+Enter 快捷键）；**关键词黑名单**（命中弹窗不自动放行）；异常中断自动续接；会话分支按钮；暂存提示词；快捷短语；切换账号自动复制开关 | 豆包没有公开的 `settings.json sandbox` 配置通道，5 条规则统一走「页面内识别授权弹窗 → CDP 真实鼠标事件点允许」（相当于 WorkDaddy 的 autoApprove 思路）；运行检测：页面出现「停止生成/停止回答/停止任务/Stop」等按钮，或外挂自动化任务在跑 |
 | **账号** | 备份当前登录态（cookie + localStorage/sessionStorage）、一键切换（恢复后页面重载）、**登录新账号时选择登录方式（假退出推荐 / 无痕登录，对齐 WorkDaddy）**、改名/备注/删除、AES-256-GCM + scrypt 加密导出/导入、本机今日用量统计 | 豆包无公开积分/签到/成长接口，所以不做积分页；账号 = 登录态快照 |
 | **主题** | 接管主题；六种外观（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃）；预设 / 图片 URL / 视频 URL 壁纸；关闭即恢复原生外观 | 通过注入 CSS 变量与背景层实现，不修改安装包 |
 | **会话** | 从页面侧边栏同步会话列表；保存当前对话（消息记录）；在新对话中「接续」；助手消息旁「从此分叉」；筛选、删除 | 豆包会话在云端，无法直接改其数据库；迁移用「读取内容 → 新对话引用发送」实现 |
 | **模型** | 模型清单管理（添加 / 主用 / 启停 / 复制 / 删除）；「从页面读取模型」；「测试」= 在页面模型选择器里匹配并切换 | 不调用官方模型 API；真实豆包的模型选择器 DOM 若不同需按「校准」调整 |
 | **自动化** | 任务 CRUD、启用/停用、立即运行、停止、运行日志；触发（手动 / 间隔 / 每日 / 每周 / 每月 / 事件）；步骤（免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、通知）；JSON / ZIP 导出；从 GitHub / Gitee / 公开 HTTP 仓库发现并导入（默认停用、同 ID 不覆盖） | 定时与事件触发需守护进程运行；涉及页面的步骤需客户端在线 |
 | **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**关机增强版**：动作可选关机 / 重启 / 睡眠 / 休眠 / 锁屏，场景覆盖自动化任务全部结束、豆包页面任务/项目运行结束、无任务空闲 N 分钟、一次性定时、每日定时（定时到点仍有任务可等结束再执行，新任务/页面任务开始自动取消倒计时，倒计时可取消）；**豆包状态监测**：开启开关后定期检查豆包进程，关闭时自动以调试端口重新拉起（带状态、累计开启次数、立即检查按钮） | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；电源动作：Windows `shutdown /s`·`/r`·`/h`·PowerShell `SetSuspendState('Suspend')`·`LockWorkStation`、macOS `osascript`/`pmset`、Linux `systemctl`/`loginctl`；测试用 `DD_POWER_DRY_RUN=1` 演练不真执行 |
-| **关于** | 版本、数据目录、审计日志目录、运行环境、本地诊断开关、检查更新 | 检查更新真实联网拉取发布页 `version.json`（8 秒超时，失败回退提示）；发现新版本显示「前往下载」，已是最新明确提示 |
-| **设置** | 中文 / English 切换（面板主要标签与按钮）、本地 API 地址、重新连接 | — |
+| **关于** | 版本、数据目录、审计日志目录、运行环境、本地诊断开关、检查更新 | 检查更新真实联网拉取发布页 `version.json`（8 秒超时，失败回退提示）；发现新版本可「下载并校验」（https、≤300MB、SHA-256 与大小校验）并「解压到暂存区」（拒绝 `../` 等非法 ZIP 条目名，不覆盖运行目录、不静默安装）；审计 `update-verified / update-staged` |
+| **设置** | 中文 / English 切换（面板主要标签与按钮）、面板外观（浅色 / 深色 / 跟随系统）、字号（小 / 标准 / 大）、密度（标准 / 紧凑）、经典九标签开关（兼容 v1.7 布局）、本地 API 地址、重新连接 | 外观与偏好保存在页面 `localStorage`，重载/升级后保留 |
 
 > **多任务 / 多会话自动放行**：多个豆包窗口（多个页面 target）各自独立注入与轮询、各自自动放行；同一窗口内豆包只渲染当前激活会话的授权卡片，后台会话只显示「待确认」徽标。因此当前版本自动放行当前激活会话的授权卡片（同一页面多个候选每轮处理一个，逐轮全部放行），后台会话需切换到该会话后才自动放行；守护进程不会擅自切换会话，避免打断正在进行的操作。
 
@@ -59,7 +64,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 / v1.8.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
@@ -90,7 +95,7 @@ node bin/doubao-daddy.js start --app "D:\你的目录\Doubao.exe"
 启动后终端会打印：
 - `[注入] ✓ 已为页面装上豆包Daddy面板 → …`
 - `[API] 本地接口已就绪 http://127.0.0.1:47832`
-- 豆包右下角出现**机器人按钮**，点开即九标签面板
+- 豆包右下角出现**机器人按钮**，点开即五组导航控制台（首页 / 运行 / 资产 / 自动化 / 系统；设置里可切回经典九标签）
 
 Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-mac.command`。
 
@@ -98,10 +103,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.7.5.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DoubaoDaddy-Portable-1.8.0.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.7.5.zip 解压后：
+DoubaoDaddy-Portable-1.8.0.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
@@ -178,17 +183,18 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
   - Linux：`~/.doubao-daddy/`
   - `db.json` 设置 / 模型 / 会话 / 自动化 / 短语 / 暂存 / 主题
   - `accounts/*.json` 账号登录态快照（0600）
-  - `audit/no-disturb.jsonl` 审计日志（自动放行 / 自动续接 / 账号切换 / 会话分叉）
+  - `audit/no-disturb.jsonl` 审计日志（自动放行 / 自动续接 / 账号切换 / 会话分叉 / UAC 待确认与解除 / 紧急暂停与恢复 / 更新校验与暂存）
+  - `updates/` 更新下载缓存（`last-update.json`）与暂存解压目录（`staged-<版本>/`、`staged.json`）
   - `token.txt` 本地 API 令牌（0600）
   - `daemon.json` 当前守护进程 PID / API 端口（`stop` 与绿色版启动器用它探测）
 - 本地 HTTP API：`http://127.0.0.1:47832`，除 `/api/health` 外都要求请求头 `X-DD-Token`（值在 `token.txt`）。
-  主要接口：`GET /api/state`；`POST /api/config|enhance|theme|phrases|staged|accounts|accounts/export|accounts/import|sessions|models|automations|power|about|events`。
+  主要接口：`GET /api/state`、`GET /api/audit?limit&type`、`GET /api/calibrate`；`POST /api/config|enhance|theme|phrases|staged|accounts|accounts/export|accounts/import|sessions|models|automations|power|about|emergency-pause|uac|update|events`。
 
 ---
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：98 项
+### 1) 本机端到端（模拟豆包客户端）：115 项
 
 ```bash
 node test/run-mock-test.js
@@ -197,7 +203,7 @@ node test/run-mock-test.js
 用本机 Chromium 打开 `test/mock-doubao.html`（模拟客户端）与 `test/mock-real-doubao.html`（按真实豆包 v2.40.x 探测结果复刻的 DOM：`data-testid` 输入区、ProseMirror、Radix 下拉、`conversation-list-v2-item`、`chat_input_local_break_button`、内联终端卡片），拉起完整守护进程（CDP 注入 + 本地 API + 自动化引擎），逐项验证：
 
 1. 增强自动开启：默认待命（不开）→ 任务/项目开始运行自动全开 → 弹窗自动放行 → 结束自动还原 → 手动全开可行且任务结束保持 → 手动关总开关 → 单规则识别 → autoApprove 兜底 →「确定」按钮 / Shadow DOM 弹窗识别
-2. 面板九标签渲染与切换
+2. 面板五组导航与首页状态台（首页 4 张状态卡、头部胶囊、344px 无横滚；资产组子标签）＋ 外观与交互（浅色 Token、经典九标签回退、Esc 关闭）
 3. 主题接管：深色 + 极光壁纸 CSS 生效 / 关闭恢复
 4. 暂存提示词：入队 → 面板发送 → 队列清空；输入框旁「暂存 / 快捷语」按钮
 5. 异常中断自动续接：检测「继续生成」→ 自动点击 → 续接成功
@@ -209,12 +215,12 @@ node test/run-mock-test.js
 11. 面板缩放：调整到 560x520 并持久化到 localStorage
 12. 自动关机：电脑页开关/延迟渲染 → 手动倒计时/取消 → 任务完成后自动进入倒计时 → 关闭开关取消 → 0 秒延迟演练触发（dry-run）
 12b. 关机增强版：电脑页动作/场景控件渲染 → 5 种动作命令映射 → 新字段保存 → 空闲超时 / 一次性定时 / 每日定时 / waitForIdle 延后 / 新任务取消 / 页面任务结束边沿 / 多动作演练触发与来源记录
-13. 桌面端授权卡片：内联「终端」卡片（无 dialog role）→ 按钮带「允许一次 Ctrl+Enter」→ 被遮挡时 DOM 直点兜底 → 仅快捷键时 Ctrl+Enter 兜底 → 全部点不动时记录 `auto-allow-failed` 并告警（不误记成功）
-14. **真实 DOM 校准回归（15 项）**：重新注入 → 会话列表 `data-conversation-id` 与干净标题（排除隐藏重复 span /「待确认」徽标）→ `data-message-role` 对话读取 → `[data-testid=chat_input_input]` ProseMirror 输入框写入/清空 → 异步等待 `[data-testid=chat_input_send_button]` 出现后发送 → `chat_input_local_break_button` 运行信号触发自动全开/结束还原 → Radix 模型下拉临时展开扫描（去价格徽标、排除「推理强度」子菜单）与 `switchModel` 切换/切回/already → 授权模式菜单「全部允许」不被误判自动点击 → 真实形态内联终端卡片自动允许 → 注入运行中切换模式生效并保持、不改写豆包原生 localStorage → **真实「新对话 Ctrl Shift K」按钮识别并发送** → **同版本热注入幂等 + 旧版带 `teardown()` 同页清理升级** → **旧版无 `teardown()` 时守护进程自动刷新页面并注入新版**
-15. **豆包状态检查与自动开启（6 项）**：开关 API 与状态展示 → 电脑页状态与「立即检查豆包状态」按钮 → 豆包守护连续 2 次关闭才拉起（带 `--remote-debugging-port` 参数 + 审计）→ 检测间隔节流 / 冷却期不重复拉起 / 运行恢复复位 → 开关关闭不拉起 / 找不到路径与启动异常记录失败 → **默认检测优先探测调试端口**（模拟调试端口可达即判定运行中，不依赖 `tasklist`）
-16. **后台（非前台）自动授权与自动续接（2 项）**：模拟豆包页切到后台标签（`visibilityState=hidden`）→ 授权弹窗仍被自动放行（审计 `background=true`、`method=dom`）→ 任务中断「继续生成」仍被自动续接（审计 `background=true`、`method=dom`）
-17. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DOUBAO_DADDY__`，`daemon.json` 删除、本地 API 端口关闭
-18. **安全与健壮性回归（8 项）**：CORS 仅放行本地/豆包来源 + 错误令牌 401 → 自动化导入拒绝恶意 trigger/非法 id → 旧数据恶意 trigger 渲染被转义不执行脚本 → 发现任务拒绝非本机 http 与跳过 >1MB 响应 → ZIP 拒绝路径穿越条目名 → 豆包守护默认启动器 spawn error 被记录不崩溃 → 非 https 下载链接被过滤 → 过去的一次性定时返回 400 且不覆盖已有设置
+13. **真实豆包 DOM 校准回归**：桌面端授权卡片（内联「终端」卡片无 dialog role、按钮带「允许一次 Ctrl+Enter」、被遮挡时 DOM 直点兜底、仅快捷键时 Ctrl+Enter 兜底、全部点不动时记录 `auto-allow-failed` 并告警）＋ 真实 DOM 选择器回归（重新注入、会话列表 `data-conversation-id` 与干净标题、`data-message-role` 对话读取、`[data-testid=chat_input_input]` ProseMirror 写入/清空、`chat_input_send_button` 异步发送、`chat_input_local_break_button` 运行信号自动全开/还原、Radix 模型下拉展开扫描与切换、授权模式菜单不误判、真实形态内联终端卡片自动允许、注入运行中切换模式保持且不改写豆包原生 localStorage、真实「新对话 Ctrl Shift K」识别发送、同版本热注入幂等、旧版带/不带 `teardown()` 的清理与自动刷新升级）
+14. **豆包状态检查与自动开启（6 项）**：开关 API 与状态展示 → 电脑页状态与「立即检查豆包状态」按钮 → 豆包守护连续 2 次关闭才拉起（带 `--remote-debugging-port` 参数 + 审计）→ 检测间隔节流 / 冷却期不重复拉起 / 运行恢复复位 → 开关关闭不拉起 / 找不到路径与启动异常记录失败 → **默认检测优先探测调试端口**（模拟调试端口可达即判定运行中，不依赖 `tasklist`）
+15. **后台（非前台）自动授权与自动续接（2 项）**：模拟豆包页切到后台标签（`visibilityState=hidden`）→ 授权弹窗仍被自动放行（审计 `background=true`、`method=dom`）→ 任务中断「继续生成」仍被自动续接（审计 `background=true`、`method=dom`）
+16. **安全与健壮性回归（8 项）**：CORS 仅放行本地/豆包来源 + 错误令牌 401 → 自动化导入拒绝恶意 trigger/非法 id → 旧数据恶意 trigger 渲染被转义不执行脚本 → 发现任务拒绝非本机 http 与跳过 >1MB 响应 → ZIP 拒绝路径穿越条目名 → 豆包守护默认启动器 spawn error 被记录不崩溃 → 非 https 下载链接被过滤 → 过去的一次性定时返回 400 且不覆盖已有设置
+17. **v1.8 控制台（14 项）**：首页 4 张状态卡与 `/api/state` 一致 → 审计中心列表 / 类型筛选 / 导出 → 黑名单拦截弹窗且可移除恢复 → UAC 检测（`uac-pending` 审计、取消关机倒计时、不自动放行、不安排任务结束关机、首页/胶囊/徽标提示、降级保留状态）→ 紧急暂停（取消倒计时、持久化、不自动放行、不安排关机、恢复后生效）→ 校准中心 12 项逐项命中与改版标红 → 更新下载校验（非法 SHA / 大小 / SHA 不匹配返回 400）与暂存（ZIP 路径穿越拒绝、合法包解压到 `updates/staged-<版本>`）
+18. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DOUBAO_DADDY__`，`daemon.json` 删除、本地 API 端口关闭
 
 ### 2) 容器化「双机」端到端：8 项
 
@@ -227,7 +233,7 @@ bash test/run-docker-vm-test.sh
 - `dd-client`：只跑 Chromium，打开模拟豆包页面（客户机）
 - `dd-daemon`：跑守护进程 + 本地 API + 自动化引擎（外挂机）
 
-验证内容：跨容器 CDP 注入（外挂机 → 客户机调试端口）→ 九标签面板 → 免打扰自动点允许（真实鼠标事件）→ 主题跨机下发 → 账号快照/切换/重载重注入 → 自动化跨机发消息 → 审计落盘。首次运行需构建 `Dockerfile.test`（Node 22 + Chromium，约 2~3 分钟）。
+验证内容：跨容器 CDP 注入（外挂机 → 客户机调试端口）→ 五组导航面板 → 免打扰自动点允许（真实鼠标事件）→ 主题跨机下发 → 账号快照/切换/重载重注入 → 自动化跨机发消息 → 审计落盘。首次运行需构建 `Dockerfile.test`（Node 22 + Chromium，约 2~3 分钟）。
 
 ### 3) 在真实豆包上验证（本机实测记录：2026-12-19，豆包 v2.40.20 / Chromium 147）
 
@@ -240,7 +246,7 @@ node bin/doubao-daddy.js doctor
 
 | 场景 | 结果 | 说明 |
 |---|---|---|
-| 注入两个页面（`doubao://doubao-background` + 对话页），九标签面板 API 可用 | ✅ 已实测 | 日志 `[注入] ✓`，`window.__DOUBAO_DADDY__.ping() === 'pong'` |
+| 注入两个页面（`doubao://doubao-background` + 对话页），五组导航面板 API 可用 | ✅ 已实测 | 日志 `[注入] ✓`，`window.__DOUBAO_DADDY__.ping() === 'pong'` |
 | 会话列表读取 `listConversations()` | ✅ 已实测 | 读到 12 条，`[data-testid="conversation-list-v2-item"][data-conversation-id]`，标题干净 |
 | 对话内容读取 `getTranscript()` | ✅ 已实测 | 当前会话读到 6 条 user/assistant 消息 |
 | 输入框写入 / 读取 / 清空（ProseMirror） | ✅ 已实测 | `setComposerText('校准草稿123')` → 读回一致；清空后发送按钮消失 |
@@ -249,6 +255,7 @@ node bin/doubao-daddy.js doctor
 | 运行信号判断 `detectRunning()` | ✅ 已实测（空闲 false） / ⚠️ 真机运行中 true 未现场捕获 | 空闲会话 false；待确认会话曾观察到 `chat_input_local_break_button`（36×36）；`true → 自动全开 → 结束还原` 链路由模拟页回归与真机 18:47/19:04 自动放行审计佐证 |
 | 真实内联终端卡片自动放行 | ✅ 已实测 | 审计日志 19:04:14 真实记录：`auto-allow` 规则 autoApprove、按钮「允许一次 Ctrl+Enter」、method=mouse（终端 adb 命令确认卡片） |
 | 本地模式切换（注入运行中） | ✅ 已实测 | 对话 ↔ 工作本地电脑 ↔ 工作云电脑 DOM 合成点击切换成功，等待后保持；注入不改写豆包原生 localStorage |
+| v1.8 控制台（真机，2026-12-20） | ✅ 已实测 | 全新解压启动后 `/api/health` 返回 1.8.0，两个真实页面注入成功；`getPanel()` 返回 5 组导航与 4 张首页卡（auto/manual/guard/automation）；真实审计数据（123 条）在审计中心筛选展示；校准中心对话页 11/12 命中（`sendButton` 未命中，当前会话未处于输入态）、后台页 5/12 正常；紧急暂停暂停/恢复与 `panic-pause / panic-resume` 审计落盘；真实悬置的 `consent.exe` 被检测并写入 `uac-pending`，首页提示条 / 头部胶囊 / 悬浮球徽标提示正常；`Stop-DoubaoDaddy.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留。UAC 检测在机器高负载/受限环境下偶报「检测暂时不可用」，此时保留上次待确认状态并标记 `uac.lastError`。线上更新源未做真机下载（由本地 mock 更新源端到端覆盖） |
 | 完整 10 项端到端（真机） | ⚠️ 部分未实测 | 见上表；授权弹窗拒绝分支、账号切换、主题接管、自动化运行、自动关机等未在真实账号上做破坏性实测，标注「未实测」，均有模拟页端到端覆盖 |
 
 > 未实测项绝不虚报：真实账号上的账号切换/退出、自动关机、检查更新下载等未执行，以上表标注为准。
@@ -292,7 +299,7 @@ node bin/doubao-daddy.js doctor
 4. **模型**：豆包模型由官方页面提供，没有第三方模型与连通性测试 API，这里做的是模型清单 + 页面选择器匹配切换。
 5. **自动化内「让 AI 创建任务」**：未接（需要模型生成协议），保留手动表单与仓库发现导入。
 6. **真机实测范围**：2026-12-19 已在真实豆包 v2.40.20 上完成 DOM 校准与只读/可还原功能实测（见上「在真实豆包上验证」），并实测到真实内联终端卡片自动放行；真实账号上的账号切换、自动关机、发送真实消息等破坏性/打扰性场景未实测（标注「未实测」），由模拟页端到端覆盖。真实豆包后续版本若改 DOM，请按「校准」表更新选择器。
-7. **自动更新**：只做检查更新（真实联网读取发布页 `version.json`，8 秒超时，失败明确告警 + 提示手动下载），未做静默自动下载安装。
+7. **自动更新**：做到检查更新（真实联网读取发布页 `version.json`，8 秒超时，失败明确告警）、下载并校验（https、≤300MB、SHA-256 与大小）、解压到 `updates/staged-<版本>` 暂存区；**不做**自动替换正在运行的目录或静默安装，切换版本仍需手动解压新包。
 8. **绿色版范围**：按 WorkDaddy Portable 的结构做了 **Windows 普通权限** 免安装 ZIP（原生 GUI 启动器 + 内置 Node 22 + Start/Stop）；不提供任何管理员模式 / UAC 提权逻辑；WorkDaddy 的 `Setup.exe` 安装包、macOS DMG、Linux DEB、多品牌支持与安装器自动更新未做。
 
 ---
@@ -316,8 +323,8 @@ doubao-daddy/
 │   ├── cli.js                  命令解析：start / stop / attach / status / set / doctor
 │   ├── discover.js             探测豆包可执行文件路径（Windows / macOS）
 │   ├── cdp.js                  零依赖 CDP 客户端（Node 22 内置 WebSocket / fetch）
-│   ├── daemon.js               守护进程：注入、免打扰点击、自动续接、页面 RPC、账号/会话/主题
-│   ├── inject.js               页面侧运行时：九标签面板 + 弹窗识别 + 主题 + 输入框/会话/模型辅助
+│   ├── daemon.js               守护进程：注入、免打扰点击、自动续接、UAC 检测提醒、紧急暂停、页面 RPC、账号/会话/主题
+│   ├── inject.js               页面侧运行时：五组导航控制台（首页/审计/校准/黑名单/紧急暂停/外观偏好，可回退经典九标签）+ 弹窗识别 + 主题 + 输入框/会话/模型辅助
 │   ├── server.js               本地 HTTP API（127.0.0.1:47832，X-DD-Token）
 │   ├── automation.js           自动化引擎（触发 / 步骤 / 日志 / 发现 / 导入导出）
 │   ├── theme.js                主题 CSS 生成（6 外观 + 壁纸）
@@ -329,7 +336,7 @@ doubao-daddy/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（98 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、退出清理与安全/健壮性回归）
+│   ├── run-mock-test.js        本机全功能端到端（115 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/紧急暂停/校准/更新、退出清理与安全回归）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
@@ -342,7 +349,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.5.zip   绿色版成品（每个版本均保留，不覆盖不删除）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.8.0.zip   绿色版成品（每个版本均保留，不覆盖不删除）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

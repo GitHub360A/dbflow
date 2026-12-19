@@ -5,18 +5,19 @@
  *
  * 重要：pageSide 函数体不能引用 Node 侧的任何变量；配置只能从参数 cfg 拿。
  * 它是豆包Daddy 在页面里的全部运行时：
- *  1. 右下角机器人按钮 + 九标签面板（增强/账号/主题/会话/模型/自动化/电脑/关于/设置）
- *  2. 授权弹窗识别 + 免打扰规则匹配（真正的点击由守护进程 Input.dispatchMouseEvent 完成）
+ *  1. 右下角机器人按钮（状态徽标）+ 五组导航面板（首页/运行/资产/自动化/系统，保留经典九标签回退）
+ *  2. 授权弹窗识别 + 免打扰规则匹配 + 放行黑名单（真正的点击由守护进程 Input.dispatchMouseEvent 完成）
  *  3. 主题接管（六种外观 + 壁纸）
  *  4. 输入框增强：暂存提示词 / 快捷短语
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
+ *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.7.5';
+const VERSION = '1.8.0';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.7.5';
+  var VERSION = '1.8.0';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -54,9 +55,40 @@ function pageSide(cfg) {
     userOff: false,    // 用户手动关闭过总开关：本会话内不再自动全开（不持久化）
     prev: null,        // 自动开启前的快照 { master, rules }
     stats: { autoAllowed: 0, lastAutoAt: 0, lastAutoText: '' },
-    logs: []
+    logs: [],
+    block: []          // 放行黑名单：弹窗上下文包含这些关键词时绝不自动允许（单独存 localStorage）
   };
   var logSeq = 0;
+
+  /* ---- 面板外观 / 布局偏好（localStorage，独立于免打扰状态） ---- */
+  function loadUiPrefs() {
+    var s = null;
+    try { s = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); } catch (e) { s = null; }
+    if (!s || typeof s !== 'object') return;
+    if (s.classic === true) ui.classic = true;
+    if (s.appearance === 'system' || s.appearance === 'light' || s.appearance === 'dark') ui.appearance = s.appearance;
+    if (s.fontScale === 0 || s.fontScale === 1 || s.fontScale === 2) ui.fontScale = s.fontScale;
+    if (s.density === 'compact' || s.density === 'comfortable') ui.density = s.density;
+  }
+  function saveUiPrefs() {
+    try {
+      localStorage.setItem(UI_KEY, JSON.stringify({
+        classic: !!ui.classic, appearance: ui.appearance, fontScale: ui.fontScale, density: ui.density
+      }));
+    } catch (e) { /* ignore */ }
+  }
+  function loadBlock() {
+    try {
+      var a = JSON.parse(localStorage.getItem(BLOCK_KEY) || '[]');
+      if (Array.isArray(a)) {
+        state.block = a.filter(function (x) { return typeof x === 'string' && x.trim(); })
+          .map(function (x) { return x.trim().slice(0, 40); }).slice(0, MAX_BLOCK);
+      }
+    } catch (e) { state.block = []; }
+  }
+  function persistBlock() {
+    try { localStorage.setItem(BLOCK_KEY, JSON.stringify(state.block.slice(0, MAX_BLOCK))); } catch (e) { /* ignore */ }
+  }
 
   // 页面出现这些按钮文案即视为「任务/项目运行中」（豆包生成中 / 执行任务 / Agent 运行）
   // 独立停止词（停止/终止/暂停/stop...）或「停止/取消 + 运行类词」才算；
@@ -86,105 +118,258 @@ function pageSide(cfg) {
   var DENY_RE = /(拒绝|不同意|不允许|取消|暂不|稍后|关闭|禁止|deny|cancel|reject)/;
 
   var RULE_DEFS = [
-    { key: 'outsideWrite', label: '沙箱外写文件免确认', desc: '文件读写 / 保存 / 下载类授权弹窗自动允许' },
-    { key: 'commands', label: '常用命令免确认', desc: '执行命令 / 运行程序类弹窗自动允许' },
-    { key: 'bulkDelete', label: '大批量删除免确认', desc: '删除 / 清理 / 回收站类弹窗自动允许' },
-    { key: 'systemTools', label: '系统级工具放行', desc: '系统设置 / 管理员 / 注册表类弹窗自动允许' },
-    { key: 'autoApprove', label: '弹窗自动点「允许」', desc: '兜底开关：任何授权弹窗都自动允许' }
+    { key: 'outsideWrite', label: '沙箱外写文件免确认', labelEn: 'File read/write auto-allow', desc: '文件读写 / 保存 / 下载类页面授权弹窗自动允许', descEn: 'Auto-allow page dialogs about reading/writing/saving files' },
+    { key: 'commands', label: '常用命令免确认', labelEn: 'Command auto-allow', desc: '执行命令 / 运行程序类页面弹窗自动允许', descEn: 'Auto-allow page dialogs about running commands or programs' },
+    { key: 'bulkDelete', label: '大批量删除免确认', labelEn: 'Bulk delete auto-allow', desc: '删除 / 清理 / 回收站类页面弹窗自动允许', descEn: 'Auto-allow page dialogs about deleting or cleaning files' },
+    { key: 'systemTools', label: '系统级工具放行', labelEn: 'System tools auto-allow', desc: '仅限页面内的系统设置 / 管理员类授权卡片；不处理 Windows UAC 管理员弹窗', descEn: 'Page-level system/admin permission cards only; does NOT handle Windows UAC prompts' },
+    { key: 'autoApprove', label: '弹窗自动点「允许」', labelEn: 'Auto-click Allow on page dialogs', desc: '页面内授权弹窗兜底；仅作用于豆包页面 DOM，不处理 Windows UAC 管理员弹窗', descEn: 'Fallback for page permission dialogs only; does NOT handle Windows UAC prompts' }
+  ];
+
+  /* ============ 导航 / 审计 / 校准 / 外观（v1.8） ============ */
+
+  var UI_KEY = 'doubao_daddy_ui_v1';
+  var BLOCK_KEY = 'doubao_daddy_block_v1';
+  var MAX_BLOCK = 50;
+
+  // 五组导航（每组下是叶子标签；首页只有一张状态台）
+  var NAV_GROUPS = [
+    { key: 'home', zh: '首页', en: 'Home', tabs: ['home'] },
+    { key: 'run', zh: '运行', en: 'Run', tabs: ['enhance', 'computer', 'audit'] },
+    { key: 'assets', zh: '资产', en: 'Assets', tabs: ['accounts', 'sessions', 'models', 'theme'] },
+    { key: 'automation', zh: '自动化', en: 'Automation', tabs: ['automations'] },
+    { key: 'system', zh: '系统', en: 'System', tabs: ['settings', 'calibrate', 'about'] }
+  ];
+  var TAB_LABELS = {
+    home: ['首页', 'Home'], enhance: ['授权', 'Auth'], computer: ['电脑', 'Power'], audit: ['审计', 'Audit'],
+    accounts: ['账号', 'Accounts'], sessions: ['会话', 'Sessions'], models: ['模型', 'Models'], theme: ['主题', 'Theme'],
+    automations: ['自动化', 'Automation'], settings: ['设置', 'Settings'], calibrate: ['校准', 'Calibrate'], about: ['关于', 'About']
+  };
+  // 经典九标签（v1.7 及之前布局，设置里可一键切回）
+  var CLASSIC_TABS = [
+    { key: 'enhance', zh: '增强', en: 'Enhance' },
+    { key: 'accounts', zh: '账号', en: 'Accounts' },
+    { key: 'theme', zh: '主题', en: 'Theme' },
+    { key: 'sessions', zh: '会话', en: 'Sessions' },
+    { key: 'models', zh: '模型', en: 'Models' },
+    { key: 'automations', zh: '自动化', en: 'Automation' },
+    { key: 'computer', zh: '电脑', en: 'Computer' },
+    { key: 'about', zh: '关于', en: 'About' },
+    { key: 'settings', zh: '设置', en: 'Settings' }
+  ];
+  function groupOf(tab) {
+    for (var i = 0; i < NAV_GROUPS.length; i++) if (NAV_GROUPS[i].tabs.indexOf(tab) !== -1) return NAV_GROUPS[i].key;
+    return 'home';
+  }
+  function isValidTab(tab) { return Object.prototype.hasOwnProperty.call(TAB_LABELS, tab); }
+
+  var AUDIT_TYPES = {
+    'auto-allow': ['自动放行', 'Auto-allow'],
+    'auto-allow-failed': ['放行失败', 'Allow failed'],
+    'auto-continue': ['自动续接', 'Auto-continue'],
+    'auto-continue-failed': ['续接失败', 'Continue failed'],
+    'uac-pending': ['UAC 待确认', 'UAC pending'],
+    'uac-cleared': ['UAC 已解除', 'UAC cleared'],
+    'panic-pause': ['紧急暂停', 'Emergency paused'],
+    'panic-resume': ['恢复运行', 'Resumed'],
+    'auto-enhance': ['自动增强', 'Auto-enhance'],
+    'auto-shutdown-scheduled': ['安排电源动作', 'Power scheduled'],
+    'auto-shutdown-cancelled': ['取消自动电源', 'Auto power cancelled'],
+    'shutdown-cancelled': ['取消电源倒计时', 'Power cancelled'],
+    'shutdown-now': ['立即电源动作', 'Power now'],
+    'account-switch': ['切换账号', 'Account switch'],
+    'login-mode': ['登录方式', 'Login mode'],
+    'session-fork': ['会话分叉', 'Session fork'],
+    'doubao-auto-restart': ['豆包自动拉起', 'Doubao relaunched'],
+    'doubao-auto-restart-failed': ['豆包拉起失败', 'Doubao relaunch failed'],
+    'update-verified': ['更新包校验通过', 'Update verified'],
+    'update-staged': ['更新已暂存', 'Update staged']
+  };
+  var AUDIT_FILTERS = [
+    { type: '', zh: '全部', en: 'All' },
+    { type: 'auto-allow', zh: '放行', en: 'Allowed' },
+    { type: 'auto-allow-failed', zh: '放行失败', en: 'Allow failed' },
+    { type: 'auto-continue', zh: '续接', en: 'Continue' },
+    { type: 'auto-continue-failed', zh: '续接失败', en: 'Continue failed' },
+    { type: 'uac-pending', zh: 'UAC', en: 'UAC' },
+    { type: 'panic-pause', zh: '紧急暂停', en: 'Paused' }
+  ];
+  function auditTypeLabel(t) {
+    var d = AUDIT_TYPES[t];
+    return d ? L(d[0], d[1]) : String(t || '');
+  }
+
+  /** 选择器登记表：校准中心逐项检查当前页面命中情况；optional=按需出现，缺席不算失败 */
+  var SEL_DEFS = [
+    { key: 'composer', zh: '输入框', en: 'Composer', sel: '[data-testid="chat_input_input"] [contenteditable="true"], [data-testid="chat_input_input"][contenteditable="true"], textarea, [contenteditable="true"]' },
+    { key: 'sendButton', zh: '发送按钮', en: 'Send button', sel: '[data-testid="chat_input_send_button"]' },
+    { key: 'modelTrigger', zh: '模型选择入口', en: 'Model trigger', sel: '[data-testid="chat_input_action_model"]' },
+    { key: 'modeButton', zh: '模式切换按钮', en: 'Mode button', sel: '[data-testid="chat_input_action_mode"]' },
+    { key: 'newChat', zh: '新对话按钮', en: 'New chat', sel: '[data-testid="create_conversation_button"]' },
+    { key: 'conversationList', zh: '会话列表', en: 'Conversation list', sel: '[data-testid="conversation-list-v2-item"], [data-conversation-id]' },
+    { key: 'transcript', zh: '对话消息', en: 'Transcript', sel: '[data-message-role]' },
+    { key: 'modelMenu', zh: '模型下拉菜单', en: 'Model menu', sel: '[role="menu"]', optional: true },
+    { key: 'modelOptions', zh: '模型选项', en: 'Model options', sel: '[data-model-name], [role="option"]', optional: true },
+    { key: 'runningBreak', zh: '运行中停止按钮', en: 'Running break button', sel: '[data-testid="chat_input_local_break_button"]', optional: true },
+    { key: 'interruptBox', zh: '中断续接提示', en: 'Interrupt box', sel: '[data-interrupted], .interrupted, .stream-error', optional: true },
+    { key: 'authDialog', zh: '授权弹窗容器', en: 'Permission dialog', sel: '[role="dialog"], [role="alertdialog"]', optional: true }
   ];
 
   /* ============ 面板运行时状态 ============ */
 
   var remote = null;
   var remoteError = '';
-  var ui = { tab: 'enhance', lang: 'zh', toastTimer: null, busy: false, updateInfo: null };
+  var ui = {
+    tab: 'home', lang: 'zh', toastTimer: null, busy: false, updateInfo: null,
+    classic: false, appearance: 'system', fontScale: 1, density: 'comfortable',
+    audit: { items: [], type: '', loading: false, error: '', fetchedAt: 0 },
+    calibrate: null, calibrating: false, calibrateError: '',
+    lastAllowSeen: 0, fabFlashTimer: null
+  };
   var dom = {};
 
   /* ============ 样式 ============ */
 
   var CSS_TEXT = [
-    ':host{all:initial}',
-    '.dd-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:12px;line-height:1.5;color:#e6e9ef;}',
-    '.dd-panel{position:relative;box-sizing:border-box;display:none;width:344px;max-height:min(620px,calc(100vh - 120px));background:#161b24;border:1px solid #2a3240;border-radius:14px;box-shadow:0 16px 44px rgba(0,0,0,.55);overflow:hidden;text-align:left;flex-direction:column;}',
+    ':host{all:initial;--dd-bg:#161b24;--dd-bg2:#1c2230;--dd-bg3:#1a202c;--dd-in:#121720;--dd-line:#2a3240;--dd-line2:#232b39;--dd-hover:#232b39;--dd-track:#39414f;--dd-txt:#e6e9ef;--dd-txt2:#c9d3e3;--dd-mut:#8b95a7;--dd-dim:#5c6779;--dd-accent:#ff5a5f;--dd-accent2:#ff8a5b;--dd-ok:#2ecc71;--dd-ok-t:#5fe08f;--dd-ok-bg:rgba(46,204,113,.16);--dd-warn:#ffb27a;--dd-warn-t:#ffbf8a;--dd-warn-bg:rgba(255,178,122,.14);--dd-err:#ff8a8f;--dd-err-t:#ff9a9e;--dd-err-bg:rgba(255,90,95,.15);--dd-info:#4aa8ff;--dd-info-bg:rgba(74,168,255,.08);--dd-focus:#8ab4ff;--dd-shadow:0 16px 44px rgba(0,0,0,.55);--dd-fs:12px;--dd-rowpad:7px;--dd-cardpad:10px;--dd-fab-shadow:0 6px 18px rgba(255,90,95,.45);}',
+    ':host(.dd-light){--dd-bg:#ffffff;--dd-bg2:#f4f6f9;--dd-bg3:#eef1f5;--dd-in:#ffffff;--dd-line:#d3dbe6;--dd-line2:#e5eaf1;--dd-hover:#e9eef5;--dd-track:#b9c4d3;--dd-txt:#18202c;--dd-txt2:#2e3846;--dd-mut:#556175;--dd-dim:#7f8a9b;--dd-accent:#d9383d;--dd-accent2:#d9662f;--dd-ok:#1c8a4b;--dd-ok-t:#146c39;--dd-ok-bg:rgba(28,138,75,.12);--dd-warn:#9a5b00;--dd-warn-t:#8a5200;--dd-warn-bg:rgba(154,91,0,.12);--dd-err:#c22b30;--dd-err-t:#b02429;--dd-err-bg:rgba(194,43,48,.10);--dd-info:#1a65c9;--dd-info-bg:rgba(26,101,201,.07);--dd-focus:#1a65c9;--dd-shadow:0 16px 44px rgba(15,23,42,.22);--dd-fab-shadow:0 6px 18px rgba(217,56,61,.35);}',
+    ':host(.dd-fs-s){--dd-fs:11px;}',
+    ':host(.dd-fs-l){--dd-fs:13.5px;}',
+    ':host(.dd-density-compact){--dd-rowpad:4px;--dd-cardpad:7px;}',
+    '.dd-wrap{display:flex;flex-direction:column;align-items:flex-end;gap:10px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:var(--dd-fs);line-height:1.5;color:var(--dd-txt);}',
+    '.dd-panel{position:relative;box-sizing:border-box;display:none;width:344px;max-height:min(620px,calc(100vh - 120px));background:var(--dd-bg);border:1px solid var(--dd-line);border-radius:14px;box-shadow:var(--dd-shadow);overflow:hidden;text-align:left;flex-direction:column;color:var(--dd-txt);}',
     '.dd-panel.open{display:flex;}',
-    '.dd-resize{position:absolute;left:0;top:0;width:18px;height:18px;cursor:nwse-resize;z-index:7;touch-action:none;opacity:.5;background:linear-gradient(135deg,transparent 46%,#5b6b82 46%,#5b6b82 58%,transparent 58%,transparent 66%,#5b6b82 66%,#5b6b82 78%,transparent 78%);border-top-left-radius:12px;}',
+    '.dd-resize{position:absolute;left:0;top:0;width:18px;height:18px;cursor:nwse-resize;z-index:7;touch-action:none;opacity:.5;background:linear-gradient(135deg,transparent 46%,var(--dd-dim) 46%,var(--dd-dim) 58%,transparent 58%,transparent 66%,var(--dd-dim) 66%,var(--dd-dim) 78%,transparent 78%);border-top-left-radius:12px;}',
     '.dd-panel:hover .dd-resize{opacity:1;}',
     '.dd-edge-l{position:absolute;left:0;top:18px;bottom:18px;width:5px;cursor:ew-resize;z-index:6;touch-action:none;}',
     '.dd-edge-t{position:absolute;left:18px;right:18px;top:0;height:5px;cursor:ns-resize;z-index:6;touch-action:none;}',
     'html.dd-resizing,html.dd-resizing *{user-select:none!important;cursor:inherit!important;}',
-    '.dd-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;background:#1c2230;border-bottom:1px solid #2a3240;flex:none;}',
-    '.dd-title{display:flex;align-items:center;gap:8px;}',
-    '.dd-name{font-size:13px;font-weight:700;}',
-    '.dd-badge{font-size:10px;color:#ff8a8f;background:rgba(255,90,95,.15);padding:1px 7px;border-radius:20px;}',
-    '.dd-close{border:none;background:transparent;color:#8b95a7;font-size:13px;cursor:pointer;padding:2px 6px;border-radius:6px;}',
-    '.dd-close:hover{background:#2a3240;color:#fff;}',
-    '.dd-tabs{display:flex;gap:2px;padding:6px 8px;background:#1a202c;border-bottom:1px solid #2a3240;overflow-x:auto;flex:none;scrollbar-width:none;}',
+    '.dd-head{display:flex;align-items:center;gap:6px;padding:9px 10px;background:var(--dd-bg2);border-bottom:1px solid var(--dd-line);flex:none;}',
+    '.dd-title{display:flex;align-items:center;gap:5px;flex:none;}',
+    '.dd-name{font-size:1.08em;font-weight:700;color:var(--dd-txt);}',
+    '.dd-badge{font-size:.79em;color:var(--dd-err-t);background:var(--dd-err-bg);padding:1px 6px;border-radius:20px;}',
+    '.dd-pills{display:flex;align-items:center;gap:4px;flex:1;min-width:0;justify-content:flex-end;overflow:hidden;}',
+    '.dd-pill{display:inline-flex;align-items:center;gap:3px;font-size:.79em;padding:1px 5px;border-radius:20px;background:var(--dd-hover);color:var(--dd-mut);white-space:nowrap;line-height:1.5;}',
+    '.dd-dot{width:6px;height:6px;border-radius:50%;background:var(--dd-dim);flex:none;}',
+    '.dd-pill.ok{background:var(--dd-ok-bg);color:var(--dd-ok-t);} .dd-pill.ok .dd-dot{background:var(--dd-ok);}',
+    '.dd-pill.warn{background:var(--dd-warn-bg);color:var(--dd-warn-t);} .dd-pill.warn .dd-dot{background:var(--dd-warn);}',
+    '.dd-pill.err{background:var(--dd-err-bg);color:var(--dd-err-t);} .dd-pill.err .dd-dot{background:var(--dd-err);}',
+    '.dd-hbtns{display:flex;align-items:center;gap:2px;flex:none;}',
+    '.dd-hbtn{border:none;background:transparent;color:var(--dd-mut);font-size:.95em;cursor:pointer;padding:2px 5px;border-radius:6px;line-height:1.4;font-family:inherit;}',
+    '.dd-hbtn:hover{background:var(--dd-hover);color:var(--dd-txt);}',
+    '.dd-hbtn.dd-emg{color:var(--dd-warn-t);background:var(--dd-warn-bg);font-size:.86em;padding:2px 6px;}',
+    '.dd-hbtn.dd-emg.on{background:var(--dd-accent);color:#fff;}',
+    '.dd-hbtn:focus-visible,.dd-btn:focus-visible,.dd-tab:focus-visible,.dd-subtab:focus-visible,.dd-chip:focus-visible,.dd-fab:focus-visible,.dd-inp:focus-visible{outline:2px solid var(--dd-focus);outline-offset:1px;}',
+    '.dd-alert{display:none;align-items:center;gap:6px;padding:6px 10px;font-size:.86em;line-height:1.45;border-bottom:1px solid var(--dd-line);flex:none;}',
+    '.dd-alert.show{display:flex;}',
+    '.dd-alert.warn{background:var(--dd-warn-bg);color:var(--dd-warn-t);}',
+    '.dd-alert.err{background:var(--dd-err-bg);color:var(--dd-err-t);}',
+    '.dd-alert-txt{flex:1;min-width:0;}',
+    '.dd-tabs{display:flex;gap:2px;padding:5px 8px;background:var(--dd-bg3);border-bottom:1px solid var(--dd-line);overflow-x:auto;flex:none;scrollbar-width:none;}',
     '.dd-tabs::-webkit-scrollbar{display:none;}',
-    '.dd-tab{border:none;background:transparent;color:#8b95a7;font-size:11.5px;padding:5px 9px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit;}',
-    '.dd-tab:hover{color:#e6e9ef;background:#232b39;}',
-    '.dd-tab.on{color:#fff;background:linear-gradient(135deg,#ff5a5f,#ff8a5b);font-weight:600;}',
-    '.dd-body{padding:10px 12px 14px;overflow-y:auto;flex:1;min-height:160px;}',
-    '.dd-card{margin:0 0 10px;padding:10px 12px;background:#1c2230;border:1px solid #2a3240;border-radius:10px;}',
+    '.dd-tab{border:none;background:transparent;color:var(--dd-mut);font-size:.96em;padding:4px 8px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit;}',
+    '.dd-tab:hover{color:var(--dd-txt);background:var(--dd-hover);}',
+    '.dd-tab.on{color:#fff;background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));font-weight:600;}',
+    '.dd-subtabs{display:none;gap:4px;padding:5px 10px;background:var(--dd-bg);border-bottom:1px solid var(--dd-line2);flex-wrap:wrap;flex:none;}',
+    '.dd-subtabs.show{display:flex;}',
+    '.dd-subtab{border:1px solid var(--dd-line);background:var(--dd-in);color:var(--dd-txt2);font-size:.88em;padding:2px 9px;border-radius:12px;cursor:pointer;font-family:inherit;white-space:nowrap;}',
+    '.dd-subtab:hover{border-color:var(--dd-mut);}',
+    '.dd-subtab.on{background:var(--dd-accent);border-color:transparent;color:#fff;font-weight:600;}',
+    '.dd-body{padding:var(--dd-cardpad);overflow-y:auto;overflow-x:hidden;flex:1;min-height:160px;}',
+    '.dd-card{margin:0 0 10px;padding:var(--dd-cardpad);background:var(--dd-bg2);border:1px solid var(--dd-line);border-radius:10px;}',
     '.dd-master{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(135deg,rgba(255,90,95,.16),rgba(74,168,255,.06));border-color:rgba(255,90,95,.3);}',
-    '.dd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #232b39;}',
+    '.dd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:var(--dd-rowpad) 0;border-bottom:1px solid var(--dd-line2);}',
     '.dd-row:last-child{border-bottom:none;}',
     '.dd-col{min-width:0;flex:1;}',
-    '.dd-label{font-size:12px;font-weight:600;}',
-    '.dd-desc{font-size:10.5px;color:#8b95a7;margin-top:2px;word-break:break-word;}',
+    '.dd-label{font-size:1em;font-weight:600;color:var(--dd-txt);}',
+    '.dd-desc{font-size:.875em;color:var(--dd-mut);margin-top:2px;word-break:break-word;}',
     '.dd-sw{position:relative;width:36px;height:21px;flex:none;display:inline-block;cursor:pointer;}',
     '.dd-sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:2;}',
-    '.dd-track{position:absolute;inset:0;background:#39414f;border-radius:20px;transition:.2s;}',
+    '.dd-track{position:absolute;inset:0;background:var(--dd-track);border-radius:20px;transition:.2s;}',
     '.dd-track::after{content:"";position:absolute;width:15px;height:15px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s;}',
     '.dd-sw input:checked+.dd-track{background:linear-gradient(135deg,#2ecc71,#1f9e55);}',
     '.dd-sw input:checked+.dd-track::after{transform:translateX(15px);}',
-    '.dd-btnrow{display:flex;gap:8px;margin:8px 0 0;}',
-    '.dd-btn{flex:1;border:1px solid #2a3240;background:#1c2230;color:#e6e9ef;border-radius:8px;padding:7px 9px;font-size:11.5px;cursor:pointer;font-family:inherit;}',
-    '.dd-btn:hover{border-color:#3c4759;background:#232b39;}',
+    '.dd-btnrow{display:flex;gap:8px;margin:8px 0 0;flex-wrap:wrap;}',
+    '.dd-btn{border:1px solid var(--dd-line);background:var(--dd-bg2);color:var(--dd-txt);border-radius:8px;padding:7px 9px;font-size:.96em;cursor:pointer;font-family:inherit;}',
+    '.dd-btn:hover{border-color:var(--dd-mut);background:var(--dd-hover);}',
     '.dd-btn:disabled{opacity:.45;cursor:not-allowed;}',
-    '.dd-primary{background:linear-gradient(135deg,#ff5a5f,#ff8a5b);border-color:transparent;color:#fff;}',
-    '.dd-danger{color:#ff8a8f;border-color:rgba(255,90,95,.35);}',
-    '.dd-sm{flex:none;padding:3px 8px;font-size:10.5px;border-radius:6px;}',
-    '.dd-stats{font-size:11px;color:#8b95a7;margin:2px 0 6px;}',
-    '.dd-logs{max-height:120px;overflow:auto;font-size:10.5px;margin-top:4px;}',
+    '.dd-btnrow .dd-btn{flex:1;}',
+    '.dd-primary{background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));border-color:transparent;color:#fff;}',
+    '.dd-danger{color:var(--dd-err-t);border-color:var(--dd-err-bg);}',
+    '.dd-sm{flex:none;padding:3px 8px;font-size:.875em;border-radius:6px;}',
+    '.dd-stats{font-size:.92em;color:var(--dd-mut);margin:2px 0 6px;}',
+    '.dd-logs{max-height:120px;overflow:auto;font-size:.875em;margin-top:4px;}',
     '.dd-litem{display:flex;gap:6px;padding:1px 0;}',
-    '.dd-time{color:#5c6779;flex:none;font-family:ui-monospace,Menlo,Consolas,monospace;}',
-    '.dd-msg{color:#c9d3e3;word-break:break-all;}',
-    '.dd-litem.dd-auto .dd-msg{color:#2ecc71;}',
-    '.dd-litem.dd-info .dd-msg{color:#8b95a7;}',
-    '.dd-empty{color:#5c6779;font-size:11px;padding:4px 0;}',
-    '.dd-fab{width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,#ff5a5f,#ff8a5b);box-shadow:0 6px 18px rgba(255,90,95,.45);display:flex;align-items:center;justify-content:center;padding:0;}',
-    '.dd-wrap.dd-active .dd-fab{box-shadow:0 0 0 3px rgba(46,204,113,.35),0 6px 18px rgba(255,90,95,.45);}',
-    '.dd-toast{position:absolute;right:56px;bottom:8px;max-width:240px;background:#0d1117;border:1px solid #3c4759;color:#e6e9ef;font-size:11px;padding:6px 10px;border-radius:8px;opacity:0;transform:translateY(4px);transition:.2s;pointer-events:none;}',
+    '.dd-time{color:var(--dd-dim);flex:none;font-family:ui-monospace,Menlo,Consolas,monospace;}',
+    '.dd-msg{color:var(--dd-txt2);word-break:break-all;}',
+    '.dd-litem.dd-auto .dd-msg{color:var(--dd-ok-t);}',
+    '.dd-litem.dd-info .dd-msg{color:var(--dd-mut);}',
+    '.dd-empty{color:var(--dd-dim);font-size:.92em;padding:4px 0;}',
+    '.dd-fab{position:relative;width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));box-shadow:var(--dd-fab-shadow);display:flex;align-items:center;justify-content:center;padding:0;transition:background .2s,box-shadow .2s;}',
+    '.dd-fab-dot{position:absolute;right:1px;bottom:1px;width:10px;height:10px;border-radius:50%;background:var(--dd-dim);border:2px solid var(--dd-bg);box-sizing:border-box;}',
+    '.dd-fab-badge{display:none;position:absolute;right:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-warn);color:#2a1a00;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
+    '.dd-fab.run .dd-fab-dot{background:var(--dd-ok);animation:ddPulse 1.4s ease-out infinite;}',
+    '.dd-fab.warn .dd-fab-dot{background:var(--dd-warn);}',
+    '.dd-fab.warn .dd-fab-badge{display:block;}',
+    '.dd-fab.offline .dd-fab-dot{background:var(--dd-err);}',
+    '.dd-fab.offline{background:linear-gradient(135deg,#7a8798,#5c6779);}',
+    '.dd-fab.allow{animation:ddFlash .9s ease-out 1;}',
+    '@keyframes ddPulse{0%{box-shadow:0 0 0 0 rgba(46,204,113,.55);}100%{box-shadow:0 0 0 8px rgba(46,204,113,0);}}',
+    '@keyframes ddFlash{0%{box-shadow:0 0 0 0 rgba(46,204,113,.65),var(--dd-fab-shadow);}100%{box-shadow:0 0 0 14px rgba(46,204,113,0),var(--dd-fab-shadow);}}',
+    '.dd-wrap.dd-active .dd-fab{box-shadow:0 0 0 3px var(--dd-ok-bg),var(--dd-fab-shadow);}',
+    '.dd-toast{position:absolute;right:10px;top:44px;z-index:9;max-width:250px;background:var(--dd-bg3);border:1px solid var(--dd-line);color:var(--dd-txt);font-size:.92em;padding:6px 10px;border-radius:8px;opacity:0;transform:translateY(-4px);transition:.2s;pointer-events:none;box-shadow:var(--dd-shadow);}',
     '.dd-toast.show{opacity:1;transform:none;}',
-    '.dd-sec{font-size:11px;color:#8b95a7;margin:10px 0 6px;font-weight:600;letter-spacing:.3px;}',
+    '.dd-sec{font-size:.92em;color:var(--dd-mut);margin:10px 0 6px;font-weight:600;letter-spacing:.3px;}',
     '.dd-sec:first-child{margin-top:0;}',
-    '.dd-inp{width:100%;box-sizing:border-box;background:#121720;border:1px solid #2a3240;color:#e6e9ef;border-radius:7px;padding:6px 8px;font-size:11.5px;font-family:inherit;outline:none;margin-top:5px;}',
-    '.dd-inp:focus{border-color:#ff8a5b;}',
-    '.dd-item{display:flex;align-items:center;gap:8px;padding:7px 8px;background:#121720;border:1px solid #242c3a;border-radius:8px;margin-bottom:6px;}',
+    '.dd-inp{width:100%;box-sizing:border-box;background:var(--dd-in);border:1px solid var(--dd-line);color:var(--dd-txt);border-radius:7px;padding:6px 8px;font-size:.96em;font-family:inherit;outline:none;margin-top:5px;}',
+    '.dd-inp:focus{border-color:var(--dd-accent2);}',
+    '.dd-item{display:flex;align-items:center;gap:8px;padding:7px 8px;background:var(--dd-in);border:1px solid var(--dd-line2);border-radius:8px;margin-bottom:6px;}',
     '.dd-item .dd-col{min-width:0;}',
-    '.dd-item-title{font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-    '.dd-item-sub{font-size:10px;color:#8b95a7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
-    '.dd-tag{display:inline-block;font-size:9.5px;padding:0 5px;border-radius:4px;background:#2a3240;color:#aab4c5;margin-left:4px;font-weight:400;}',
-    '.dd-tag.on{background:rgba(46,204,113,.18);color:#2ecc71;}',
-    '.dd-tag.warn{background:rgba(255,90,95,.18);color:#ff8a8f;}',
-    '.dd-item-acts{display:flex;gap:4px;flex:none;}',
+    '.dd-item-title{font-size:.96em;font-weight:600;color:var(--dd-txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.dd-item-sub{font-size:.83em;color:var(--dd-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.dd-tag{display:inline-block;font-size:.79em;padding:0 5px;border-radius:4px;background:var(--dd-hover);color:var(--dd-mut);margin-left:4px;font-weight:400;}',
+    '.dd-tag.on{background:var(--dd-ok-bg);color:var(--dd-ok-t);}',
+    '.dd-tag.warn{background:var(--dd-err-bg);color:var(--dd-err-t);}',
+    '.dd-tag.hit{background:var(--dd-ok-bg);color:var(--dd-ok-t);}',
+    '.dd-tag.miss{background:var(--dd-err-bg);color:var(--dd-err-t);}',
+    '.dd-tag.idle{background:var(--dd-hover);color:var(--dd-mut);}',
+    '.dd-item-acts{display:flex;gap:4px;flex:none;flex-wrap:wrap;}',
     '.dd-chips{display:flex;flex-wrap:wrap;gap:6px;}',
-    '.dd-chip{border:1px solid #2a3240;background:#121720;color:#c9d3e3;border-radius:16px;padding:4px 10px;font-size:11px;cursor:pointer;font-family:inherit;}',
-    '.dd-chip.on{background:linear-gradient(135deg,#ff5a5f,#ff8a5b);color:#fff;border-color:transparent;}',
+    '.dd-chip{border:1px solid var(--dd-line);background:var(--dd-in);color:var(--dd-txt2);border-radius:16px;padding:4px 10px;font-size:.92em;cursor:pointer;font-family:inherit;}',
+    '.dd-chip.on{background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));color:#fff;border-color:transparent;}',
     '.dd-inline{display:flex;gap:6px;align-items:center;margin-top:6px;}',
     '.dd-inline .dd-btn{flex:none;}',
-    '.dd-note{font-size:10.5px;color:#7b8698;background:rgba(74,168,255,.06);border:1px solid rgba(74,168,255,.15);border-radius:8px;padding:6px 8px;margin:6px 0;}',
-    '.dd-pre{font-size:10px;color:#8b95a7;background:#121720;border:1px solid #242c3a;border-radius:6px;padding:5px 7px;margin-top:5px;white-space:pre-wrap;word-break:break-all;max-height:90px;overflow:auto;}',
-    '.dd-err{font-size:10.5px;color:#ff8a8f;margin-bottom:6px;}',
-    '.dd-update{margin-top:10px;padding:9px 11px;border-radius:9px;border:1px solid #2a3240;}',
-    '.dd-update-t{font-size:11.5px;font-weight:600;}',
-    '.dd-update-d{font-size:10.5px;color:#8b95a7;margin-top:3px;line-height:1.5;}',
+    '.dd-note{font-size:.875em;color:var(--dd-mut);background:var(--dd-info-bg);border:1px solid rgba(74,168,255,.15);border-radius:8px;padding:6px 8px;margin:6px 0;}',
+    '.dd-pre{font-size:.83em;color:var(--dd-mut);background:var(--dd-in);border:1px solid var(--dd-line2);border-radius:6px;padding:5px 7px;margin-top:5px;white-space:pre-wrap;word-break:break-all;max-height:90px;overflow:auto;}',
+    '.dd-err{font-size:.875em;color:var(--dd-err-t);margin-bottom:6px;}',
+    '.dd-update{margin-top:10px;padding:9px 11px;border-radius:9px;border:1px solid var(--dd-line);}',
+    '.dd-update-t{font-size:.96em;font-weight:600;color:var(--dd-txt);}',
+    '.dd-update-d{font-size:.875em;color:var(--dd-mut);margin-top:3px;line-height:1.5;word-break:break-word;}',
     '.dd-has-update{border-color:rgba(255,90,95,.4);background:linear-gradient(135deg,rgba(255,90,95,.12),rgba(74,168,255,.05));}',
-    '.dd-has-update .dd-update-t{color:#ff8a8f;}',
-    '.dd-no-update{border-color:rgba(46,204,113,.3);background:rgba(46,204,113,.06);}',
-    '.dd-no-update .dd-update-t{color:#2ecc71;}',
-    '.dd-update-fail{border-color:rgba(139,149,167,.35);background:rgba(139,149,167,.07);}',
-    '.dd-update-fail .dd-update-t{color:#aab4c5;}'
+    '.dd-has-update .dd-update-t{color:var(--dd-err-t);}',
+    '.dd-no-update{border-color:rgba(46,204,113,.3);background:var(--dd-ok-bg);}',
+    '.dd-no-update .dd-update-t{color:var(--dd-ok-t);}',
+    '.dd-update-fail{border-color:var(--dd-line);background:var(--dd-hover);}',
+    '.dd-update-fail .dd-update-t{color:var(--dd-mut);}',
+    '.dd-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;}',
+    '.dd-scard{box-sizing:border-box;min-width:0;padding:8px 9px;background:var(--dd-bg2);border:1px solid var(--dd-line);border-radius:10px;}',
+    '.dd-scard-t{font-size:.82em;color:var(--dd-mut);}',
+    '.dd-scard-v{font-size:1.12em;font-weight:700;margin-top:3px;line-height:1.35;word-break:break-word;color:var(--dd-txt);}',
+    '.dd-scard-d{font-size:.8em;color:var(--dd-mut);margin-top:2px;line-height:1.45;word-break:break-word;}',
+    '.dd-scard-v.ok{color:var(--dd-ok-t);} .dd-scard-v.warn{color:var(--dd-warn-t);} .dd-scard-v.err{color:var(--dd-err-t);} .dd-scard-v.muted{color:var(--dd-mut);}',
+    '.dd-event{display:flex;gap:6px;font-size:.82em;padding:2px 0;min-width:0;}',
+    '.dd-event-t{color:var(--dd-dim);flex:none;font-family:ui-monospace,Menlo,Consolas,monospace;}',
+    '.dd-event-x{color:var(--dd-txt2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}',
+    '.dd-audit-item{padding:6px 0;border-bottom:1px solid var(--dd-line2);font-size:.86em;}',
+    '.dd-audit-item:last-child{border-bottom:none;}',
+    '.dd-audit-top{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}',
+    '.dd-audit-type{font-weight:600;color:var(--dd-txt);}',
+    '.dd-audit-text{color:var(--dd-txt2);margin-top:2px;word-break:break-word;}',
+    '.dd-audit-meta{color:var(--dd-mut);font-size:.9em;margin-top:1px;word-break:break-all;}',
+    '.dd-cal-item{display:flex;align-items:flex-start;gap:6px;padding:5px 0;border-bottom:1px solid var(--dd-line2);font-size:.88em;}',
+    '.dd-cal-item:last-child{border-bottom:none;}',
+    '.dd-cal-item .dd-col{min-width:0;flex:1;}',
+    '.dd-cal-k{font-weight:600;color:var(--dd-txt);}',
+    '.dd-cal-s{font-size:.86em;color:var(--dd-mut);word-break:break-all;margin-top:1px;}'
   ].join('\n');
 
   var PAGE_STYLE = [
@@ -317,10 +502,15 @@ function pageSide(cfg) {
       remote = data;
       remoteError = '';
       if (data.config && data.config.lang) ui.lang = data.config.lang;
+      var aa = (data.usage && Number(data.usage.autoAllows)) || 0;
+      if (ui.lastAllowSeen && aa > ui.lastAllowSeen) flashFab();
+      ui.lastAllowSeen = aa;
+      try { renderHead(); } catch (e) { /* ignore */ }
       if (!silent) renderTabs();
       return data;
     }).catch(function (e) {
       remoteError = e.message || String(e);
+      try { renderHead(); renderFab(); } catch (e2) { /* ignore */ }
       throw e;
     });
   }
@@ -837,6 +1027,17 @@ function pageSide(cfg) {
     return null;
   }
 
+  /** 放行黑名单：弹窗上下文命中任一关键词即绝不自动允许（不区分大小写）；返回命中的关键词或 '' */
+  function isBlockedText(text) {
+    if (!state.block || !state.block.length) return '';
+    var t = String(text || '').toLowerCase();
+    for (var i = 0; i < state.block.length; i++) {
+      var b = String(state.block[i] || '').toLowerCase();
+      if (b && t.indexOf(b) !== -1) return state.block[i];
+    }
+    return '';
+  }
+
   function normLabel(s) {
     return String(s || '').replace(/[\s:：·…]/g, '').toLowerCase();
   }
@@ -890,6 +1091,7 @@ function pageSide(cfg) {
       if (!ctx) continue;
       // 必须是「授权语义」弹窗，避免把「选择登录方式/是否确定」之类普通确认框误判为需要放行
       if (!AUTH_INTENT_RE.test(ctx.text)) continue;
+      if (isBlockedText(ctx.text)) continue; // 黑名单：不视为可自动放行的弹窗
       if (!best || score > best.score) {
         var r = b.getBoundingClientRect();
         best = {
@@ -916,6 +1118,7 @@ function pageSide(cfg) {
       if (!score) continue;
       var ctx = dialogContext(b);
       if (!ctx) continue;
+      if (isBlockedText(ctx.text) || isBlockedText(label)) continue; // 黑名单：绝不自动允许
       var rule = matchRule(ctx.text);
       if (!rule) continue;
       if (!best || score > best.score) {
@@ -1091,6 +1294,9 @@ function pageSide(cfg) {
       localMode: localModeHealth(),
       candStillThere: (function () { try { return allowCandidateStillThere(); } catch (e) { return false; } })(),
       allowStuck: state.stats.allowStuck || 0,
+      block: state.block.slice(),
+      paused: isPaused(),
+      uacPending: uacInfo().pending,
       scanned: scanned.slice(0, 40),
       scannedCount: scanned.length,
       recentLogs: state.logs.slice(-12)
@@ -1379,18 +1585,6 @@ function pageSide(cfg) {
 
   /* ============ 面板 UI ============ */
 
-  var TABS = [
-    { key: 'enhance', zh: '增强', en: 'Enhance' },
-    { key: 'accounts', zh: '账号', en: 'Accounts' },
-    { key: 'theme', zh: '主题', en: 'Theme' },
-    { key: 'sessions', zh: '会话', en: 'Sessions' },
-    { key: 'models', zh: '模型', en: 'Models' },
-    { key: 'automations', zh: '自动化', en: 'Automation' },
-    { key: 'computer', zh: '电脑', en: 'Computer' },
-    { key: 'about', zh: '关于', en: 'About' },
-    { key: 'settings', zh: '设置', en: 'Settings' }
-  ];
-
   function L(zh, en) { return ui.lang === 'en' ? en : zh; }
 
   var host = document.createElement('div');
@@ -1411,20 +1605,46 @@ function pageSide(cfg) {
   titleBox.appendChild(mk('span', 'dd-name', '豆包Daddy'));
   var verBadge = mk('span', 'dd-badge', 'v' + VERSION);
   titleBox.appendChild(verBadge);
-  var closeBtn = mk('button', 'dd-close', '✕');
-  closeBtn.setAttribute('title', '收起面板');
+  var headPills = mk('div', 'dd-pills');
+  headPills.setAttribute('data-el', 'pills');
+  var hbtns = mk('div', 'dd-hbtns');
+  var pauseBtn = mk('button', 'dd-hbtn dd-emg', '⏸');
+  pauseBtn.setAttribute('data-act', 'emg-toggle');
+  pauseBtn.setAttribute('title', L('紧急暂停：关闭自动授权/续接并取消关机倒计时', 'Emergency pause: stop auto-allow / auto-continue and cancel power countdown'));
+  pauseBtn.setAttribute('aria-label', L('紧急暂停', 'Emergency pause'));
+  var closeBtn = mk('button', 'dd-hbtn dd-close', '✕');
+  closeBtn.setAttribute('title', L('收起面板 (Esc)', 'Close panel (Esc)'));
+  closeBtn.setAttribute('aria-label', L('收起面板', 'Close panel'));
+  hbtns.appendChild(pauseBtn);
+  hbtns.appendChild(closeBtn);
   head.appendChild(titleBox);
-  head.appendChild(closeBtn);
+  head.appendChild(headPills);
+  head.appendChild(hbtns);
   panel.appendChild(head);
 
+  // 顶部提示条（紧急暂停 / UAC 待人工确认 / 离线）
+  var alertBar = mk('div', 'dd-alert');
+  alertBar.setAttribute('data-el', 'alert');
+  alertBar.setAttribute('role', 'status');
+  panel.appendChild(alertBar);
+
   var tabBar = mk('div', 'dd-tabs');
+  tabBar.setAttribute('role', 'tablist');
   panel.appendChild(tabBar);
+
+  var subBar = mk('div', 'dd-subtabs');
+  panel.appendChild(subBar);
 
   var body = mk('div', 'dd-body');
   panel.appendChild(body);
 
   var toastEl = mk('div', 'dd-toast');
+  toastEl.setAttribute('role', 'status');
   panel.appendChild(toastEl);
+  dom.headPills = headPills;
+  dom.alertBar = alertBar;
+  dom.pauseBtn = pauseBtn;
+  dom.subBar = subBar;
 
   // 「选择登录方式」对话框（对齐 WorkDaddy），默认隐藏
   var loginModal = mk('div', 'dd-login-modal');
@@ -1469,7 +1689,10 @@ function pageSide(cfg) {
 
   var fab = mk('button', 'dd-fab');
   fab.setAttribute('title', '豆包Daddy · 点击展开面板');
-  fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>';
+  fab.setAttribute('aria-label', L('豆包Daddy 面板', 'Doubao Daddy panel'));
+  fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>' +
+    '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span>';
+  dom.fab = fab;
 
   wrap.appendChild(panel);
   wrap.appendChild(fab);
@@ -1502,10 +1725,33 @@ function pageSide(cfg) {
   tabBar.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('.dd-tab') : null;
     if (!b) return;
-    ui.tab = b.getAttribute('data-tab');
+    var g = b.getAttribute('data-group');
+    var t = b.getAttribute('data-tab');
+    if (g) {
+      var gg = null;
+      for (var i = 0; i < NAV_GROUPS.length; i++) if (NAV_GROUPS[i].key === g) gg = NAV_GROUPS[i];
+      if (!gg) return;
+      t = groupOf(ui.tab) === g ? ui.tab : gg.tabs[0];
+    }
+    if (!t) return;
+    ui.tab = t;
     renderTabs();
+    renderHead();
     if (!remote) {
-      loadRemote().then(renderActive).catch(renderActive);
+      loadRemote().then(function () { renderHead(); renderActive(); }).catch(function () { renderHead(); renderActive(); });
+    } else renderActive();
+  });
+
+  subBar.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('.dd-subtab') : null;
+    if (!b) return;
+    var t = b.getAttribute('data-tab');
+    if (!t) return;
+    ui.tab = t;
+    renderTabs();
+    renderHead();
+    if (!remote) {
+      loadRemote().then(function () { renderHead(); renderActive(); }).catch(function () { renderHead(); renderActive(); });
     } else renderActive();
   });
 
@@ -1513,11 +1759,32 @@ function pageSide(cfg) {
     var opening = !panel.classList.contains('open');
     panel.classList.toggle('open');
     if (opening) {
-      loadRemote(true).then(function () { renderTabs(); renderActive(); }).catch(function () { renderTabs(); renderActive(); });
+      loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); }).catch(function () { renderHead(); renderTabs(); renderActive(); });
       api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
     }
   });
   closeBtn.addEventListener('click', function () { panel.classList.remove('open'); });
+  pauseBtn.addEventListener('click', function () { toggleEmergency(); });
+
+  function toggleEmergency() {
+    var next = !isPaused();
+    api('POST', '/api/emergency-pause', { paused: next, reason: 'panel' }).then(function () {
+      toast(next ? L('已紧急暂停：自动授权/续接与自动化已停用，关机倒计时已取消', 'Emergency paused: auto actions off, power countdown cancelled') : L('已恢复自动授权与自动化', 'Resumed auto actions'));
+      refresh();
+    }).catch(function (err) { toast('失败：' + (err && err.message ? err.message : err)); });
+  }
+
+  // Esc 收起面板（登录方式对话框优先由它自己处理）
+  function onDocKeydown(e) {
+    if (disposed) return;
+    if (e.key !== 'Escape' && e.keyCode !== 27) return;
+    if (dom.loginModal && dom.loginModal.style.display !== 'none' && dom.loginModal.style.display !== '') return;
+    if (panel.classList.contains('open')) {
+      panel.classList.remove('open');
+      e.stopPropagation();
+    }
+  }
+  document.addEventListener('keydown', onDocKeydown, true);
 
   /* ---------- 面板拖拽缩放 ----------
    * 面板锚定在视口右下角：向左拖 = 变宽，向上拖 = 变高。
@@ -1555,11 +1822,159 @@ function pageSide(cfg) {
   edgeL.addEventListener('pointerdown', function (e) { beginResize('left', e); });
   edgeT.addEventListener('pointerdown', function (e) { beginResize('top', e); });
 
+  /* ---------- 状态推导 / 头部 / 徽标 / 外观 ---------- */
+
+  function taskCount() {
+    var rt = (remote && remote.runtime) || {};
+    return (Number(rt.runningTasks) || 0) + (rt.pageRunning ? 1 : 0);
+  }
+  function isPaused() { return !!(remote && remote.runtime && remote.runtime.paused); }
+  function uacInfo() {
+    var u = (remote && (remote.uac || remote.manualPending)) || null;
+    if (!u) return { pending: false, since: 0, lastError: '' };
+    return { pending: !!(u.pending || u.uac), since: u.since || 0, lastError: u.lastError || '' };
+  }
+  function isOnline() { return !!(remote && !remoteError); }
+  function autoModeInfo() {
+    if (isPaused()) return { key: 'paused', zh: '已紧急暂停', en: 'Emergency paused', cls: 'err' };
+    if (uacInfo().pending) return { key: 'manual', zh: '待人工确认', en: 'Needs manual confirm', cls: 'warn' };
+    var r = state.rules;
+    var allOn = state.master && Object.keys(r).every(function (k) { return r[k]; });
+    if (allOn && state.autoArmed) return { key: 'running', zh: '运行中自动全开', en: 'Auto full-on (running)', cls: 'ok' };
+    if (allOn) return { key: 'manual-on', zh: '已手动开启', en: 'Manually on', cls: 'ok' };
+    if (state.master) return { key: 'partial', zh: '部分规则开启', en: 'Partial rules on', cls: 'ok' };
+    if (state.autoOnRun) return { key: 'standby', zh: '待命中', en: 'Standby', cls: 'ok' };
+    return { key: 'off', zh: '已关闭', en: 'Off', cls: 'muted' };
+  }
+  function flashFab() {
+    var f = dom.fab;
+    if (!f) return;
+    f.classList.remove('allow');
+    void f.offsetWidth;
+    f.classList.add('allow');
+    clearTimeout(ui.fabFlashTimer);
+    ui.fabFlashTimer = setTimeout(function () { try { f.classList.remove('allow'); } catch (e) { /* ignore */ } }, 950);
+  }
+
+  function applyUiPrefs() {
+    if (!host) return;
+    var light = ui.appearance === 'light';
+    if (ui.appearance === 'system') {
+      try { light = !window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { light = false; }
+    }
+    host.classList.toggle('dd-light', !!light);
+    host.classList.remove('dd-fs-s', 'dd-fs-m', 'dd-fs-l', 'dd-density-compact', 'dd-density-comfortable');
+    host.classList.add(ui.fontScale === 0 ? 'dd-fs-s' : (ui.fontScale === 2 ? 'dd-fs-l' : 'dd-fs-m'));
+    host.classList.add(ui.density === 'compact' ? 'dd-density-compact' : 'dd-density-comfortable');
+  }
+
+  function renderHead() {
+    if (!dom.headPills) return;
+    var paused = isPaused();
+    var uac = uacInfo();
+    var tasks = taskCount();
+    var dg = (remote && remote.doubao) || {};
+    var online = isOnline();
+    var pills = '';
+    pills += '<span class="dd-pill ' + (online ? 'ok' : 'err') + '" title="' + esc(L('守护进程 ' + (online ? '在线' : '离线'), 'Daemon ' + (online ? 'online' : 'offline'))) + '"><span class="dd-dot"></span>' + L('守护', 'Daemon') + '</span>';
+    var dgCls = dg.running === true ? 'ok' : (dg.running === false ? 'err' : '');
+    var dgTitle = dg.running === true ? L('豆包运行中', 'Doubao running') : (dg.running === false ? L('豆包未运行', 'Doubao not running') : L('豆包状态未知', 'Doubao status unknown'));
+    pills += '<span class="dd-pill ' + dgCls + '" title="' + esc(dgTitle) + '"><span class="dd-dot"></span>' + L('豆包', 'Doubao') + '</span>';
+    if (paused) {
+      pills += '<span class="dd-pill err" title="' + esc(L('已紧急暂停', 'Emergency paused')) + '"><span class="dd-dot"></span>' + L('已暂停', 'Paused') + '</span>';
+    } else if (uac.pending) {
+      pills += '<span class="dd-pill warn" title="' + esc(L('请手动确认 Windows 管理员弹窗（UAC）', 'Please confirm the Windows UAC prompt manually')) + '"><span class="dd-dot"></span>UAC!</span>';
+    } else if (tasks > 0) {
+      pills += '<span class="dd-pill ok" title="' + esc(L('任务运行中 ×' + tasks, 'Tasks running ×' + tasks)) + '"><span class="dd-dot"></span>' + L('任务×', 'Task×') + tasks + '</span>';
+    } else {
+      pills += '<span class="dd-pill" title="' + esc(L('当前没有运行中的任务', 'No running tasks')) + '"><span class="dd-dot"></span>' + L('待命', 'Idle') + '</span>';
+    }
+    dom.headPills.innerHTML = pills;
+
+    if (dom.pauseBtn) {
+      dom.pauseBtn.textContent = paused ? '▶' : '⏸';
+      dom.pauseBtn.classList.toggle('on', paused);
+      dom.pauseBtn.setAttribute('title', paused ? L('恢复自动授权与自动化', 'Resume auto-allow and automation') : L('紧急暂停：关闭自动授权/续接并取消关机倒计时', 'Emergency pause: stop auto-allow / auto-continue and cancel power countdown'));
+      dom.pauseBtn.setAttribute('aria-label', paused ? L('恢复运行', 'Resume') : L('紧急暂停', 'Emergency pause'));
+    }
+
+    // 首次检测到 UAC 待确认时提示一次（面板开着才弹 toast）
+    if (uac.pending && !ui._uacWasPending) {
+      ui._uacWasPending = true;
+      if (panel.classList.contains('open')) toast(L('检测到 Windows 管理员弹窗（UAC），请手动确认！', 'Windows UAC prompt detected — please confirm manually!'));
+    } else if (!uac.pending) {
+      ui._uacWasPending = false;
+    }
+
+    // 顶部提示条
+    var alertHtml = '';
+    var cls = '';
+    if (!online) {
+      alertHtml = L('本地服务未连接：', 'Local API offline: ') + esc(remoteError || '');
+      cls = 'err';
+    } else if (paused) {
+      alertHtml = L('已紧急暂停：自动授权、自动续接与自动化触发均已停用，关机倒计时已取消。点右上角 ▶ 恢复。', 'Emergency paused: auto-allow, auto-continue and automation triggers are off; power countdown cancelled. Click ▶ to resume.');
+      if (uac.pending) alertHtml += ' ' + L('同时检测到 Windows 管理员弹窗（UAC），请手动确认。', 'A Windows UAC prompt is also pending — please confirm it manually.');
+      cls = 'err';
+    } else if (uac.pending) {
+      alertHtml = L('检测到 Windows 管理员弹窗（UAC），请手动点「是」；期间不自动授权，并已暂停关机倒计时。', 'Windows UAC prompt detected: please click Yes manually; auto-allow is skipped and power countdown is paused.');
+      cls = 'warn';
+    }
+    if (dom.alertBar) {
+      dom.alertBar.className = 'dd-alert' + (alertHtml ? ' show ' + cls : '');
+      dom.alertBar.innerHTML = alertHtml ? '<span class="dd-alert-txt">' + alertHtml + '</span>' : '';
+    }
+    renderFab();
+  }
+
+  function renderFab() {
+    var f = dom.fab;
+    if (!f) return;
+    var paused = isPaused();
+    var uac = uacInfo();
+    var tasks = taskCount();
+    var online = isOnline();
+    f.classList.toggle('offline', !online);
+    f.classList.toggle('run', online && tasks > 0 && !paused && !uac.pending);
+    f.classList.toggle('warn', online && (paused || uac.pending));
+    var tip = '豆包Daddy · 点击展开面板';
+    if (!online) tip = L('豆包Daddy · 本地服务离线', 'Doubao Daddy · local API offline');
+    else if (paused) tip = L('豆包Daddy · 已紧急暂停（点击展开恢复）', 'Doubao Daddy · emergency paused');
+    else if (uac.pending) tip = L('豆包Daddy · 请手动确认 Windows 管理员弹窗（UAC）', 'Doubao Daddy · please confirm the Windows UAC prompt manually');
+    else if (tasks > 0) tip = L('豆包Daddy · 任务运行中 ×' + tasks, 'Doubao Daddy · ' + tasks + ' task(s) running');
+    else if (state.running || state.master) tip = L('豆包Daddy · 增强运行中', 'Doubao Daddy · enhancement active');
+    f.setAttribute('title', tip);
+    wrap.classList.toggle('dd-active', online && (paused || uac.pending || tasks > 0 || !!state.master));
+  }
+
   function renderTabs() {
     if (!tabBar) return;
-    tabBar.innerHTML = TABS.map(function (t) {
-      return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
+    if (ui.classic) {
+      tabBar.innerHTML = CLASSIC_TABS.map(function (t) {
+        return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" role="tab" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
+      }).join('');
+      if (subBar) { subBar.innerHTML = ''; subBar.classList.remove('show'); }
+      return;
+    }
+    var curG = groupOf(ui.tab);
+    tabBar.innerHTML = NAV_GROUPS.map(function (g) {
+      return '<button class="dd-tab' + (curG === g.key ? ' on' : '') + '" role="tab" data-group="' + g.key + '">' + (ui.lang === 'en' ? g.en : g.zh) + '</button>';
     }).join('');
+    var grp = null;
+    for (var i = 0; i < NAV_GROUPS.length; i++) if (NAV_GROUPS[i].key === curG) grp = NAV_GROUPS[i];
+    var leaves = (grp && grp.tabs) || [];
+    if (subBar) {
+      if (leaves.length > 1) {
+        subBar.classList.add('show');
+        subBar.innerHTML = leaves.map(function (k) {
+          var lb = TAB_LABELS[k] || [k, k];
+          return '<button class="dd-subtab' + (ui.tab === k ? ' on' : '') + '" data-tab="' + k + '">' + (ui.lang === 'en' ? lb[1] : lb[0]) + '</button>';
+        }).join('');
+      } else {
+        subBar.classList.remove('show');
+        subBar.innerHTML = '';
+      }
+    }
   }
 
   function renderActive() {
@@ -1572,10 +1987,55 @@ function pageSide(cfg) {
       return;
     }
     if (!remote) { body.innerHTML = '<div class="dd-empty">加载中…</div>'; return; }
-    var fn = RENDER[ui.tab] || RENDER.enhance;
+    var fn = RENDER[ui.tab] || RENDER.home;
     body.innerHTML = fn();
     bindDelegates();
     if (ui.tab === 'enhance') { syncLocalDom(); renderLocalLogs(); }
+    if (ui.tab === 'audit') ensureAudit();
+    if (ui.tab === 'calibrate') ensureCalibrate();
+    renderHead();
+  }
+
+  /** 审计中心：按当前筛选读取最近事件（同一时间只发一个请求，短时间不重复拉取） */
+  function ensureAudit(force) {
+    var a = ui.audit;
+    if (a.loading) return;
+    if (!force && a.fetchedAt && Date.now() - a.fetchedAt < 3000) return;
+    a.loading = true;
+    a.error = '';
+    var q = '/api/audit?limit=200' + (a.type ? '&type=' + encodeURIComponent(a.type) : '');
+    api('GET', q).then(function (r) {
+      a.loading = false;
+      a.items = (r && r.items) || [];
+      a.fetchedAt = Date.now();
+      a.error = '';
+      if (ui.tab === 'audit') renderActive();
+    }).catch(function (e) {
+      a.loading = false;
+      a.error = (e && e.message) ? e.message : String(e);
+      a.fetchedAt = Date.now();
+      if (ui.tab === 'audit') renderActive();
+    });
+  }
+
+  /** 校准中心：调用 /api/calibrate（守护进程让每个已注入页面执行 calibrate()） */
+  function ensureCalibrate(force) {
+    if (ui.calibrating) return;
+    if (!force && ui.calibrate && Date.now() - ui.calibrate.at < 5000) return;
+    ui.calibrating = true;
+    ui.calibrateError = '';
+    api('GET', '/api/calibrate').then(function (r) {
+      ui.calibrating = false;
+      r = r || {};
+      r.at = Date.now();
+      ui.calibrate = r;
+      if (ui.tab === 'calibrate') renderActive();
+    }).catch(function (e) {
+      ui.calibrating = false;
+      ui.calibrateError = (e && e.message) ? e.message : String(e);
+      ui.calibrate = { ok: false, error: ui.calibrateError, at: Date.now(), pages: [] };
+      if (ui.tab === 'calibrate') renderActive();
+    });
   }
 
   function bindDelegates() {
@@ -1604,38 +2064,225 @@ function pageSide(cfg) {
 
   var RENDER = {};
 
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(2) + ' MB';
+  }
+
+  function auditItemHtml(e) {
+    e = e || {};
+    var ts = e.ts ? new Date(e.ts) : null;
+    var t = ts && !isNaN(ts.getTime()) ? fmtDate(ts.getTime()) : '';
+    var warn = /failed$/.test(e.type) || e.type === 'panic-pause' || e.type === 'uac-pending';
+    var good = /^auto-(allow|continue)$/.test(e.type) || /^update-/.test(e.type) || e.type === 'panic-resume' || e.type === 'uac-cleared';
+    var tagCls = warn ? 'warn' : (good ? 'on' : '');
+    var meta = [];
+    if (e.rule) meta.push('rule=' + e.rule);
+    if (e.label) meta.push('label=' + e.label);
+    if (e.method) meta.push('method=' + e.method);
+    if (e.background) meta.push('background=true');
+    if (e.page) meta.push('page=' + e.page);
+    if (e.reason) meta.push('reason=' + e.reason);
+    if (e.version) meta.push('version=' + e.version);
+    if (e.durationMs !== undefined) meta.push('durationMs=' + e.durationMs);
+    var body = '';
+    if (e.text) body = '<div class="dd-audit-text">' + esc(String(e.text).slice(0, 160)) + '</div>';
+    else if (e.note) body = '<div class="dd-audit-text">' + esc(String(e.note).slice(0, 160)) + '</div>';
+    return '<div class="dd-audit-item" data-audit-type="' + esc(e.type || '') + '"><div class="dd-audit-top"><span class="dd-time">' + esc(t) + '</span>' +
+      '<span class="dd-audit-type">' + esc(auditTypeLabel(e.type)) + '</span>' +
+      (tagCls ? '<span class="dd-tag ' + tagCls + '">' + esc(String(e.type || '')) + '</span>' : '') + '</div>' +
+      body + (meta.length ? '<div class="dd-audit-meta">' + esc(meta.join(' · ')) + '</div>' : '') + '</div>';
+  }
+
+  function homeEventLine(e) {
+    e = e || {};
+    var ts = e.ts ? new Date(e.ts) : null;
+    var t = ts && !isNaN(ts.getTime()) ? fmtTime(ts.getTime()) : '';
+    var txt = auditTypeLabel(e.type);
+    if (e.rule) txt += ' ' + e.rule;
+    if (e.label) txt += ' [' + e.label + ']';
+    if (e.method) txt += ' ' + e.method;
+    if (e.text) txt += ' · ' + String(e.text).slice(0, 40);
+    return '<div class="dd-event"><span class="dd-event-t">' + esc(t) + '</span><span class="dd-event-x">' + esc(txt) + '</span></div>';
+  }
+
+  function nextPlanText() {
+    var list = (remote && remote.automations) || [];
+    var enabled = list.filter(function (t) { return t && t.enabled; });
+    var next = 0;
+    enabled.forEach(function (t) { if (t.nextRunAt && t.nextRunAt > Date.now() && (!next || t.nextRunAt < next)) next = t.nextRunAt; });
+    if (next) return L('下次触发 ', 'Next run ') + fmtDate(next);
+    return L('暂无计划触发', 'No scheduled run');
+  }
+
+  RENDER.home = function () {
+    var mode = autoModeInfo();
+    var uac = uacInfo();
+    var usage = remote.usage || {};
+    var today = (remote.audit && remote.audit.today) || {};
+    var recent = (remote.audit && remote.audit.recent) || [];
+    var list = remote.automations || [];
+    var enabled = list.filter(function (t) { return t && t.enabled; }).length;
+    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0);
+    var pw = remote.power || {};
+    var sd = pw.shutdown || {};
+    var h = '';
+
+    h += '<div class="dd-grid" data-el="home-cards">';
+    // 1) 自动授权
+    h += '<div class="dd-scard" data-home="auto"><div class="dd-scard-t">' + L('自动授权', 'Auto-allow') + '</div>' +
+      '<div class="dd-scard-v ' + mode.cls + '" data-k="auto-state">' + L(mode.zh, mode.en) + '</div>' +
+      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + '</div></div>';
+    // 2) 人工待确认
+    var uacVal = uac.pending ? L('UAC · 1 项', 'UAC · 1 item') : L('0 项', '0 items');
+    var uacDesc = uac.pending ? L('请手动确认 Windows 管理员弹窗', 'Please confirm the Windows UAC prompt manually')
+      : L('无 Windows UAC / 手机确认待处理', 'No pending Windows UAC / phone confirmation');
+    if (uac.lastError) uacDesc += ' · ' + uac.lastError;
+    h += '<div class="dd-scard" data-home="manual"><div class="dd-scard-t">' + L('人工待确认', 'Needs manual') + '</div>' +
+      '<div class="dd-scard-v ' + (uac.pending ? 'warn' : 'ok') + '" data-k="manual-count">' + uacVal + '</div>' +
+      '<div class="dd-scard-d" data-k="manual-desc">' + esc(uacDesc) + '</div></div>';
+    // 3) 今日防护
+    h += '<div class="dd-scard" data-home="guard"><div class="dd-scard-t">' + L('今日防护', 'Today guard') + '</div>' +
+      '<div class="dd-scard-v ok" data-k="guard-allow">' + L('放行 ', 'Allowed ') + (Number(usage.autoAllows) || 0) + '</div>' +
+      '<div class="dd-scard-d" data-k="guard-detail">' + L('续接 ', 'Continued ') + (Number(usage.autoContinues) || 0) + L(' · 失败 ', ' · failed ') + failed + '</div></div>';
+    // 4) 自动化与关机
+    var planDesc = nextPlanText();
+    if (sd.scheduled) {
+      var left = Math.max(0, Math.ceil(((sd.at || 0) - Date.now()) / 1000));
+      planDesc += ' · ' + L('关机倒计时 ', 'power in ') + left + 's';
+    }
+    h += '<div class="dd-scard" data-home="automation"><div class="dd-scard-t">' + L('自动化', 'Automation') + '</div>' +
+      '<div class="dd-scard-v ' + (enabled > 0 ? 'ok' : 'muted') + '" data-k="auto-count">' + L('启用 ', 'Enabled ') + enabled + '/' + list.length + '</div>' +
+      '<div class="dd-scard-d" data-k="auto-next">' + esc(planDesc) + '</div></div>';
+    h += '</div>';
+
+    // 快捷操作
+    h += '<div class="dd-note" data-el="home-quick">' + L('快捷操作：', 'Quick actions: ');
+    var actBtn = function (act, label, cls) { return '<button class="dd-btn dd-sm ' + (cls || '') + '" data-act="' + act + '">' + label + '</button>'; };
+    h += actBtn('home-toggle-auto', (isPaused() ? L('恢复运行', 'Resume') : (state.master ? L('关闭自动授权', 'Disable auto-allow') : L('开启自动授权', 'Enable auto-allow'))), 'dd-primary') + ' ';
+    if (sd.scheduled) h += actBtn('home-cancel-power', L('取消关机倒计时', 'Cancel power countdown'), 'dd-danger') + ' ';
+    h += actBtn('home-audit', L('审计', 'Audit')) + ' ' + actBtn('home-calibrate', L('自检', 'Self-check')) + ' ' +
+      (isPaused() ? '' : actBtn('emg-toggle', L('紧急暂停', 'Pause all'), 'dd-danger')) + '</div>';
+
+    // 最近事件
+    h += '<div class="dd-sec">' + L('最近事件', 'Recent events') + '</div>';
+    h += '<div class="dd-card" data-el="home-recent"' + (recent.length ? '' : '') + '>';
+    if (!recent.length) h += '<div class="dd-empty">' + L('暂无事件记录', 'No events yet') + '</div>';
+    else recent.forEach(function (e) { h += homeEventLine(e); });
+    h += '</div>';
+
+    // 底部提示（状态检测与 UAC 说明）
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="uac-check">' + L('立即检查 UAC 状态', 'Check UAC status now') + '</button></div>';
+    h += '<div class="dd-note">' + L('UAC（Windows 管理员弹窗）位于系统安全桌面，本工具只检测并提醒、暂停关机倒计时，不会也无法自动点击。', 'Windows UAC runs on the secure desktop: this tool only detects/reminds and pauses power countdown; it never clicks UAC.') + '</div>';
+    return h;
+  };
+
+  RENDER.audit = function () {
+    var a = ui.audit;
+    var h = '';
+    h += '<div class="dd-chips" style="margin-bottom:8px">';
+    AUDIT_FILTERS.forEach(function (f) {
+      h += '<button class="dd-chip' + (a.type === f.type ? ' on' : '') + '" data-act="audit-filter" data-type="' + f.type + '">' + L(f.zh, f.en) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="audit-reload">' + L('刷新', 'Refresh') + '</button>' +
+      '<button class="dd-btn" data-act="audit-export">' + L('导出当前列表', 'Export list') + '</button></div>';
+    h += '<div class="dd-sec">' + L('审计事件', 'Audit events') + (a.items.length ? ' (' + a.items.length + ')' : '') + '</div>';
+    h += '<div class="dd-card" data-el="audit-list">';
+    if (a.error) {
+      h += '<div class="dd-err">' + L('读取审计失败：', 'Failed to read audit: ') + esc(a.error) + '</div>' +
+        '<div class="dd-btnrow"><button class="dd-btn dd-sm" data-act="audit-reload">' + L('重试', 'Retry') + '</button></div>';
+    } else if (a.loading && !a.items.length) {
+      h += '<div class="dd-empty">' + L('加载中…', 'Loading…') + '</div>';
+    } else if (!a.items.length) {
+      h += '<div class="dd-empty">' + L('暂无审计事件。自动放行、自动续接、UAC 与紧急暂停都会记录在这里。', 'No audit events yet. Auto-allow, auto-continue, UAC and emergency pause are recorded here.') + '</div>';
+    } else {
+      a.items.forEach(function (e) { h += auditItemHtml(e); });
+    }
+    h += '</div>';
+    h += '<div class="dd-note">' + L('来源：数据目录 audit/no-disturb.jsonl 尾部最近 200 条（新→旧）；每条含规则、按钮文案、点击方式（dom/mouse/key）与是否后台页面。导出仅含审计元数据。', 'Source: tail of audit/no-disturb.jsonl (latest 200, newest first) with rule, label, method (dom/mouse/key) and background flag.') + '</div>';
+    return h;
+  };
+
+  RENDER.calibrate = function () {
+    var c = ui.calibrate;
+    var h = '';
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="cal-reload"' + (ui.calibrating ? ' disabled' : '') + '>' + L('重新校准当前页面', 'Recalibrate pages') + '</button>' +
+      '<button class="dd-btn" data-act="cal-copy">' + L('复制诊断包', 'Copy diagnostics') + '</button></div>';
+    h += '<div class="dd-note">' + L('校准逐项检查页面 DOM 选择器是否命中（豆包升级改版后先看这里）。诊断包只含选择器命中情况与页面标题，不含账号或对话内容。', 'Checks whether DOM selectors hit on this page. Diagnostics contain selector hits and page title only — no account or chat content.') + '</div>';
+    if (ui.calibrating && !c) h += '<div class="dd-empty">' + L('校准中…', 'Calibrating…') + '</div>';
+    if (!c) return h;
+    if (c.error) { h += '<div class="dd-err">' + esc(c.error) + '</div>'; return h; }
+    var pages = c.pages || [];
+    if (!pages.length) h += '<div class="dd-empty">' + L('当前没有已注入的页面。', 'No injected page.') + '</div>';
+    pages.forEach(function (p) {
+      h += '<div class="dd-sec">' + esc(String(p.title || p.url || p.id || L('页面', 'Page')).slice(0, 40)) + ' · ' + (p.okCount || 0) + '/' + (p.total || 0) + '</div>';
+      if (p.error) { h += '<div class="dd-card"><div class="dd-err">' + esc(p.error) + '</div></div>'; return; }
+      h += '<div class="dd-card">';
+      (p.items || []).forEach(function (it) {
+        var st = it.state || (it.ok ? 'hit' : (it.optional ? 'idle' : 'miss'));
+        var tag = st === 'hit' ? ['hit', L('命中', 'hit')] : (st === 'idle' ? ['idle', L('按需未出现', 'idle')] : ['miss', L('未命中', 'miss')]);
+        h += '<div class="dd-cal-item" data-cal-key="' + esc(it.key || '') + '" data-cal-state="' + esc(st) + '"><span class="dd-tag ' + tag[0] + '" style="margin-left:0;flex:none">' + tag[1] + '</span><div class="dd-col"><div class="dd-cal-k">' + esc(it.label || it.key) + (it.count > 1 ? ' ×' + it.count : '') + '</div>' +
+          (it.sample ? '<div class="dd-cal-s">' + esc(it.sample) + '</div>' : '') + '</div></div>';
+      });
+      h += '</div>';
+    });
+    h += '<div class="dd-note">' + L('「按需未出现」表示该元素只在特定状态出现（运行中 / 弹窗 / 菜单展开），平时缺席属正常。', '"Idle" selectors only exist in certain states (running / dialog / menu open); absent is normal.') + '</div>';
+    return h;
+  };
+
   RENDER.enhance = function () {
     var e = remote.enhance || {};
     var r = state.rules;
     var allOn = state.master && Object.keys(r).every(function (k) { return r[k]; });
     var h = '';
-    var bannerText, bannerColor;
-    if (allOn && state.autoArmed) {
+    var bannerText, bannerColor, bannerBorder;
+    if (isPaused()) {
+      bannerText = L('■ 已紧急暂停：自动授权、自动续接与自动化触发均已停用，请点右上角 ▶ 恢复。', '■ Emergency paused: auto-allow, auto-continue and automation triggers are disabled. Click ▶ to resume.');
+      bannerColor = '#ff8a8f'; bannerBorder = 'rgba(255,90,95,.4)';
+    } else if (uacInfo().pending) {
+      bannerText = L('▲ 检测到 Windows 管理员弹窗（UAC）：请手动确认；期间不自动授权，并已暂停关机倒计时。', '▲ Windows UAC prompt detected: please confirm manually; auto-allow is skipped and power countdown is paused.');
+      bannerColor = '#ffb27a'; bannerBorder = 'rgba(255,178,122,.45)';
+    } else if (allOn && state.autoArmed) {
       bannerText = L('● 任务/项目运行中：已自动开启全自动，授权弹窗将自动点「允许」，无需手动操作。', '● Task/project running: full auto enabled automatically, permission dialogs are auto-approved.');
-      bannerColor = '#7fe0a6';
+      bannerColor = '#7fe0a6'; bannerBorder = 'rgba(46,204,113,.35)';
     } else if (allOn) {
       bannerText = L('● 全自动已手动开启：授权弹窗将自动点「允许」，无需手动操作。', '● Full auto enabled manually: permission dialogs are auto-approved.');
-      bannerColor = '#7fe0a6';
+      bannerColor = '#7fe0a6'; bannerBorder = 'rgba(46,204,113,.35)';
     } else if (state.autoOnRun) {
       bannerText = L('○ 待命中：有任务或项目在运行时将自动开启全自动；平时也可以点下方开关手动开启。', '○ Standby: full auto turns on automatically when a task/project runs; you can also enable it manually below.');
-      bannerColor = '#8ab4ff';
+      bannerColor = '#8ab4ff'; bannerBorder = 'rgba(138,180,255,.25)';
     } else {
       bannerText = L('○ 增强已关闭：自动开启已停用，授权弹窗需手动确认。', '○ Enhance is off: permission dialogs need manual confirmation.');
-      bannerColor = '#ffb27a';
+      bannerColor = '#ffb27a'; bannerBorder = 'rgba(255,178,122,.3)';
     }
-    h += '<div class="dd-note" style="border-color:' + (allOn ? 'rgba(46,204,113,.35)' : 'rgba(138,180,255,.25)') + ';color:' + bannerColor + '">' + bannerText + '</div>';
+    h += '<div class="dd-note" data-el="enhance-banner" style="border-color:' + bannerBorder + ';color:' + bannerColor + '">' + bannerText + '</div>';
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('任务/项目运行时自动开启', 'Auto-enable when task/project runs') + '</div><div class="dd-desc">' + L('检测到有任务或项目在运行时自动全开以下规则，结束后还原；平时也可手动开启', 'Auto-enable all rules while a task/project is running, restore when finished') + '</div></div>' + sw('nd-auto', state.autoOnRun) + '</div></div>';
     h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('免打扰模式', 'No-disturb mode') + '</div><div class="dd-desc">' + L('总开关：手动开启后一直生效，也受运行自动开启控制', 'Master switch: manual ON stays on; also toggled by auto-run mode') + '</div></div>' +
       sw('nd-master', state.master) + '</div>';
 
     h += '<div class="dd-card">';
     RULE_DEFS.forEach(function (d) {
-      h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L(d.label, d.key) + '</div><div class="dd-desc">' + L(d.desc, d.key) + '</div></div>' + sw('nd-rule', r[d.key], ' data-rule="' + d.key + '"') + '</div>';
+      h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L(d.label, d.labelEn || d.key) + '</div><div class="dd-desc">' + L(d.desc, d.descEn || d.key) + '</div></div>' + sw('nd-rule', r[d.key], ' data-rule="' + d.key + '"') + '</div>';
     });
     h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="nd-all">' + (state.master && Object.keys(r).every(function (k) { return r[k]; }) ? L('全部关闭', 'Disable all') : L('全部开启', 'Enable all')) + '</button>' +
       '<button class="dd-btn" data-act="nd-clear">' + L('清空记录', 'Clear logs') + '</button></div>';
     h += '<div class="dd-stats" data-el="stats">' + L('已自动放行 ', 'Auto-allowed ') + state.stats.autoAllowed + L(' 次', '') + '</div>';
     h += '<div class="dd-logs" data-el="logs"></div>';
+    h += '</div>';
+
+    // 放行黑名单（绝不自动允许）
+    h += '<div class="dd-sec">' + L('放行黑名单（绝不自动允许）', 'Never auto-allow list') + '</div>';
+    h += '<div class="dd-card" data-el="blocklist">';
+    h += '<div class="dd-desc">' + L('弹窗上下文包含以下任一关键词时，即使规则命中或总开关开启也不会自动点「允许」（不区分大小写）。', 'If the dialog text contains any keyword below, it is never auto-approved even when rules or master are on (case-insensitive).') + '</div>';
+    if (!state.block.length) h += '<div class="dd-empty">' + L('暂无黑名单关键词', 'No blocked keywords yet') + '</div>';
+    state.block.forEach(function (b, i) {
+      h += '<div class="dd-item" style="margin-top:6px"><div class="dd-col"><div class="dd-item-sub" style="color:var(--dd-txt2)">' + esc(b) + '</div></div>' +
+        '<div class="dd-item-acts"><button class="dd-btn dd-sm dd-danger" data-act="block-del" data-idx="' + i + '" aria-label="' + esc(L('移除黑名单关键词', 'Remove keyword')) + '">✕</button></div></div>';
+    });
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-block-input" placeholder="' + L('例如：手机确认 / 支付 / 转账', 'e.g. phone confirm / payment') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="block-add">' + L('添加', 'Add') + '</button></div>';
     h += '</div>';
 
     h += '<div class="dd-sec">' + L('其他增强', 'More') + '</div>';
@@ -1905,6 +2552,32 @@ function pageSide(cfg) {
           '<div class="dd-update-d">' + (u.note ? esc(u.note) : L('检查于', 'Checked at') + ' ' + esc(u.checkedAt)) + '</div></div>';
       }
     }
+    // 更新包下载校验与暂存（不静默安装、不覆盖运行中目录）
+    var up = (a.update || {});
+    h += '<div class="dd-sec">' + L('更新包下载与暂存（不静默安装）', 'Update download & staging (no silent install)') + '</div>';
+    h += '<div class="dd-card" data-el="update-panel">';
+    if (u && u.checkedAt && u.updateAvailable) {
+      h += '<div class="dd-update-d">' + L('发现 v', 'Found v') + esc(u.latest) + L('：可先下载到数据目录并校验大小与 SHA-256，再解压到新目录；不会覆盖正在运行的版本。', ': download to the data dir, verify size & SHA-256, then extract into a new folder; the running version is never overwritten.') + '</div>';
+      h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="upd-download">' + L('下载并校验 v', 'Download & verify v') + esc(u.latest) + '</button></div>';
+    } else if (!up.lastDownload) {
+      h += '<div class="dd-empty">' + L('先点上方「检查更新」发现新版本后，可在这里下载并校验。', 'Check for updates first, then download and verify here.') + '</div>';
+    }
+    if (up.lastDownload) {
+      h += '<div class="dd-stats">' + L('已下载：', 'Downloaded: ') + 'v' + esc(up.lastDownload.version) + ' · ' + fmtBytes(up.lastDownload.size) + ' · ' + L('校验通过 ', 'verified ') + esc(fmtDate(Date.parse(up.lastDownload.verifiedAt) || Date.now())) + '</div>';
+      h += '<div class="dd-pre">sha256 ' + esc(up.lastDownload.sha256) + '</div>';
+    }
+    if (up.staged) {
+      h += '<div class="dd-update dd-no-update"><div class="dd-update-t">✓ ' + L('已暂存 v', 'Staged v') + esc(up.staged.version) + '</div>' +
+        '<div class="dd-update-d">' + esc(fmtDate(Date.parse(up.staged.stagedAt) || Date.now())) + ' · ' + (up.staged.files || 0) + L(' 个文件 · ', ' files · ') + fmtBytes(up.staged.bytes) + '<br>' + esc(up.staged.dir || '') + '</div>' +
+        '<div class="dd-update-d">' + L('请先停止当前版本（Stop-DoubaoDaddy.cmd），再运行上面新目录里的 Start-DoubaoDaddy.cmd；账号与数据保留在数据目录。', 'Stop the current version first (Stop-DoubaoDaddy.cmd), then run Start-DoubaoDaddy.cmd in the new folder above; accounts and data stay in the data dir.') + '</div></div>';
+    }
+    if (up.lastDownload) {
+      h += '<div class="dd-btnrow"><button class="dd-btn" data-act="upd-stage">' + L('校验并解压暂存', 'Verify & extract to staging') + '</button>' +
+        '<button class="dd-btn" data-act="upd-download">' + L('重新下载', 'Download again') + '</button></div>';
+    }
+    h += '</div>';
+    h += '<div class="dd-note">' + L('更新安全：仅允许 https 下载链接（本地测试源除外）；下载后校验大小与 SHA-256，暂存解压前再校验一次；拒绝 ZIP 路径穿越、符号链接与超大包；不会静默安装或覆盖运行中目录。', 'Update safety: https-only links (except local test source); size & SHA-256 checked on download and again before extraction; ZIP path traversal, symlinks and oversized archives rejected; no silent install or overwrite.') + '</div>';
+    h += '<div class="dd-note">' + L('关于 Windows UAC：管理员授权弹窗在系统安全桌面，本工具无法自动点击，只做检测提醒并暂停关机倒计时。', 'About Windows UAC: admin prompts live on the secure desktop; this tool never clicks them, only detects/reminds and pauses power countdown.') + '</div>';
     h += '<div class="dd-note">' + L('参考 WorkDaddy 的开源实现与功能布局；豆包官方无隶属关系。', 'Inspired by WorkDaddy; not affiliated with Doubao.') + '</div>';
     return h;
   };
@@ -1912,12 +2585,31 @@ function pageSide(cfg) {
   RENDER.settings = function () {
     var c = remote.config || {};
     var h = '';
+    h += '<div class="dd-sec">' + L('面板外观', 'Panel appearance') + '</div>';
+    h += '<div class="dd-chips">';
+    [['system', '跟随系统', 'System'], ['light', '浅色', 'Light'], ['dark', '深色', 'Dark']].forEach(function (m) {
+      h += '<button class="dd-chip' + (ui.appearance === m[0] ? ' on' : '') + '" data-act="ui-appearance" data-v="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-sec">' + L('字号', 'Font size') + '</div><div class="dd-chips">';
+    [[0, '小', 'Small'], [1, '中', 'Medium'], [2, '大', 'Large']].forEach(function (m) {
+      h += '<button class="dd-chip' + (ui.fontScale === m[0] ? ' on' : '') + '" data-act="ui-fs" data-v="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-sec">' + L('密度', 'Density') + '</div><div class="dd-chips">';
+    [['comfortable', '舒适', 'Comfortable'], ['compact', '紧凑', 'Compact']].forEach(function (m) {
+      h += '<button class="dd-chip' + (ui.density === m[0] ? ' on' : '') + '" data-act="ui-density" data-v="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-sec">' + L('导航布局', 'Navigation') + '</div>';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('经典九标签导航', 'Classic 9-tab navigation') + '</div><div class="dd-desc">' + L('回退到 v1.7 的九标签布局；关闭则使用五组导航（首页 / 运行 / 资产 / 自动化 / 系统）', 'Fall back to the v1.7 nine-tab layout; off uses 5 groups (Home / Run / Assets / Automation / System)') + '</div></div>' + sw('ui-classic', !!ui.classic) + '</div></div>';
     h += '<div class="dd-sec">' + L('语言', 'Language') + '</div>';
     h += '<div class="dd-chips"><button class="dd-chip' + (ui.lang !== 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="zh">中文</button><button class="dd-chip' + (ui.lang === 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="en">English</button></div>';
     h += '<div class="dd-sec">' + L('本地接口', 'Local API') + '</div><div class="dd-pre">' + esc(API_BASE) + '</div>';
     h += '<div class="dd-sec">' + L('诊断', 'Diagnostics') + '</div>';
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('记录本机诊断日志', 'Local diagnostics') + '</div><div class="dd-desc">' + L('只写本地文件，默认开启', 'Local files only, on by default') + '</div></div>' + sw('set-diag', c.diagnostics !== false) + '</div></div>';
     h += '<div class="dd-btnrow"><button class="dd-btn" data-act="reload">' + L('重新连接本地服务', 'Reconnect') + '</button></div>';
+    h += '<div class="dd-note">' + L('说明：本工具不会自动点击 Windows UAC 管理员弹窗，也不会提权；UAC 期间只提醒并暂停关机倒计时。', 'Note: this tool never clicks Windows UAC prompts and never elevates; during UAC it only reminds and pauses power countdown.') + '</div>';
     return h;
   };
 
@@ -2012,6 +2704,17 @@ function pageSide(cfg) {
       api('POST', '/api/automations', { action: 'toggle', id: el.getAttribute('data-id'), enabled: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'ab-diag' || act === 'set-diag') {
       api('POST', '/api/config', { diagnostics: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'ui-classic') {
+      ui.classic = !!el.checked;
+      saveUiPrefs();
+      if (ui.classic && ['home', 'audit', 'calibrate'].indexOf(ui.tab) !== -1) {
+        ui.tab = ui.tab === 'calibrate' ? 'settings' : 'enhance';
+      }
+      if (!ui.classic && !isValidTab(ui.tab)) ui.tab = 'home';
+      renderTabs();
+      renderHead();
+      renderActive();
+      toast(ui.classic ? L('已切换为经典九标签导航', 'Classic 9-tab navigation enabled') : L('已切换为五组导航', '5-group navigation enabled'));
     }
   }
 
@@ -2040,6 +2743,98 @@ function pageSide(cfg) {
     var fail = function (err) { toast('失败：' + (err && err.message ? err.message : err)); };
 
     if (act === 'reload') { loadRemote().then(function () { renderTabs(); renderActive(); }).catch(function () {}); return; }
+    if (act === 'emg-toggle') { toggleEmergency(); return; }
+    if (act === 'home-toggle-auto') {
+      if (isPaused()) { toggleEmergency(); return; }
+      var allOnNow = state.master && Object.keys(state.rules).every(function (k) { return state.rules[k]; });
+      manualOverride();
+      state.master = !allOnNow;
+      Object.keys(state.rules).forEach(function (k) { state.rules[k] = !allOnNow; });
+      markUserOff(allOnNow);
+      persist();
+      addLog('info', allOnNow ? '已关闭自动授权' : '已开启自动授权');
+      renderActive();
+      return;
+    }
+    if (act === 'home-cancel-power') { api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () { done('已取消关机倒计时'); }).catch(fail); return; }
+    if (act === 'home-audit') { ui.tab = 'audit'; renderTabs(); renderHead(); renderActive(); return; }
+    if (act === 'home-calibrate') { ui.tab = 'calibrate'; renderTabs(); renderHead(); renderActive(); return; }
+    if (act === 'uac-check') {
+      api('POST', '/api/uac', { action: 'check' }).then(function (r) {
+        toast(r && r.pending ? L('检测到 UAC 弹窗，请手动确认', 'UAC prompt detected — confirm manually') : L('当前未检测到 UAC 弹窗', 'No UAC prompt detected'));
+        refresh();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'block-add') {
+      var binp = body.querySelector('#dd-block-input');
+      var btxt = binp ? String(binp.value || '').trim().slice(0, 40) : '';
+      if (!btxt) { toast(L('请输入黑名单关键词', 'Enter a keyword')); return; }
+      if (state.block.indexOf(btxt) !== -1) { toast(L('该关键词已在黑名单中', 'Keyword already listed')); return; }
+      if (state.block.length >= MAX_BLOCK) { toast(L('黑名单已达上限（' + MAX_BLOCK + ' 条）', 'Blocklist limit reached (' + MAX_BLOCK + ')')); return; }
+      state.block.push(btxt);
+      persistBlock();
+      addLog('info', '已添加放行黑名单：' + btxt);
+      renderActive();
+      toast(L('已加入黑名单：命中该关键词的弹窗绝不自动允许', 'Added to never-auto-allow list'));
+      return;
+    }
+    if (act === 'block-del') {
+      var bidx = Number(el.getAttribute('data-idx'));
+      if (bidx >= 0 && bidx < state.block.length) {
+        var removed = state.block.splice(bidx, 1)[0];
+        persistBlock();
+        addLog('info', '已移除放行黑名单：' + removed);
+        renderActive();
+      }
+      return;
+    }
+    if (act === 'audit-filter') {
+      ui.audit.type = el.getAttribute('data-type') || '';
+      ui.audit.fetchedAt = 0;
+      ui.audit.items = [];
+      renderActive();
+      return;
+    }
+    if (act === 'audit-reload') { ui.audit.fetchedAt = 0; renderActive(); return; }
+    if (act === 'audit-export') {
+      downloadFile('doubao-daddy-audit-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ exportedAt: new Date().toISOString(), type: ui.audit.type || 'all', count: ui.audit.items.length, items: ui.audit.items }, null, 2));
+      toast(L('已导出审计列表（仅元数据）', 'Audit list exported (metadata only)'));
+      return;
+    }
+    if (act === 'cal-reload') { if (ui.calibrating) return; ui.calibrate = null; ui.calibrateError = ''; renderActive(); return; }
+    if (act === 'cal-copy') {
+      var pack = JSON.stringify({
+        app: 'doubao-daddy', version: VERSION,
+        checkedAt: (ui.calibrate && ui.calibrate.checkedAt) || new Date().toISOString(),
+        pages: ((ui.calibrate && ui.calibrate.pages) || []).map(function (p) {
+          return { title: p.title, url: p.url, okCount: p.okCount, total: p.total, items: p.items };
+        })
+      }, null, 2);
+      var okCopy = function () { toast(L('诊断包已复制到剪贴板（不含账号/对话）', 'Diagnostics copied (no account/chat data)')); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(pack).then(okCopy).catch(function () { toast(L('复制失败，请检查剪贴板权限', 'Copy failed')); });
+      else toast(L('当前环境不支持剪贴板', 'Clipboard unavailable'));
+      return;
+    }
+    if (act === 'ui-appearance') { ui.appearance = el.getAttribute('data-v') || 'system'; saveUiPrefs(); applyUiPrefs(); renderActive(); return; }
+    if (act === 'ui-fs') { ui.fontScale = Number(el.getAttribute('data-v')) || 0; saveUiPrefs(); applyUiPrefs(); renderActive(); return; }
+    if (act === 'ui-density') { ui.density = el.getAttribute('data-v') === 'compact' ? 'compact' : 'comfortable'; saveUiPrefs(); applyUiPrefs(); renderActive(); return; }
+    if (act === 'upd-download') {
+      el.disabled = true; el.textContent = L('下载校验中…', 'Downloading…');
+      api('POST', '/api/update', { action: 'download' }).then(function (r) {
+        toast(L('已下载并校验 v', 'Downloaded & verified v') + (r.version || '') + ' · ' + fmtBytes(r.size));
+        refresh();
+      }).catch(function (err) { el.disabled = false; fail(err); });
+      return;
+    }
+    if (act === 'upd-stage') {
+      el.disabled = true; el.textContent = L('解压暂存中…', 'Extracting…');
+      api('POST', '/api/update', { action: 'stage' }).then(function (r) {
+        toast(L('已校验并解压到暂存目录（', 'Verified & extracted to staging (') + (r.files || 0) + L(' 个文件）', ' files)'));
+        refresh();
+      }).catch(function (err) { el.disabled = false; fail(err); });
+      return;
+    }
     if (act === 'nd-all') {
       var allOn = state.master && Object.keys(state.rules).every(function (k) { return state.rules[k]; });
       manualOverride();
@@ -2326,6 +3121,50 @@ function pageSide(cfg) {
   window.addEventListener('resize', onWindowResize);
   document.addEventListener('scroll', onDocScroll, true);
 
+  /* ---------- DOM 校准（选择器登记表命中检查；不含账号/会话内容） ---------- */
+
+  function sampleNode(el) {
+    if (!el) return '';
+    var tag = String(el.tagName || '').toLowerCase();
+    var id = el.id ? '#' + el.id : '';
+    var cls = '';
+    try {
+      if (typeof el.className === 'string' && el.className.trim()) cls = '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.');
+    } catch (e) { /* ignore */ }
+    var txt = '';
+    try { txt = String(el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40); } catch (e) { txt = ''; }
+    return (tag + id + cls).slice(0, 60) + (txt ? ' · ' + txt : '');
+  }
+
+  function calibrate() {
+    var items = [];
+    var okCount = 0;
+    for (var i = 0; i < SEL_DEFS.length; i++) {
+      var d = SEL_DEFS[i];
+      var nodes = [];
+      try { nodes = document.querySelectorAll(d.sel); } catch (e) { nodes = []; }
+      var visible = [];
+      for (var j = 0; j < nodes.length; j++) {
+        var n = nodes[j];
+        if (n.closest && n.closest('#doubao-daddy-host')) continue;
+        try { if (isVisible(n)) visible.push(n); } catch (e2) { /* ignore */ }
+      }
+      var count = visible.length;
+      var st = count > 0 ? 'hit' : (d.optional ? 'idle' : 'miss');
+      if (count > 0 || d.optional) okCount++;
+      items.push({
+        key: d.key, label: L(d.zh, d.en), selector: d.sel, optional: !!d.optional,
+        count: count, state: st, ok: (count > 0 || !!d.optional),
+        sample: count > 0 ? sampleNode(visible[0]) : ''
+      });
+    }
+    return {
+      version: VERSION, checkedAt: new Date().toISOString(),
+      items: items, okCount: okCount, total: items.length,
+      url: String(location.href || '').slice(0, 200), title: String(document.title || '').slice(0, 80)
+    };
+  }
+
   /* ============ 对外 API ============ */
 
   window.__DOUBAO_DADDY__ = {
@@ -2335,12 +3174,15 @@ function pageSide(cfg) {
       if (disposed) return true;
       disposed = true;
       try { clearTimeout(ui.toastTimer); } catch (e) { /* ignore */ }
+      try { clearTimeout(ui.fabFlashTimer); } catch (e) { /* ignore */ }
       for (var i = 0; i < intervals.length; i++) {
         try { clearInterval(intervals[i]); } catch (e) { /* ignore */ }
       }
       intervals.length = 0;
       try { window.removeEventListener('resize', onWindowResize); } catch (e) { /* ignore */ }
       try { document.removeEventListener('scroll', onDocScroll, true); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('keydown', onDocKeydown, true); } catch (e) { /* ignore */ }
+      try { if (mqDark) { if (mqDark.removeEventListener) mqDark.removeEventListener('change', onSchemeChange); else if (mqDark.removeListener) mqDark.removeListener(onSchemeChange); } } catch (e) { /* ignore */ }
       try { if (phraseMenu) { phraseMenu.remove(); phraseMenu = null; } } catch (e) { /* ignore */ }
       try { if (composerBar) { composerBar.remove(); composerBar = null; } } catch (e) { /* ignore */ }
       try { var pm = document.getElementById('doubao-daddy-phrase-menu'); if (pm) pm.remove(); } catch (e) { /* ignore */ }
@@ -2361,9 +3203,46 @@ function pageSide(cfg) {
       return JSON.parse(JSON.stringify({
         version: VERSION, master: state.master, rules: state.rules, stats: state.stats, logs: state.logs.slice(-40),
         autoOnRun: state.autoOnRun, running: state.running, autoArmed: state.autoArmed,
-        tab: ui.tab, lang: ui.lang, enhanced: !!(remote && remote.enhance)
+        tab: ui.tab, lang: ui.lang, enhanced: !!(remote && remote.enhance),
+        block: state.block.slice(), paused: isPaused(), uacPending: uacInfo().pending,
+        classic: !!ui.classic, group: groupOf(ui.tab), appearance: ui.appearance,
+        fontScale: ui.fontScale, density: ui.density
       }));
     },
+    getBlock: function () { return state.block.slice(); },
+    setBlock: function (list) {
+      if (!Array.isArray(list)) return state.block.slice();
+      var seen = {};
+      state.block = [];
+      for (var i = 0; i < list.length && state.block.length < MAX_BLOCK; i++) {
+        var t = String(list[i] == null ? '' : list[i]).trim().slice(0, 40);
+        if (!t || seen[t.toLowerCase()]) continue;
+        seen[t.toLowerCase()] = true;
+        state.block.push(t);
+      }
+      persistBlock();
+      if (ui.tab === 'enhance' && body && remote) { try { renderActive(); } catch (e) { /* ignore */ } }
+      return state.block.slice();
+    },
+    addBlock: function (text) {
+      var t = String(text == null ? '' : text).trim().slice(0, 40);
+      if (!t) return state.block.slice();
+      if (!state.block.some(function (x) { return x.toLowerCase() === t.toLowerCase(); }) && state.block.length < MAX_BLOCK) {
+        state.block.push(t);
+        persistBlock();
+        if (ui.tab === 'enhance' && body && remote) { try { renderActive(); } catch (e) { /* ignore */ } }
+      }
+      return state.block.slice();
+    },
+    removeBlock: function (text) {
+      var t = String(text == null ? '' : text).trim().toLowerCase();
+      state.block = state.block.filter(function (x) { return x.toLowerCase() !== t; });
+      persistBlock();
+      if (ui.tab === 'enhance' && body && remote) { try { renderActive(); } catch (e) { /* ignore */ } }
+      return state.block.slice();
+    },
+    isBlocked: isBlockedText,
+    calibrate: calibrate,
     setMaster: function (v) {
       manualOverride();
       state.master = !!v;
@@ -2417,16 +3296,38 @@ function pageSide(cfg) {
     closePanel: function () { panel.classList.remove('open'); return true; },
     getPanel: function () {
       var tabs = [];
+      var groups = [];
       var btns = tabBar.querySelectorAll('.dd-tab');
-      for (var i = 0; i < btns.length; i++) tabs.push(btns[i].textContent);
-      return { open: panel.classList.contains('open'), tab: ui.tab, tabs: tabs, html: body.innerHTML.length };
+      for (var i = 0; i < btns.length; i++) {
+        if (btns[i].getAttribute('data-group')) groups.push(btns[i].textContent);
+        else tabs.push(btns[i].textContent);
+      }
+      if (!ui.classic) {
+        tabs = [];
+        var subs = subBar.querySelectorAll('.dd-subtab');
+        for (var j = 0; j < subs.length; j++) tabs.push(subs[j].textContent);
+        if (!tabs.length) {
+          var lb = TAB_LABELS[ui.tab] || [ui.tab, ui.tab];
+          tabs.push(ui.lang === 'en' ? lb[1] : lb[0]);
+        }
+      }
+      return {
+        open: panel.classList.contains('open'), tab: ui.tab, group: groupOf(ui.tab),
+        tabs: tabs, groups: groups, classic: !!ui.classic, html: body.innerHTML.length
+      };
     },
     getPanelSize: function () {
       var r = dom.panel.getBoundingClientRect();
       return { w: Math.round(r.width), h: Math.round(r.height), saved: loadPanelSize() };
     },
     setPanelSize: function (w, h) { applyPanelSize(w, h); var r = dom.panel.getBoundingClientRect(); savePanelSize(r.width, r.height); return { w: Math.round(r.width), h: Math.round(r.height) }; },
-    setTab: function (name) { ui.tab = name; renderTabs(); return loadRemote(true).then(function () { renderActive(); return true; }).catch(function () { renderActive(); return false; }); },
+    setTab: function (name) {
+      if (!isValidTab(name)) return Promise.resolve(false);
+      ui.tab = name;
+      if (ui.classic && ['home', 'audit', 'calibrate'].indexOf(name) !== -1) ui.classic = false;
+      renderTabs();
+      return loadRemote(true).then(function () { renderHead(); renderActive(); return true; }).catch(function () { renderHead(); renderActive(); return false; });
+    },
     refresh: refresh,
     applyTheme: applyTheme,
     listConversations: listConversations,
@@ -2448,10 +3349,24 @@ function pageSide(cfg) {
     }
   };
 
+  loadUiPrefs();
+  loadBlock();
+  applyUiPrefs();
+  var mqDark = null;
+  try { mqDark = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) { mqDark = null; }
+  function onSchemeChange() { if (!disposed && ui.appearance === 'system') applyUiPrefs(); }
+  if (mqDark) {
+    try {
+      if (mqDark.addEventListener) mqDark.addEventListener('change', onSchemeChange);
+      else if (mqDark.addListener) mqDark.addListener(onSchemeChange);
+    } catch (e) { /* ignore */ }
+  }
   load();
   ensurePageStyle();
   (document.documentElement || document.body).appendChild(host);
   renderTabs();
+  renderHead();
+  renderFab();
 
   // 首次自动拉取远程状态（面板未打开也保持 remote 同步，供输入框增强等使用）
   function initialSync() {

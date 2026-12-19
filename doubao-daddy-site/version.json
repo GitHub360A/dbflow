@@ -1,9 +1,9 @@
 {
-  "version": "1.7.5",
-  "note": "安全与健壮性修复：自动化触发 XSS 校验与渲染转义、子进程 error 监听、Windows 睡眠 PowerShell、start 异步检测、API CORS 白名单与常量时间令牌比较、发现请求超时/大小上限、一次性定时校验、LICENSE 入包；98 项测试全部通过",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.5.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.0",
+  "note": "看得见的控制台：五组导航与首页状态台、审计中心、放行黑名单、Windows UAC 检测提醒（只提醒不点击，暂停关机倒计时并跳过自动放行/续接）、紧急暂停、DOM 校准中心、更新下载校验与暂存升级、外观偏好与经典九标签回退；115 项测试全部通过",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.0.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09",
-  "size": 35429809,
+  "sha256": "756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f",
+  "size": 35453762,
   "releasedAt": "2026-12-20"
 }

@@ -2,6 +2,18 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.8.0 — 2026-12-20 · 看得见的控制台（五组导航 / 首页状态台 / 审计中心 / 黑名单 / UAC 提醒 / 紧急暂停 / 校准中心 / 更新暂存）
+
+- **五组导航 + 首页状态台**：九标签收敛为「首页 / 运行 / 资产 / 自动化 / 系统」+ 叶子子标签，默认打开首页；4 张状态卡（自动授权 / 人工待确认 / 今日防护 / 自动化）、头部状态胶囊（守护 / 豆包 / UAC / 暂停）、顶部提示条与悬浮球状态徽标；344px 无横向滚动；设置内保留「经典九标签」开关与浅/深/跟随系统、字号、密度偏好；`Esc` 关闭面板。
+- **审计中心**：`GET /api/audit?limit&type` 读取审计尾部（默认 100 条、上限 500 条）＋ 面板时间线、类型筛选、刷新、导出当前列表；首页最近 5 条事件与今日计数（`state.audit.today`）。
+- **放行黑名单**：关键词持久化（`doubao_daddy_block_v1`），命中弹窗不进入自动放行候选也不被探测；面板增删 + API `getBlock/setBlock/addBlock/removeBlock/isBlocked`。
+- **Windows UAC 人工介入提醒**：后台检测 `consent.exe`（tasklist 25 秒超时 → PowerShell 回退），只提醒不点击不提权；`uac-pending / uac-cleared` 审计、顶部提示条 / 胶囊 / 首页 / 徽标提示；UAC 期间取消关机倒计时、暂停新的自动电源动作并跳过页面自动放行与自动续接；检测不阻塞主循环、从结束时间节流；检测暂不可用时保留上次待确认状态并标记 `uac.lastError`。
+- **紧急暂停**：头部一键暂停 / 恢复（`POST /api/emergency-pause`），停用自动授权、自动续接与自动化触发，取消电源倒计时并持久化（重启保持暂停），审计 `panic-pause / panic-resume`。
+- **DOM 校准中心**：12 项选择器登记表逐项显示命中 / 按需未出现 / 未命中与样本，`GET /api/calibrate` 汇总已注入页面，支持重新校准与复制诊断包。
+- **更新下载校验与暂存升级**：关于页新增下载并校验、解压到暂存区（`POST /api/update`）；清单仅允许 https（本机 http 调试）、包 ≤300MB、SHA-256 与大小校验、`updates/last-update.json`、ZIP 条目名校验后解压到 `updates/staged-<版本>`；审计 `update-verified / update-staged`，不静默安装。
+- **测试**：新增第 17 组「v1.8 控制台」14 项 + 外观 / 经典九标签 / Esc 回归，**98 → 115 项**全部通过；真机验证启停、双页面注入、五组导航、首页 4 卡、审计中心、校准、紧急暂停、真实 UAC 检测与零残留。
+- 产物：`release/DoubaoDaddy-Portable-1.8.0.zip`，35,453,762 字节，SHA-256 `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f`。
+
 ## v1.7.5 — 2026-12-20 · 安全与健壮性修复（XSS / 子进程错误 / 定时校验 / CORS / LICENSE 入包）
 
 - **修复自动化任务存储型 XSS**：`src/inject.js` 渲染任务副标题时对 `triggerSummary()` 结果做 `esc()` 转义；`src/automation.js` `validateTask()` 校验 `event` 为已知事件名、`weekly.days` 为 0~6 整数数组、`monthly.day` 为 1~31 整数、`id` 仅允许字母/数字/_/- 且 ≤64 字符，`normalizeTask()` 只保留白名单 trigger 字段；旧数据绕过校验直接入库也会被转义为纯文本。

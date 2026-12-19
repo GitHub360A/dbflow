@@ -57,7 +57,7 @@ function today() {
 
 function defaults() {
   return {
-    config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false },
+    config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false, emergencyPaused: false },
     enhance: {
       autoContinue: false,
       sessionFork: false,
