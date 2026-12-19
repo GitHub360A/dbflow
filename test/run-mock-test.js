@@ -1358,13 +1358,12 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(stU.uac && stU.uac.pending === true && stU.manualPending && stU.manualPending.uac === true, 'state.uac / manualPending 应反映待人工确认');
     assert(stU.power.shutdown.scheduled === false, 'UAC 待确认期间应取消已安排的关机倒计时');
     assert(fs.readFileSync(auditFileV18, 'utf8').indexOf('"type":"uac-pending"') !== -1, '应写入 uac-pending 审计');
-    // UAC 待人工确认期间：页面授权弹窗也不自动放行（与面板文案「期间不自动授权」一致）
+    // UAC 待人工确认期间：页面授权弹窗照常自动放行（UAC 是系统级弹窗、与豆包页面授权无关，不阻断自动授权）
     await page('window.__DOUBAO_DADDY__.setAll(true); true');
     const allowBeforeU = await page('window.__allowed');
     await page('document.getElementById("trigger").click(); true');
-    await sleep(1400);
-    assert((await page('window.__allowed')) === allowBeforeU && await page('!!document.querySelector(".mock-dialog")'), 'UAC 待确认期间不应自动放行页面授权弹窗');
-    await page('(function(){var d=document.querySelector(".mock-dialog"); if(d) d.remove(); return true;})()');
+    await waitFor(async function () { return (await page('window.__allowed')) === allowBeforeU + 1 && !(await page('!!document.querySelector(".mock-dialog")')); }, 9000, 'UAC 待确认期间页面授权弹窗仍应自动放行');
+    assert((await api('GET', '/api/state')).uac.pending === true, '自动放行后 UAC 待确认状态应保持（仅提示）');
     await page('window.__DOUBAO_DADDY__.setAll(false); true');
     await api('POST', '/api/power', { shutdownAfterTasks: true, powerAction: 'shutdown', shutdownDelaySec: 120 });
     const runU = await api('POST', '/api/automations', { action: 'run', id: taskId });
@@ -1379,7 +1378,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     }, 6000, 'UAC 顶部提示条');
     const uacUi = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var fab=sr.querySelector(".dd-fab");var mc=sr.querySelector("[data-k=\\"manual-count\\"]");var badge=sr.querySelector(".dd-fab-badge");return JSON.stringify({manual:mc?mc.textContent:"",fabWarn:fab.classList.contains("warn"),badge:badge?getComputedStyle(badge).display:"none",pillUac:(function(){var ps=sr.querySelectorAll(".dd-head .dd-pill");for(var i=0;i<ps.length;i++){if(ps[i].textContent.indexOf("UAC")!==-1)return true;}return false;})()});})()'));
     assert(uacUi.manual.indexOf('UAC') !== -1 && uacUi.fabWarn && uacUi.badge !== 'none' && uacUi.pillUac, '首页人工待确认、头部胶囊与悬浮球徽标应提示 UAC: ' + JSON.stringify(uacUi));
-    ok('UAC 检测：模拟 consent.exe → uac-pending 审计 + 取消/暂停关机倒计时 + 首页/胶囊/徽标提示');
+    ok('UAC 检测：模拟 consent.exe → uac-pending 审计 + 取消/暂停关机倒计时 + 自动放行不中断 + 首页/胶囊/徽标提示');
     // 检测命令暂不可用（返回 null）时应沿用上次结果，不误清除待确认状态
     mockConsent = null;
     const uacDegraded = await api('POST', '/api/uac', { action: 'check' });

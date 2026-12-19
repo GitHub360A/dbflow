@@ -1,9 +1,9 @@
 {
-  "version": "1.8.0",
-  "note": "看得见的控制台：五组导航与首页状态台、审计中心、放行黑名单、Windows UAC 检测提醒（只提醒不点击，暂停关机倒计时并跳过自动放行/续接）、紧急暂停、DOM 校准中心、更新下载校验与暂存升级、外观偏好与经典九标签回退；115 项测试全部通过",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.0.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.1",
+  "note": "修复 UAC 弹窗导致自动授权整体停摆：UAC 待确认期间照常自动放行与自动续接（只提醒、暂停自动电源动作，仍不点击 UAC/不提权）；修复无 UAC 时 tasklist 提示被误判为检测失败而每 5 秒回退的问题；115 项测试全部通过",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.1.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f",
-  "size": 35453762,
+  "sha256": "206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f",
+  "size": 35453872,
   "releasedAt": "2026-12-20"
 }

@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.0';
+  var VERSION = '1.8.1';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -1917,7 +1917,7 @@ function pageSide(cfg) {
       if (uac.pending) alertHtml += ' ' + L('同时检测到 Windows 管理员弹窗（UAC），请手动确认。', 'A Windows UAC prompt is also pending — please confirm it manually.');
       cls = 'err';
     } else if (uac.pending) {
-      alertHtml = L('检测到 Windows 管理员弹窗（UAC），请手动点「是」；期间不自动授权，并已暂停关机倒计时。', 'Windows UAC prompt detected: please click Yes manually; auto-allow is skipped and power countdown is paused.');
+      alertHtml = L('检测到 Windows 管理员弹窗（UAC），请手动点「是」；不影响自动授权，已暂停关机倒计时。', 'Windows UAC prompt detected: please click Yes manually; auto-allow keeps running and power countdown is paused.');
       cls = 'warn';
     }
     if (dom.alertBar) {
@@ -2243,7 +2243,7 @@ function pageSide(cfg) {
       bannerText = L('■ 已紧急暂停：自动授权、自动续接与自动化触发均已停用，请点右上角 ▶ 恢复。', '■ Emergency paused: auto-allow, auto-continue and automation triggers are disabled. Click ▶ to resume.');
       bannerColor = '#ff8a8f'; bannerBorder = 'rgba(255,90,95,.4)';
     } else if (uacInfo().pending) {
-      bannerText = L('▲ 检测到 Windows 管理员弹窗（UAC）：请手动确认；期间不自动授权，并已暂停关机倒计时。', '▲ Windows UAC prompt detected: please confirm manually; auto-allow is skipped and power countdown is paused.');
+      bannerText = L('▲ 检测到 Windows 管理员弹窗（UAC）：请手动确认；不影响自动授权，已暂停关机倒计时。', '▲ Windows UAC prompt detected: please confirm manually; auto-allow keeps running and power countdown is paused.');
       bannerColor = '#ffb27a'; bannerBorder = 'rgba(255,178,122,.45)';
     } else if (allOn && state.autoArmed) {
       bannerText = L('● 任务/项目运行中：已自动开启全自动，授权弹窗将自动点「允许」，无需手动操作。', '● Task/project running: full auto enabled automatically, permission dialogs are auto-approved.');
@@ -2577,7 +2577,7 @@ function pageSide(cfg) {
     }
     h += '</div>';
     h += '<div class="dd-note">' + L('更新安全：仅允许 https 下载链接（本地测试源除外）；下载后校验大小与 SHA-256，暂存解压前再校验一次；拒绝 ZIP 路径穿越、符号链接与超大包；不会静默安装或覆盖运行中目录。', 'Update safety: https-only links (except local test source); size & SHA-256 checked on download and again before extraction; ZIP path traversal, symlinks and oversized archives rejected; no silent install or overwrite.') + '</div>';
-    h += '<div class="dd-note">' + L('关于 Windows UAC：管理员授权弹窗在系统安全桌面，本工具无法自动点击，只做检测提醒并暂停关机倒计时。', 'About Windows UAC: admin prompts live on the secure desktop; this tool never clicks them, only detects/reminds and pauses power countdown.') + '</div>';
+    h += '<div class="dd-note">' + L('关于 Windows UAC：管理员授权弹窗在系统安全桌面，本工具无法自动点击，只做检测提醒并暂停关机倒计时；不影响豆包页面内的自动授权与自动续接。', 'About Windows UAC: admin prompts live on the secure desktop; this tool never clicks them, only detects/reminds and pauses power countdown, without affecting in-page auto-allow or auto-continue.') + '</div>';
     h += '<div class="dd-note">' + L('参考 WorkDaddy 的开源实现与功能布局；豆包官方无隶属关系。', 'Inspired by WorkDaddy; not affiliated with Doubao.') + '</div>';
     return h;
   };
@@ -2609,7 +2609,7 @@ function pageSide(cfg) {
     h += '<div class="dd-sec">' + L('诊断', 'Diagnostics') + '</div>';
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('记录本机诊断日志', 'Local diagnostics') + '</div><div class="dd-desc">' + L('只写本地文件，默认开启', 'Local files only, on by default') + '</div></div>' + sw('set-diag', c.diagnostics !== false) + '</div></div>';
     h += '<div class="dd-btnrow"><button class="dd-btn" data-act="reload">' + L('重新连接本地服务', 'Reconnect') + '</button></div>';
-    h += '<div class="dd-note">' + L('说明：本工具不会自动点击 Windows UAC 管理员弹窗，也不会提权；UAC 期间只提醒并暂停关机倒计时。', 'Note: this tool never clicks Windows UAC prompts and never elevates; during UAC it only reminds and pauses power countdown.') + '</div>';
+    h += '<div class="dd-note">' + L('说明：本工具不会自动点击 Windows UAC 管理员弹窗，也不会提权；UAC 期间只提醒并暂停关机倒计时，不影响自动授权。', 'Note: this tool never clicks Windows UAC prompts and never elevates; during UAC it only reminds and pauses power countdown, without affecting auto-allow.') + '</div>';
     return h;
   };
 

@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.8.1 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.1.zip` | 35,453,872 | `206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f` | 修复 UAC 弹窗导致自动授权整体停摆（UAC 只提醒，不阻断放行 / 续接）+ 无 UAC 时检测误报 |
 | v1.8.0 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.0.zip` | 35,453,762 | `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f` | 看得见的控制台（五组导航 / 首页状态台 / 审计中心 / 黑名单 / UAC 提醒 / 紧急暂停 / 校准中心 / 更新暂存） |
 | v1.7.5 | 2026-12-20 | `DoubaoDaddy-Portable-1.7.5.zip` | 35,429,809 | `33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09` | 安全与健壮性修复（XSS / spawn error / 定时校验 / CORS / LICENSE 入包） |
 | v1.7.4 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.4.zip` | 35,425,260 | `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8` | 修复豆包守护误判（调试端口优先检测，tasklist 不可用不再误报） |
@@ -23,6 +24,7 @@
 
 ## 各版本详细说明
 
+- [v1.8.1](releases/v1.8.1.md)
 - [v1.8.0](releases/v1.8.0.md)
 - [v1.7.5](releases/v1.7.5.md)
 - [v1.7.4](releases/v1.7.4.md)
@@ -43,11 +45,11 @@
 ## 线上分发（发布页）
 
 - 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- 当前线上版本：v1.8.0（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
+- 当前线上版本：v1.8.1（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
-- 发布页站点保留最近三个版本（v1.7.4 / v1.7.5 / v1.8.0）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
+- 发布页站点保留最近三个版本（v1.7.5 / v1.8.0 / v1.8.1）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
 
 ## 校验方法
 
@@ -55,5 +57,5 @@
 # Linux / macOS
 cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.8.0.zip -Algorithm SHA256
+Get-FileHash .\release\DoubaoDaddy-Portable-1.8.1.zip -Algorithm SHA256
 ```

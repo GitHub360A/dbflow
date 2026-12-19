@@ -70,7 +70,7 @@ async function defaultConsentCheck() {
   const t = await runExecFile('tasklist', ['/FI', 'IMAGENAME eq consent.exe', '/NH', '/FO', 'CSV'], 25000);
   const tout = t.stdout || '';
   if (/consent\.exe/i.test(tout)) return true; // 即使进程被超时终止，已输出的结果仍然有效
-  if (!t.err && tout.trim()) return false; // 正常输出且不含 consent.exe
+  if (tout.trim()) return false; // 有输出且不含 consent.exe（无匹配时 tasklist 可能输出本地化的「没有运行的任务…」并以非 0 退出，同样视为未检测到）
   const p = await runExecFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     '(Get-Process -Name consent -ErrorAction SilentlyContinue | Measure-Object).Count'], 25000);
   const pout = String(p.stdout || '').trim();
@@ -235,8 +235,8 @@ class Daemon {
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
-          // 免打扰：找候选允许按钮（紧急暂停 / UAC 待人工确认期间不自动放行）
-          const cand = (this.emergencyPaused || this.uacPending) ? null : await conn.cdp.evaluate(
+          // 免打扰：找候选允许按钮（仅紧急暂停期间不自动放行；Windows UAC 弹窗与本工具无关，不阻断自动放行）
+          const cand = this.emergencyPaused ? null : await conn.cdp.evaluate(
             '(function(){var a=window.__DOUBAO_DADDY__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
           );
 
@@ -311,8 +311,8 @@ class Daemon {
             }
           }
 
-          // 增强：异常中断自动续接（紧急暂停 / UAC 待人工确认期间不自动点击）
-          if (enhance.autoContinue && !this.emergencyPaused && !this.uacPending) {
+          // 增强：异常中断自动续接（仅紧急暂停期间不自动点击；UAC 不阻断）
+          if (enhance.autoContinue && !this.emergencyPaused) {
             const cc = await conn.cdp.evaluate(
               '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
             );
