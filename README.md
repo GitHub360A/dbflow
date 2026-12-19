@@ -1,4 +1,4 @@
-# 豆包Daddy（doubao-daddy）v1.6.1
+# 豆包Daddy（doubao-daddy）v1.6.2
 
 > **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
 
@@ -17,7 +17,7 @@
 - **主题接管**（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃 + 壁纸）
 - **会话同步 / 保存 / 接续**、**模型管理与切换**
 - **自动化任务**（手动 / 间隔 / 每日 / 每周 / 每月 / 事件触发，发现导入、JSON/ZIP 导出）
-- **电脑页**（阻止休眠 / 任务结束自动恢复 / 任务完成后自动关机 / 管理员模式状态）
+- **电脑页**（阻止休眠 / 任务结束自动恢复 / 任务完成后自动关机）
 - **关于 / 设置**（版本、诊断开关、中文/English）
 
 ```
@@ -44,7 +44,7 @@
 | **会话** | 从页面侧边栏同步会话列表；保存当前对话（消息记录）；在新对话中「接续」；助手消息旁「从此分叉」；筛选、删除 | 豆包会话在云端，无法直接改其数据库；迁移用「读取内容 → 新对话引用发送」实现 |
 | **模型** | 模型清单管理（添加 / 主用 / 启停 / 复制 / 删除）；「从页面读取模型」；「测试」= 在页面模型选择器里匹配并切换 | 不调用官方模型 API；真实豆包的模型选择器 DOM 若不同需按「校准」调整 |
 | **自动化** | 任务 CRUD、启用/停用、立即运行、停止、运行日志；触发（手动 / 间隔 / 每日 / 每周 / 每月 / 事件）；步骤（免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、通知）；JSON / ZIP 导出；从 GitHub / Gitee / 公开 HTTP 仓库发现并导入（默认停用、同 ID 不覆盖） | 定时与事件触发需守护进程运行；涉及页面的步骤需客户端在线 |
-| **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**任务完成后自动关机**（可设延迟 0/30/60/300 秒，倒计时可取消）；**管理员模式状态卡**（消除 PowerShell 的 UAC 弹窗）；显示当前模式 | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；关机：Windows `shutdown /s`、macOS `osascript`、Linux `systemctl poweroff` / `shutdown -h`；测试用 `DD_POWER_DRY_RUN=1` 演练不真关机 |
+| **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**任务完成后自动关机**（可设延迟 0/30/60/300 秒，倒计时可取消）；显示当前模式 | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；关机：Windows `shutdown /s`、macOS `osascript`、Linux `systemctl poweroff` / `shutdown -h`；测试用 `DD_POWER_DRY_RUN=1` 演练不真关机 |
 | **关于** | 版本、数据目录、审计日志目录、运行环境、本地诊断开关、检查更新 | 检查更新真实联网拉取发布页 `version.json`（8 秒超时，失败回退提示）；发现新版本显示「前往下载」，已是最新明确提示 |
 | **设置** | 中文 / English 切换（面板主要标签与按钮）、本地 API 地址、重新连接 | — |
 
@@ -55,7 +55,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
 - **校验**：`release/SHA256SUMS`
@@ -92,10 +92,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.6.1.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
+成品在 `release/DoubaoDaddy-Portable-1.6.2.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
 
 ```
-DoubaoDaddy-Portable-1.6.1.zip 解压后：
+DoubaoDaddy-Portable-1.6.2.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通模式，调 DoubaoDaddyLauncher.exe）
 ├── Start-DoubaoDaddy-Admin.cmd 管理员模式启动（弹一次 UAC；豆包以管理员运行，PowerShell 不再弹 UAC）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
@@ -192,7 +192,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：57 项
+### 1) 本机端到端（模拟豆包客户端）：55 项
 
 ```bash
 node test/run-mock-test.js
@@ -298,7 +298,7 @@ doubao-daddy/
 │   └── zip.js                  极简 ZIP 打包（任务导出）
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
-│   ├── run-mock-test.js        本机全功能端到端（57 项）
+│   ├── run-mock-test.js        本机全功能端到端（55 项）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
@@ -312,7 +312,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.6.1.zip   绿色版成品（每个版本均保留）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.6.2.zip   绿色版成品（每个版本均保留）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

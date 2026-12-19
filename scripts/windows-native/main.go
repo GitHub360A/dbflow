@@ -7,9 +7,7 @@
 // 本进程只负责：单实例锁 → 启动/复用守护进程 → 探测本地 API 健康 → 失败时弹窗；不驻留。
 //
 // 支持：
-//   DoubaoDaddyLauncher.exe                          启动（默认，普通权限）
-//   DoubaoDaddyLauncher.exe --admin                  管理员模式：先弹一次 UAC 提权重启自己，
-//                                                    此后豆包以管理员权限运行，其调用的 PowerShell 不再弹 UAC
+//   DoubaoDaddyLauncher.exe                          启动（默认）
 //   DoubaoDaddyLauncher.exe --stop-lifecycle --app-dir <dir>  停止当前包对应的守护进程
 //   DoubaoDaddyLauncher.exe --version                输出版本号
 package main
@@ -32,7 +30,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.6.1"
+	launcherVersion = "1.6.2"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -46,66 +44,14 @@ const (
 	errorAlreadyExists   = 183
 	startupTimeoutSecond = 60
 	stopTimeoutSecond    = 20
-
-	tokenQuery          = 0x0008 // TOKEN_QUERY
-	tokenElevationClass = 20     // TokenElevation
 )
-
-type tokenElevationInfo struct {
-	TokenIsElevated uint32
-}
 
 var (
 	user32           = syscall.NewLazyDLL("user32.dll")
 	kernel32         = syscall.NewLazyDLL("kernel32.dll")
-	advapi32         = syscall.NewLazyDLL("advapi32.dll")
-	shell32          = syscall.NewLazyDLL("shell32.dll")
 	procMessageBoxW  = user32.NewProc("MessageBoxW")
 	procCreateMutexW = kernel32.NewProc("CreateMutexW")
-	procOpenToken    = advapi32.NewProc("OpenProcessToken")
-	procTokenInfo    = advapi32.NewProc("GetTokenInformation")
-	procShellExecute = shell32.NewProc("ShellExecuteW")
 )
-
-// isElevated 判断当前进程是否以管理员（高完整性级别）运行。
-func isElevated() bool {
-	var token syscall.Handle
-	if r, _, _ := procOpenToken.Call(^uintptr(0) /* GetCurrentProcess() pseudo handle -1 */, tokenQuery, uintptr(unsafe.Pointer(&token))); r == 0 {
-		return false
-	}
-	defer syscall.CloseHandle(token)
-	var info tokenElevationInfo
-	var retLen uint32
-	if r, _, _ := procTokenInfo.Call(uintptr(token), tokenElevationClass, uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info), uintptr(unsafe.Pointer(&retLen))); r == 0 {
-		return false
-	}
-	return info.TokenIsElevated != 0
-}
-
-// relaunchElevated 通过 ShellExecute("runas") 以管理员身份重新拉起自己（触发一次 UAC）。
-func relaunchElevated() bool {
-	exe, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	exe = filepath.Clean(exe)
-	params := "--admin"
-	if v := argValue("--app-dir"); v != "" {
-		params += " --app-dir \"" + strings.TrimRight(v, "\\") + "\""
-	}
-	verb := utf16Ptr("runas")
-	file := utf16Ptr(exe)
-	param := utf16Ptr(params)
-	dir := utf16Ptr(filepath.Dir(exe))
-	// ShellExecuteW(hwnd, verb, file, params, dir, SW_SHOWNORMAL=1)
-	r, _, _ := procShellExecute.Call(0,
-		uintptr(unsafe.Pointer(verb)),
-		uintptr(unsafe.Pointer(file)),
-		uintptr(unsafe.Pointer(param)),
-		uintptr(unsafe.Pointer(dir)),
-		1)
-	return r > 32
-}
 
 func utf16Ptr(s string) *uint16 {
 	p, err := syscall.UTF16PtrFromString(s)
@@ -207,37 +153,35 @@ func readDaemonInfo(data string) *daemonInfo {
 }
 
 func healthOK(port int) bool {
-	ok, _ := healthState(port)
-	return ok
+	return healthState(port)
 }
 
-// healthState 探测守护进程健康状态，并返回它是否以管理员模式运行。
-func healthState(port int) (bool, bool) {
+// healthState 探测守护进程健康状态。
+func healthState(port int) bool {
 	client := &http.Client{Timeout: 800 * time.Millisecond}
 	resp, err := client.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/api/health")
 	if err != nil {
-		return false, false
+		return false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return false, false
+		return false
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	if err != nil {
-		return false, false
+		return false
 	}
 	var h struct {
-		App      string `json:"app"`
-		Elevated bool   `json:"elevated"`
+		App string `json:"app"`
 	}
 	if json.Unmarshal(body, &h) != nil {
-		return false, false
+		return false
 	}
-	return h.App == "doubao-daddy", h.Elevated
+	return h.App == "doubao-daddy"
 }
 
-// daemonState 查找正在运行的守护进程：返回 (是否在跑, 是否管理员模式)。
-func daemonState(data string) (bool, bool) {
+// daemonRunning 依次探测 daemon.json 里记录的 API 端口与默认端口段。
+func daemonRunning(data string) bool {
 	ports := []int{}
 	if info := readDaemonInfo(data); info != nil {
 		ports = append(ports, info.APIPort)
@@ -250,17 +194,11 @@ func daemonState(data string) (bool, bool) {
 		ports = append(ports, base+i)
 	}
 	for _, p := range ports {
-		if ok, elevated := healthState(p); ok {
-			return true, elevated
+		if healthState(p) {
+			return true
 		}
 	}
-	return false, false
-}
-
-// daemonRunning 依次探测 daemon.json 里记录的 API 端口与默认端口段。
-func daemonRunning(data string) bool {
-	running, _ := daemonState(data)
-	return running
+	return false
 }
 
 func acquireMutex(appDir string) (syscall.Handle, bool) {
@@ -314,17 +252,9 @@ func runStart(appDir, data string) int {
 		return 4
 	}
 
-	if running, daemonElevated := daemonState(data); running {
-		if isElevated() && !daemonElevated {
-			// 之前以普通权限启动的守护进程仍在后台：必须停掉，否则会误判「已在运行」而跳过，
-			// 导致管理员模式点了「是」之后什么都不启动。停掉后重新以管理员身份拉起。
-			logLine(data, "existing daemon is not elevated, restarting in admin mode")
-			runStop(appDir, data)
-			time.Sleep(500 * time.Millisecond)
-		} else {
-			logLine(data, "already running (daemonElevated=%v), skip launch", daemonElevated)
-			return 0
-		}
+	if daemonRunning(data) {
+		logLine(data, "already running, skip launch")
+		return 0
 	}
 
 	ensureDir(filepath.Join(data, "logs"))
@@ -336,20 +266,13 @@ func runStart(appDir, data string) int {
 	}
 	defer logFile.Close()
 
-	logLine(data, "launch appDir=%s dataDir=%s elevated=%v", appDir, data, isElevated())
+	logLine(data, "launch appDir=%s dataDir=%s", appDir, data)
 	_, _ = logFile.WriteString("\r\n===== " + time.Now().Format("2006-01-02 15:04:05") + " 豆包Daddy 启动 =====\r\n")
 
 	env := append(os.Environ(),
 		"DOUBAO_DADDY_HOME="+data,
 		"DOUBAO_DADDY_LAUNCHER=1",
 	)
-	if isElevated() {
-		// 管理员模式：传给守护进程/面板，且子进程（Node → 豆包 → PowerShell）继承高权限令牌，不再触发 UAC
-		env = append(env, "DOUBAO_DADDY_ELEVATED=1")
-		if hasArg("--admin") {
-			env = append(env, "DOUBAO_DADDY_FORCE_RESTART=1")
-		}
-	}
 
 	cmd := exec.Command(node, script, "start")
 	cmd.Dir = filepath.Join(appDir, "scripts")
@@ -458,7 +381,6 @@ func main() {
 			"dataDir":  data,
 			"node":     bundledNode(appDir),
 			"cli":      cliScript(appDir),
-			"elevated": isElevated(),
 		}
 		raw, _ := json.Marshal(payload)
 		fmt.Println(string(raw))
@@ -466,17 +388,6 @@ func main() {
 	}
 	if hasArg("--stop-lifecycle") {
 		os.Exit(runStop(appDir, data))
-	}
-
-	// 管理员模式：--admin 且当前不是管理员 → 用 UAC 提权重启自己（只弹一次），再以管理员身份启动 Node → 豆包 → PowerShell。
-	if hasArg("--admin") && !isElevated() {
-		logLine(data, "admin mode requested, relaunching elevated via UAC")
-		if !relaunchElevated() {
-			messageBox("豆包Daddy",
-				"你刚才在 Windows 的 UAC 窗口里点了「否」或关闭了窗口，所以没有启动任何东西。\n\n请重新双击 Start-DoubaoDaddy-Admin.cmd，并在弹窗里点「是」。\n\n（如果不想用管理员模式，可改用 Start-DoubaoDaddy.cmd 普通启动；但豆包调用 PowerShell 时会弹 UAC，需要手动点。）",
-				mbOK|mbIconWarning)
-		}
-		os.Exit(0)
 	}
 
 	handle, already := acquireMutex(appDir)

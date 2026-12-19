@@ -636,26 +636,6 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await api('POST', '/api/power', { shutdownAfterTasks: false, shutdownDelaySec: 60 });
     ok('自动关机：恢复默认开关');
 
-    /* ---------- 13. 管理员模式（从源头消除 PowerShell 的 UAC 弹窗） ---------- */
-    console.log('\n[13] 管理员模式（UAC）');
-    let rtElev = (await api('GET', '/api/state')).runtime;
-    assert(rtElev.elevated === false, '测试环境默认应为普通权限');
-    process.env.DOUBAO_DADDY_ELEVATED = '1';
-    rtElev = (await api('GET', '/api/state')).runtime;
-    assert(rtElev.elevated === true, 'DOUBAO_DADDY_ELEVATED=1 时应报告管理员模式');
-    await page('window.__DOUBAO_DADDY__.setTab("computer")');
-    await sleep(400);
-    const elevHtml = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-body").innerHTML');
-    assert(elevHtml.indexOf('管理员模式') !== -1, '电脑页应渲染管理员模式卡片');
-    assert(elevHtml.indexOf('已以管理员身份运行') !== -1, '管理员模式下应显示已启用提示');
-    ok('管理员模式：状态 API 与电脑页正确显示已提权');
-    delete process.env.DOUBAO_DADDY_ELEVATED;
-    await page('window.__DOUBAO_DADDY__.setTab("computer")');
-    await sleep(400);
-    const stdHtml = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-body").innerHTML');
-    assert(stdHtml.indexOf('Start-DoubaoDaddy-Admin.cmd') !== -1, '普通权限应提示管理员启动脚本');
-    ok('管理员模式：普通权限时提示用 Start-DoubaoDaddy-Admin.cmd 启动');
-
     const auditFile = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
     assert(fs.existsSync(auditFile), '审计日志应存在');
     const lines = fs.readFileSync(auditFile, 'utf8').trim().split('\n').map(function (l) { return JSON.parse(l); });

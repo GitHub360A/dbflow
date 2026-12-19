@@ -90,8 +90,7 @@ class ApiServer {
       }),
       automations: db.automations,
       runtime: {
-        runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
-        elevated: process.env.DOUBAO_DADDY_ELEVATED === '1'
+        runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
       usage: db.usage,
@@ -128,8 +127,7 @@ class ApiServer {
       return send(200, {
         ok: true,
         app: 'doubao-daddy',
-        version: VERSION,
-        elevated: process.env.DOUBAO_DADDY_ELEVATED === '1'
+        version: VERSION
       });
     }
 

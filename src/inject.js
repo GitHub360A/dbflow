@@ -12,13 +12,13 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.6.1';
+const VERSION = '1.6.2';
 
 function pageSide(cfg) {
   if (window.__DOUBAO_DADDY__) return 'already-injected';
   cfg = cfg || {};
 
-  var VERSION = '1.6.1';
+  var VERSION = '1.6.2';
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
   var STORE_KEY = 'doubao_daddy_state_v1';
@@ -1496,14 +1496,7 @@ function pageSide(cfg) {
 
   RENDER.computer = function () {
     var p = remote.power || {};
-    var elev = !!(remote.runtime && remote.runtime.elevated);
     var h = '';
-    // 管理员模式：从源头消除豆包调用 PowerShell 时的 Windows UAC 弹窗
-    h += '<div class="dd-card' + (elev ? '' : '') + '"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('管理员模式（消除 PowerShell UAC 弹窗）', 'Admin mode (no PowerShell UAC prompt)') + '</div>' +
-      '<div class="dd-desc">' + (elev
-        ? L('已以管理员身份运行：豆包及其调用的 PowerShell 继承管理员权限，Windows UAC 确认框不再出现。', 'Running as administrator: Doubao and the PowerShell it launches inherit admin rights, so the Windows UAC dialog no longer appears.')
-        : L('当前为普通权限：豆包调用 PowerShell 时仍会弹系统 UAC 弹窗（Windows 安全桌面无法被程序自动点击，这是系统安全边界）。完全退出后改用 Start-DoubaoDaddy-Admin.cmd 启动，弹一次 UAC 即可从源头消除。', 'Running with standard rights: PowerShell calls still raise a Windows UAC prompt (the secure desktop cannot be auto-clicked by design). Quit, then start via Start-DoubaoDaddy-Admin.cmd — one UAC prompt removes it at the source.')) + '</div></div>' +
-      '<span class="dd-tag ' + (elev ? 'on' : 'warn') + '" style="flex:none">' + (elev ? L('管理员', 'Admin') : L('普通权限', 'Standard')) + '</span></div></div>';
     h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('阻止电脑休眠', 'Prevent sleep') + '</div><div class="dd-desc">' + L('睡前挂任务用；对应 WorkDaddy 的休眠模式', 'Keep machine awake while tasks run') + '</div></div>' +
       sw('pc-prevent', p.prevented || p.preventSleep) + '</div>';
     h += '<div class="dd-stats">' + L('状态：', 'Status: ') + (p.prevented ? L('已阻止休眠', 'sleep prevented') : L('允许休眠', 'sleep allowed')) + (p.mode ? ' · ' + esc(p.mode) : '') + '</div>';
