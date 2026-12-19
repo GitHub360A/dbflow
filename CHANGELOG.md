@@ -2,6 +2,14 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.7.0 — 2026-12-19 · 真实豆包 DOM 校准 + 「本地模式不可用」排查与诊断 + 文档清理
+
+- **真实豆包（v2.40.20 / Chromium 147）DOM 校准**：输入框优先 `[data-testid="chat_input_input"]` 内 ProseMirror；发送按钮 `[data-testid="chat_input_send_button"]`（空输入 0×0 disabled，输入后异步 36×36，`sendMessage` 轮询等待再点）；运行信号新增 `[data-testid="chat_input_local_break_button"]`；会话列表改用 `conversation-list-v2-item` + `data-conversation-id` 并清洗标题；模型选择器适配 Radix 下拉（`pointerdown` 展开、`role=menuitem`、名字取 `div.w-max.whitespace-nowrap`、排除「推理强度」子菜单与价格徽标），`scanModels` 临时展开后关闭，`switchModel` 异步匹配与 already 识别。
+- **防误点**：`dialogContext()` 排除 `role=menu/listbox/menubar` 内按钮，授权模式下拉里的「全部允许」不会被误当授权弹窗自动点击。
+- **「本地模式不可用」定位**：注入运行中切换模式真机实测正常且不写豆包原生存储；豆包前端日志显示 `actionbar_brief_list_error`（710010202，待确认会话）触发豆包自己 `actionbar_menu_item_empty_clear` 清空本地模式配置。新增只读诊断 `diagnose().localMode`；运行信号识别 + 终端卡片自动放行（真机 19:04 实测）减少待确认滞留；新增本地模式回归测试。
+- **测试**：新增 `test/mock-real-doubao.html` 与第 13 组真实 DOM 校准回归，端到端 **55 → 67 项**全部通过；README 记录真机实测结果并如实标注「未实测」项。
+- **文档**：清理 README 残留的管理员模式 / `Admin.cmd` 段落，修正启动提示为默认待命；新增 `docs/WORKDADDY-COMPARISON.md` 逐项对照表（含 4 项不适用与等价替代）。
+
 ## v1.6.2 — 2026-12-19 · 移除管理员模式（系统 UAC 弹窗），其余功能全部保留
 
 - **移除管理员模式**：去掉 `Start-DoubaoDaddy-Admin.cmd`、`--admin` 提权参数、UAC 提权重启逻辑、`DOUBAO_DADDY_ELEVATED` / `DOUBAO_DADDY_FORCE_RESTART` 环境变量，以及面板「电脑」页的管理员模式状态卡。程序不再、也无法自动点击 Windows 系统 UAC 弹窗——这属于 Windows 安全桌面，任何程序都无法代点。

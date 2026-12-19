@@ -12,13 +12,13 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.6.2';
+const VERSION = '1.7.0';
 
 function pageSide(cfg) {
   if (window.__DOUBAO_DADDY__) return 'already-injected';
   cfg = cfg || {};
 
-  var VERSION = '1.6.2';
+  var VERSION = '1.7.0';
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
   var STORE_KEY = 'doubao_daddy_state_v1';
@@ -326,10 +326,15 @@ function pageSide(cfg) {
   }
   function labelOf(e) { return (e.innerText || e.textContent || '').replace(/\s+/g, ''); }
 
+  // 真实豆包（v2.40.x）输入框：div[data-testid="chat_input_input"] 内的 tiptap ProseMirror contenteditable
+  var COMPOSER_SELECTORS = [
+    '[data-testid="chat_input_input"] [contenteditable="true"]',
+    '[data-testid="chat_input_input"][contenteditable="true"]',
+    'textarea', '[contenteditable="true"]', 'input[type="text"]'
+  ];
   function findComposer() {
-    var sels = ['textarea', '[contenteditable="true"]', 'input[type="text"]'];
-    for (var i = 0; i < sels.length; i++) {
-      var list = document.querySelectorAll(sels[i]);
+    for (var i = 0; i < COMPOSER_SELECTORS.length; i++) {
+      var list = document.querySelectorAll(COMPOSER_SELECTORS[i]);
       for (var j = 0; j < list.length; j++) {
         if (list[j].closest('#doubao-daddy-host')) continue;
         if (isVisible(list[j])) return list[j];
@@ -384,15 +389,31 @@ function pageSide(cfg) {
     return true;
   }
 
+  /**
+   * 真实豆包（v2.40.x）发送按钮：[data-testid="chat_input_send_button"]（aria-label=发送）。
+   * 输入框为空时按钮尺寸 0×0 且 disabled；输入文字后才变成 36×36 可点击。
+   */
   function findSendButton() {
+    var real = document.querySelector('[data-testid="chat_input_send_button"]');
+    if (real && !real.closest('#doubao-daddy-host') && isVisible(real) &&
+        !real.disabled && real.getAttribute('aria-disabled') !== 'true') return real;
     var btns = document.querySelectorAll('button, [role="button"]');
     for (var i = 0; i < btns.length; i++) {
-      if (btns[i].closest('#doubao-daddy-host')) continue;
-      if (!isVisible(btns[i])) continue;
-      var t = labelOf(btns[i]);
-      if (/^(发送|send)$/i.test(t) || /^(发送|send)$/i.test(btns[i].getAttribute('aria-label') || '')) return btns[i];
+      var b = btns[i];
+      if (b.closest('#doubao-daddy-host')) continue;
+      if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
+      if (!isVisible(b)) continue;
+      var t = labelOf(b);
+      if (/^(发送|send)$/i.test(t) || /^(发送|send)$/i.test(b.getAttribute('aria-label') || '')) return b;
     }
     return null;
+  }
+
+  function pressEnterToSend(c) {
+    try {
+      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      c.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    } catch (e) { /* ignore */ }
   }
 
   function sendMessage(text) {
@@ -400,22 +421,72 @@ function pageSide(cfg) {
     var btn = findSendButton();
     if (btn) { btn.click(); return { ok: true, via: 'button' }; }
     var c = findComposer();
+    // 真实豆包：ProseMirror 收到文字后 React 才异步渲染出发送按钮（[data-testid="chat_input"] 存在即走等待逻辑）
+    if (document.querySelector('[data-testid="chat_input"], [data-testid="chat_input_send_button"]')) {
+      return new Promise(function (resolve) {
+        var tries = 0;
+        var timer = setInterval(function () {
+          tries++;
+          var b = findSendButton();
+          if (b) {
+            clearInterval(timer);
+            b.click();
+            resolve({ ok: true, via: 'button', waitedMs: tries * 80 });
+            return;
+          }
+          if (tries >= 15) {
+            clearInterval(timer);
+            var cc = findComposer();
+            if (cc) { pressEnterToSend(cc); resolve({ ok: true, via: 'enter' }); }
+            else resolve({ ok: false, error: '找不到发送按钮' });
+          }
+        }, 80);
+      });
+    }
     if (c) {
-      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+      pressEnterToSend(c);
       return { ok: true, via: 'enter' };
     }
     return { ok: false, error: '找不到发送按钮' };
   }
 
+  /** 真实豆包会话列表项（v2.40.x）：[data-testid="conversation-list-v2-item"][data-conversation-id]，
+   *  标题有多个可见/隐藏重复 span（内层真实标题 + aria-hidden 的滚动副本），innerText 首行即干净标题。 */
+  function conversationTitleOf(n) {
+    var firstLine = '';
+    try {
+      firstLine = String(n.innerText || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean)[0] || '';
+    } catch (e) { /* ignore */ }
+    firstLine = firstLine.replace(/\s*(待确认|运行中|已完成|生成中|进行中)\s*$/, '').trim();
+    if (firstLine) return firstLine;
+    // 兜底：取可见的、aria-hidden 不为 true 的叶子 span 文本
+    var spans = n.querySelectorAll('span');
+    var best = '';
+    for (var i = 0; i < spans.length; i++) {
+      var s = spans[i];
+      if (s.children.length) continue;
+      if (s.getAttribute('aria-hidden') === 'true') continue;
+      if (!isVisible(s)) continue;
+      var t = (s.textContent || '').trim();
+      if (t && !best) best = t;
+    }
+    return best.replace(/\s*(待确认|运行中|已完成|生成中|进行中)\s*$/, '').trim();
+  }
+
   function listConversations() {
     var out = [];
     var seen = {};
-    var nodes = document.querySelectorAll('[data-conv-id], .conversation-item, nav [role="listitem"]');
+    var nodes = document.querySelectorAll('[data-testid="conversation-list-v2-item"], [data-conversation-id], [data-conv-id], .conversation-item, nav [role="listitem"]');
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
       if (n.closest('#doubao-daddy-host')) continue;
-      var id = n.getAttribute('data-conv-id') || n.getAttribute('data-id') || '';
-      var title = (n.getAttribute('data-conv-title') || n.textContent || '').trim().replace(/\s+/g, ' ');
+      var id = n.getAttribute('data-conv-id') || n.getAttribute('data-conversation-id') || n.getAttribute('data-id') || '';
+      if (!id) {
+        var a = n.querySelector && n.querySelector('a[id^="conversation_"]');
+        if (a) id = a.id.replace(/^conversation_/, '');
+      }
+      var realItem = n.getAttribute('data-testid') === 'conversation-list-v2-item' || n.hasAttribute('data-conversation-id');
+      var title = realItem ? conversationTitleOf(n) : (n.getAttribute('data-conv-title') || n.textContent || '').trim().replace(/\s+/g, ' ');
       if (!title) continue;
       if (!id) id = 'conv-' + title.slice(0, 12);
       if (seen[id]) continue;
@@ -438,41 +509,189 @@ function pageSide(cfg) {
     return out;
   }
 
-  function scanModels() {
+  /* ---------- 模型选择：兼容模拟页（[data-model-trigger]）与真实豆包 v2.40.x（Radix 下拉） ---------- */
+
+  function normModel(s) { return String(s || '').replace(/[\s·•]+/g, '').toLowerCase(); }
+
+  /** 合成完整鼠标指针序列（真实豆包 Radix 下拉只响应 pointerdown，单靠 el.click() 打不开） */
+  function realPointerClick(el) {
+    var r = el.getBoundingClientRect();
+    var base = {
+      bubbles: true, cancelable: true, view: window,
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2,
+      button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true
+    };
+    try { el.dispatchEvent(new PointerEvent('pointerdown', base)); } catch (e) { /* ignore */ }
+    el.dispatchEvent(new MouseEvent('mousedown', base));
+    try { el.dispatchEvent(new PointerEvent('pointerup', base)); } catch (e) { /* ignore */ }
+    el.dispatchEvent(new MouseEvent('mouseup', base));
+    el.dispatchEvent(new MouseEvent('click', base));
+  }
+
+  /** 展开中的模型菜单项（真实豆包：role=menu 内 role=menuitem[data-slot=dropdown-menu-item]，排除子菜单入口） */
+  function visibleModelMenuItems() {
+    var menus = document.querySelectorAll('[role="menu"]');
     var out = [];
-    var seen = {};
-    var nodes = document.querySelectorAll('[data-model-name], [role="option"][data-model]');
-    for (var i = 0; i < nodes.length; i++) {
-      var n = nodes[i].getAttribute('data-model-name') || n.getAttribute('data-model') || (nodes[i].textContent || '').trim();
-      if (n && !seen[n]) { seen[n] = 1; out.push(n); }
-    }
-    if (!out.length) {
-      var sel = document.querySelector('[data-model-trigger], [class*="model-switch"]');
-      if (sel) out.push((sel.textContent || '').trim());
+    for (var i = 0; i < menus.length; i++) {
+      var m = menus[i];
+      if (m.closest('#doubao-daddy-host')) continue;
+      if (!isVisible(m)) continue;
+      var items = m.querySelectorAll('[role="menuitem"], [role="option"]');
+      for (var j = 0; j < items.length; j++) {
+        var it = items[j];
+        if (it.getAttribute('data-slot') === 'dropdown-menu-sub-trigger') continue;
+        if (it.getAttribute('aria-haspopup') === 'menu') continue; // 「推理强度 自动」等二级入口不是模型
+        if (isVisible(it)) out.push(it);
+      }
     }
     return out;
   }
 
+  /** 模型项显示名：真实豆包把名字放在 div.w-max.whitespace-nowrap，右侧是「限时优惠 0.05x / 更新」徽标 */
+  function modelMenuItemName(it) {
+    if (!it || it.nodeType !== 1) return '';
+    var el = it.querySelector && it.querySelector('.w-max.whitespace-nowrap');
+    if (el && (el.textContent || '').trim()) return el.textContent.trim();
+    var named = it.getAttribute('data-model-name') || it.getAttribute('data-model');
+    if (named) return named;
+    var t = (it.innerText || it.textContent || '').replace(/\s+/g, ' ').trim();
+    return t.replace(/\s+[\d.]+\s*x\s*$/i, '').replace(/\s+\d{2,4}\s*更新\s*$/i, '').replace(/\s*(限时优惠|更新)\s*$/, '').trim();
+  }
+
+  function readModelMenuNames() {
+    var items = visibleModelMenuItems();
+    var out = [];
+    for (var i = 0; i < items.length; i++) {
+      var n = modelMenuItemName(items[i]);
+      if (n && out.indexOf(n) === -1) out.push(n);
+    }
+    return out;
+  }
+
+  function closeRealMenu() {
+    try {
+      var items = visibleModelMenuItems();
+      var ev = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true });
+      if (items[0]) items[0].dispatchEvent(ev);
+      document.dispatchEvent(ev);
+    } catch (e) { /* ignore */ }
+    try {
+      var bd = document.body || document.documentElement;
+      var base = { bubbles: true, cancelable: true, clientX: 5, clientY: 400, button: 0 };
+      try { bd.dispatchEvent(new PointerEvent('pointerdown', base)); } catch (e) { bd.dispatchEvent(new MouseEvent('pointerdown', base)); }
+      bd.dispatchEvent(new MouseEvent('mousedown', base));
+    } catch (e) { /* ignore */ }
+  }
+
+  function scanModels() {
+    // 1) 已展开的真实豆包菜单
+    var fromMenu = readModelMenuNames();
+    if (fromMenu.length) return fromMenu;
+    // 2) 旧式 / 模拟页：静态 DOM 列表（[data-model-name]）
+    var out = [];
+    var seen = {};
+    var nodes = document.querySelectorAll('[data-model-name], [role="option"][data-model]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = modelMenuItemName(nodes[i]);
+      if (n && !seen[n]) { seen[n] = 1; out.push(n); }
+    }
+    if (out.length) return out;
+    // 3) 真实豆包：临时展开模型下拉读取后关闭（异步）
+    var realTrigger = document.querySelector('[data-testid="chat_input_action_model"]');
+    if (realTrigger) {
+      return new Promise(function (resolve) {
+        var start = Date.now();
+        realPointerClick(realTrigger);
+        var timer = setInterval(function () {
+          var names = readModelMenuNames();
+          if (names.length) {
+            clearInterval(timer);
+            closeRealMenu();
+            resolve(names);
+            return;
+          }
+          if (Date.now() - start > 1600) {
+            clearInterval(timer);
+            closeRealMenu();
+            var t = (realTrigger.innerText || '').replace(/\s+/g, ' ').trim();
+            resolve(t ? [t] : []);
+          }
+        }, 80);
+      });
+    }
+    var sel = document.querySelector('[data-model-trigger], [class*="model-switch"]');
+    if (sel) out.push((sel.textContent || '').trim());
+    return out;
+  }
+
+  function switchModelReal(trigger, name, want) {
+    return new Promise(function (resolve) {
+      var start = Date.now();
+      var done = false;
+      function finish(r) { if (!done) { done = true; resolve(r); } }
+      function pickFromMenu() {
+        var items = visibleModelMenuItems();
+        if (!items.length) return false;
+        var names = items.map(modelMenuItemName);
+        var exact = null, fuzzy = null;
+        for (var i = 0; i < items.length; i++) {
+          var nm = normModel(modelMenuItemName(items[i]));
+          if (!nm) continue;
+          if (nm === want && !exact) exact = items[i];
+          else if (!fuzzy && (nm.indexOf(want) !== -1 || want.indexOf(nm) !== -1)) fuzzy = items[i];
+        }
+        var hit = exact || fuzzy;
+        if (!hit) {
+          closeRealMenu();
+          finish({ ok: false, error: '模型列表里没有「' + name + '」', found: names });
+          return true;
+        }
+        if (hit.getAttribute('data-model-selected') === 'true') {
+          closeRealMenu();
+          finish({ ok: true, already: true, picked: modelMenuItemName(hit) });
+          return true;
+        }
+        var picked = modelMenuItemName(hit);
+        realPointerClick(hit);
+        setTimeout(function () {
+          finish({ ok: true, picked: picked, trigger: (trigger.innerText || '').replace(/\s+/g, ' ').trim() });
+        }, 260);
+        return true;
+      }
+      if (pickFromMenu()) return;
+      realPointerClick(trigger);
+      var timer = setInterval(function () {
+        if (pickFromMenu()) { clearInterval(timer); return; }
+        if (Date.now() - start > 1800) {
+          clearInterval(timer);
+          closeRealMenu();
+          finish({ ok: false, error: '模型菜单没有展开（真实豆包需按实际 DOM 校准）', found: readModelMenuNames() });
+        }
+      }, 80);
+    });
+  }
+
   function switchModel(name) {
     if (!name) return { ok: false, error: '缺少模型名' };
-    function norm(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
-    var want = norm(name);
+    var want = normModel(name);
+    var realTrigger = document.querySelector('[data-testid="chat_input_action_model"]');
+    if (realTrigger) return switchModelReal(realTrigger, name, want);
     var trigger = document.querySelector('[data-model-trigger]');
     if (!trigger) return { ok: false, error: '页面上没有模型选择器（真实豆包需按实际 DOM 校准）', found: scanModels() };
-    if (norm(labelOf(trigger)).indexOf(want) !== -1) return { ok: true, already: true };
+    if (normModel(labelOf(trigger)).indexOf(want) !== -1) return { ok: true, already: true };
     trigger.click();
     var nodes = document.querySelectorAll('[data-model-name], [role="option"]');
     var names = [];
     var exact = null;
     for (var i = 0; i < nodes.length; i++) {
-      var label = nodes[i].getAttribute('data-model-name') || (nodes[i].textContent || '').trim();
+      var label = modelMenuItemName(nodes[i]);
       names.push(label);
-      if (norm(label) === want && !exact) exact = nodes[i];
+      if (normModel(label) === want && !exact) exact = nodes[i];
     }
-    if (exact) { exact.click(); return { ok: true, picked: exact.getAttribute('data-model-name') || (exact.textContent || '').trim() }; }
+    if (exact) { exact.click(); return { ok: true, picked: modelMenuItemName(exact) }; }
     for (var j = 0; j < nodes.length; j++) {
-      var lb = nodes[j].getAttribute('data-model-name') || (nodes[j].textContent || '').trim();
-      if (norm(lb).indexOf(want) !== -1 || want.indexOf(norm(lb)) !== -1) {
+      var lb = modelMenuItemName(nodes[j]);
+      if (normModel(lb).indexOf(want) !== -1 || want.indexOf(normModel(lb)) !== -1) {
         nodes[j].click();
         return { ok: true, picked: lb };
       }
@@ -491,8 +710,9 @@ function pageSide(cfg) {
     }
     return new Promise(function (resolve) {
       setTimeout(function () {
-        var r = sendMessage(text);
-        resolve(r.ok ? { ok: true } : r);
+        Promise.resolve(sendMessage(text)).then(function (r) {
+          resolve(r && r.ok ? { ok: true } : (r || { ok: false, error: '发送失败' }));
+        });
       }, 160);
     });
   }
@@ -541,6 +761,11 @@ function pageSide(cfg) {
   }
 
   function dialogContext(btn) {
+    // 下拉菜单项（如授权模式菜单里的「全部允许」、模型菜单）绝不是授权弹窗的确认按钮，
+    // 避免用户打开菜单时被误当成 allow 候选自动点击。
+    try {
+      if (btn && btn.closest && btn.closest('[role="menu"], [role="listbox"], [role="menubar"]')) return null;
+    } catch (e) { /* ignore */ }
     var node = btn;
     var inlineCtx = null;
     for (var i = 0; i < 12 && node && node !== document.body && node !== document.documentElement; i++) {
@@ -704,24 +929,9 @@ function pageSide(cfg) {
     if (!el || !el.isConnected) return false;
     try { if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) { /* ignore */ }
     try { if (el.focus) el.focus(); } catch (e) { /* ignore */ }
-    var clicked = false;
-    try {
-      var r = el.getBoundingClientRect();
-      var base = {
-        bubbles: true, cancelable: true, view: window,
-        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, buttons: 1
-      };
-      try { el.dispatchEvent(new PointerEvent('pointerdown', base)); } catch (e) { /* ignore */ }
-      el.dispatchEvent(new MouseEvent('mousedown', base));
-      try { el.dispatchEvent(new PointerEvent('pointerup', base)); } catch (e) { /* ignore */ }
-      el.dispatchEvent(new MouseEvent('mouseup', base));
-      el.dispatchEvent(new MouseEvent('click', base));
-      clicked = true;
-    } catch (e) { /* 某些环境不支持 PointerEvent / MouseEvent */ }
-    if (!clicked) {
-      try { el.click(); clicked = true; } catch (e) { /* ignore */ }
-    }
-    return clicked;
+    try { realPointerClick(el); return true; } catch (e) { /* ignore */ }
+    try { el.click(); return true; } catch (e) { /* ignore */ }
+    return false;
   }
 
   /** 三种点击方式都失败时调用：记录告警并提示用户（可能是豆包要求手机端确认） */
@@ -767,7 +977,9 @@ function pageSide(cfg) {
       if (label && label.length <= 14 && (STOP_RUN_RE.test(label) || STOP_WITH_RUN_RE.test(label))) return true;
     }
     // 3) 明确的运行中标记（aria-busy / data-running / data-streaming / 生成中文案）
-    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [class*="generating"], [class*="streaming"]');
+    //    真实豆包 v2.40.x：本地电脑/工作模式生成或等待确认时，输入区右侧出现
+    //    [data-testid="chat_input_local_break_button"]（36×36 停止按钮，svg 无文字）；空闲时不存在。
+    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [data-testid="chat_input_local_break_button"], [class*="generating"], [class*="streaming"]');
     for (var j = 0; j < marks.length; j++) {
       if (marks[j].closest && marks[j].closest('#doubao-daddy-host')) continue;
       if (isVisible(marks[j])) return true;
@@ -788,6 +1000,34 @@ function pageSide(cfg) {
   function markUserOff(off) {
     state.userOff = !!off;
     if (off) { state.autoArmed = false; state.prev = null; }
+  }
+
+  /**
+   * 本地模式健康检查（真实豆包 v2.40.x，只读不改豆包存储/事件）：
+   * 豆包前端从服务端 actionbar_brief_list 取模式选单；该接口报错（日志 code 710010202）且会话处于
+   * 「待确认」时，豆包自己会执行 actionbar_menu_item_empty_clear 清空本地模式配置。
+   * 本函数只读取当前模式按钮文案、mode_select_value 缓存与待确认会话数，供 diagnose()/排查使用。
+   */
+  function localModeHealth() {
+    var modeBtn = document.querySelector('[data-testid="chat_input_action_mode"]');
+    var modeLabel = modeBtn ? (modeBtn.innerText || modeBtn.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    var msValue = null;
+    try { msValue = localStorage.getItem('mode_select_value'); } catch (e) { /* ignore */ }
+    var pending = 0;
+    var convItems = document.querySelectorAll('[data-testid="conversation-list-v2-item"]');
+    for (var i = 0; i < convItems.length; i++) {
+      var t = '';
+      try { t = convItems[i].innerText || ''; } catch (e) { t = ''; }
+      if (/待确认/.test(t)) pending++;
+    }
+    return {
+      hasModeButton: !!modeBtn,
+      modeLabel: modeLabel,
+      modeSelectValue: msValue,
+      pendingConfirmChats: pending,
+      likelyClearedByDoubao: !modeBtn && pending > 0,
+      note: !modeBtn ? '当前页面没有模式切换按钮：豆包可能因待确认卡片或 actionbar 接口异常清空了本地模式配置，请先处理待确认卡片（允许/拒绝）或新建会话后再切换' : ''
+    };
   }
 
   /**
@@ -819,6 +1059,7 @@ function pageSide(cfg) {
       autoArmed: state.autoArmed,
       rules: JSON.parse(JSON.stringify(state.rules)),
       probe: probeAuthDialog(),
+      localMode: localModeHealth(),
       candStillThere: (function () { try { return allowCandidateStillThere(); } catch (e) { return false; } })(),
       allowStuck: state.stats.allowStuck || 0,
       scanned: scanned.slice(0, 40),
@@ -1685,9 +1926,10 @@ function pageSide(cfg) {
     if (act === 'staged-send') {
       var st = (remote.staged || []).find(function (x) { return x.id === id; });
       if (!st) return;
-      var r = sendMessage(st.text);
-      if (!r.ok) return toast('发送失败：' + r.error);
-      api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done('已发送并移出暂存队列'); }).catch(fail);
+      Promise.resolve(sendMessage(st.text)).then(function (r) {
+        if (!r || !r.ok) { toast('发送失败：' + ((r && r.error) || '未知原因')); return; }
+        api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done('已发送并移出暂存队列'); }).catch(fail);
+      }).catch(fail);
       return;
     }
     if (act === 'staged-del') { api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
@@ -1993,6 +2235,7 @@ function pageSide(cfg) {
     clickAllowCandidateDom: clickAllowCandidateDom,
     markAllowFailed: markAllowFailed,
     diagnose: diagnose,
+    localModeHealth: localModeHealth,
     markAuto: markAuto,
     findContinueCandidate: findContinueCandidate,
     markAutoContinue: markAutoContinue,

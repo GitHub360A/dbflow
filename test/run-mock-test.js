@@ -42,6 +42,7 @@ const API_PORT = Number(process.env.MOCK_API_PORT || 47850);
 const PAGE_PORT = Number(process.env.MOCK_PAGE_PORT || 9461);
 const PROFILE = path.join(os.tmpdir(), 'doubao-daddy-mock-profile');
 const MOCK_FILE = path.resolve(__dirname, 'mock-doubao.html');
+const REAL_MOCK_FILE = path.resolve(__dirname, 'mock-real-doubao.html');
 
 let passed = 0;
 function ok(name) { passed++; console.log('  ✓ ' + name); }
@@ -69,7 +70,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
   const pageServer = http.createServer(function (req, res) {
     if (req.url === '/' || req.url.indexOf('/mock') === 0) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end(fs.readFileSync(MOCK_FILE));
+      res.end(fs.readFileSync(req.url.indexOf('/mock-real-doubao.html') === 0 ? REAL_MOCK_FILE : MOCK_FILE));
     } else { res.statusCode = 404; res.end('not found'); }
   });
   await new Promise(function (r) { pageServer.listen(PAGE_PORT, '127.0.0.1', r); });
@@ -635,6 +636,115 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     await api('POST', '/api/power', { shutdownAfterTasks: false, shutdownDelaySec: 60 });
     ok('自动关机：恢复默认开关');
+
+    /* ---------- 13. 真实豆包 DOM 校准回归（test/mock-real-doubao.html） ---------- */
+    console.log('\n[13] 真实豆包 DOM 校准回归');
+    await page('localStorage.removeItem("doubao_daddy_state_v1"); localStorage.removeItem("doubao_daddy_update_info"); true');
+    await page('location.href = "http://127.0.0.1:' + PAGE_PORT + '/mock-real-doubao.html"; true').catch(function () {});
+    await waitFor(async function () {
+      try {
+        return await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong" && !!document.querySelector(\'[data-testid="chat_input"]\') && !!document.querySelector(".tiptap.ProseMirror")');
+      } catch (e) { return false; }
+    }, 15000, '真实 DOM 模拟页注入');
+    ok('真实 DOM 模拟页：导航后守护进程自动重新注入');
+
+    // 13a. 会话列表与消息
+    const realConvs = JSON.parse(await page('JSON.stringify(window.__DOUBAO_DADDY__.listConversations())'));
+    assert(realConvs.length === 2, '应读取到 2 个真实结构会话: ' + JSON.stringify(realConvs));
+    assert(realConvs[0].id === '38459560120780034' && realConvs[0].title === '电话沟通', '会话 1 应使用 data-conversation-id 与干净标题: ' + JSON.stringify(realConvs[0]));
+    assert(realConvs[1].id === '38459026613659650' && realConvs[1].title === '周报整理', '会话 2 标题应为周报整理');
+    ok('校准：会话列表识别 data-conversation-id，标题去掉隐藏副本与「待确认」徽标');
+
+    const realTr = JSON.parse(await page('JSON.stringify(window.__DOUBAO_DADDY__.getTranscript())'));
+    assert(realTr.length === 2 && realTr[0].role === 'user' && realTr[0].text.indexOf('旧问题') !== -1 && realTr[1].role === 'assistant' && realTr[1].text.indexOf('旧回答') !== -1, '按 data-message-role 读取对话失败: ' + JSON.stringify(realTr));
+    ok('校准：getTranscript 按 data-message-role 读取 user/assistant 消息');
+
+    // 13b. 真实 ProseMirror 输入框
+    await page('window.__DOUBAO_DADDY__.setComposerText("真实输入框测试")');
+    assert((await page('window.__DOUBAO_DADDY__.getComposerText()')) === '真实输入框测试', 'ProseMirror 输入框写入/读取应一致');
+    assert(await page('!!(document.activeElement && document.activeElement.closest && document.activeElement.closest("[data-testid=\\"chat_input_input\\"]"))'), '应定位到 chat_input_input 内的 contenteditable');
+    await page('window.__DOUBAO_DADDY__.clearComposer()');
+    ok('校准：优先定位 [data-testid=chat_input_input] 内的 ProseMirror contenteditable');
+
+    // 13c. 发送：等真实发送按钮异步出现后再点击
+    const realSend = await page('window.__DOUBAO_DADDY__.sendMessage("真实校准发送")');
+    assert(realSend && realSend.ok === true && realSend.via === 'button', 'sendMessage 应等到发送按钮出现并点击: ' + JSON.stringify(realSend));
+    assert((await page('window.__sentCount')) === 1 && (await page('window.__lastSent')) === '真实校准发送', '发送内容应记录到页面');
+    await waitFor(async function () { return (await page('document.querySelector(\'[data-testid="chat_input_send_button"]\').disabled')) === true; }, 4000, '发送后按钮复位');
+    ok('校准：异步等待 [data-testid=chat_input_send_button] 可点击后发送，并清空输入框');
+
+    // 13d. 运行中信号：chat_input_local_break_button
+    assert((await page('window.__DOUBAO_DADDY__.detectRunning()')) === false, '空闲时不应判定运行中');
+    await page('window.__setRealBreak(true)');
+    assert((await page('window.__DOUBAO_DADDY__.detectRunning()')) === true, '出现 chat_input_local_break_button 应判定运行中');
+    await waitFor(async function () {
+      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      return s.master === true && s.running === true && s.autoArmed === true && Object.keys(s.rules).every(function (k) { return s.rules[k]; });
+    }, 6000, '真实运行信号触发自动全开');
+    ok('校准：chat_input_local_break_button 识别为运行中 → 自动全开（autoArmed）');
+    await page('window.__setRealBreak(false)');
+    await waitFor(async function () {
+      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      return s.running === false && s.master === false && s.autoArmed === false;
+    }, 6000, '运行结束自动还原');
+    ok('校准：break 按钮消失（运行结束）→ 自动还原待命');
+
+    // 13e. 模型：真实 Radix 下拉
+    const realScan = await api('POST', '/api/models', { action: 'scan' });
+    assert(realScan.found.indexOf('自动') !== -1 && realScan.found.indexOf('豆包 2.2 Turbo') !== -1 && realScan.found.indexOf('DeepSeek V4.1 Flash') !== -1, '应扫描到真实模型名: ' + JSON.stringify(realScan.found));
+    assert(realScan.found.indexOf('推理强度 自动') === -1, '子菜单入口「推理强度 自动」不应算模型');
+    assert(realScan.found.indexOf('豆包 2.2 Turbo 限时优惠 0.05x') === -1 && realScan.found.indexOf('限时优惠 0.05x') === -1, '模型名应去掉优惠/价格徽标: ' + JSON.stringify(realScan.found));
+    assert(await page('!document.querySelector(".mock-portal-menu")'), '扫描后应自动关闭模型菜单');
+    ok('校准：临时展开 Radix 模型下拉读取 ' + realScan.found.length + ' 个干净模型名（排除子菜单与价格徽标）并关闭菜单');
+
+    const modelList = (await api('GET', '/api/state')).models;
+    const turbo = modelList.find(function (m) { return m.name === '豆包 2.2 Turbo'; });
+    assert(turbo, '模型库应有 豆包 2.2 Turbo');
+    const sw1 = await api('POST', '/api/models', { action: 'test', id: turbo.id });
+    assert(sw1.ok === true && sw1.detail && sw1.detail.ok === true && sw1.detail.picked === '豆包 2.2 Turbo', '切换模型应成功: ' + JSON.stringify(sw1));
+    assert((await page('window.__model')) === '豆包 2.2 Turbo', '页面模型应切换为 豆包 2.2 Turbo');
+    assert(await page('!document.querySelector(".mock-portal-menu")'), '选择后菜单应关闭');
+    const autoM = modelList.find(function (m) { return m.name === '自动'; });
+    const sw2 = await api('POST', '/api/models', { action: 'test', id: autoM.id });
+    assert(sw2.ok === true && (await page('window.__model')) === '自动', '应能切回 自动: ' + JSON.stringify(sw2));
+    const sw3 = await api('POST', '/api/models', { action: 'test', id: autoM.id });
+    assert(sw3.ok === true && sw3.detail && sw3.detail.already === true, '当前已是该模型时应返回 already: ' + JSON.stringify(sw3));
+    ok('校准：switchModel 经 Radix 下拉（pointerdown）切换模型、切回「自动」、已是目标时返回 already');
+
+    // 13f. 授权模式下拉菜单里的「全部允许」不能被误判为授权弹窗自动点击
+    await page('window.__DOUBAO_DADDY__.setAll(true)');
+    await sleep(400);
+    await page('window.__openAuthMenu()');
+    await sleep(1500);
+    const authProbe = await page('window.__DOUBAO_DADDY__.probeAuthDialog()');
+    assert(authProbe === null, '菜单打开时 probeAuthDialog 应为 null: ' + JSON.stringify(authProbe));
+    assert((await page('window.__authPicked')) === 0, '菜单里的「全部允许」不应被自动点击');
+    assert(await page('!!document.querySelector(".mock-portal-menu")'), '用户打开的菜单应保持打开');
+    await page('window.__closeMenus()');
+    await sleep(300);
+    ok('校准：role=menu 下拉项被 dialogContext 排除——授权模式菜单「全部允许」不会被误自动点击');
+
+    // 13g. 真实形态内联终端卡片自动放行
+    await page('document.getElementById("show-inline").click()');
+    await waitFor(async function () { return (await page('window.__inlineAllowed')) === 1; }, 7000, '真实形态内联终端卡片自动允许');
+    assert(!(await page('!!document.getElementById("real-inline-card")')), '内联卡片应被点击允许并移除');
+    await page('window.__DOUBAO_DADDY__.setAll(false)');
+    ok('校准：真实形态内联终端卡片（无 dialog role、按钮带 Ctrl+Enter 后缀）自动允许');
+
+    // 13h. 本地模式回归：注入运行中切换模式生效且保持；只读不改豆包原生存储
+    const storeBefore = await page('JSON.stringify({ mode: localStorage.getItem("mode_select_value"), auth: localStorage.getItem("doubao-authorization-mode"), cloud: localStorage.getItem("client_cloud_config") })');
+    const lm = await page('window.__DOUBAO_DADDY__.diagnose().localMode');
+    assert(lm && lm.hasModeButton === true && lm.modeLabel === '本地电脑' && lm.pendingConfirmChats === 1 && lm.modeSelectValue === '7', 'localMode 诊断应反映真实结构: ' + JSON.stringify(lm));
+    await page('window.__openModeMenu()');
+    assert(await page('(function(){ var it = [].slice.call(document.querySelectorAll(".mock-portal-menu [role=menuitem]")).filter(function(x){ return (x.textContent||"").trim() === "工作 云电脑"; })[0]; if (!it) return false; it.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })); return true; })()'), '模式菜单应有「工作 云电脑」项');
+    assert((await page('window.__mode')) === '云电脑' && (await page('document.querySelector(\'[data-testid="chat_input_action_mode"]\').textContent.trim()')) === '云电脑', '切换模式应生效');
+    await sleep(1500);
+    assert((await page('window.__mode')) === '云电脑' && (await page('document.querySelector(\'[data-testid="chat_input_action_mode"]\').textContent.trim()')) === '云电脑', '模式切换后应保持（多轮注入 tick 不干扰）');
+    const storeAfter = await page('JSON.stringify({ mode: localStorage.getItem("mode_select_value"), auth: localStorage.getItem("doubao-authorization-mode"), cloud: localStorage.getItem("client_cloud_config") })');
+    assert(storeAfter === storeBefore, '注入不得改写豆包原生 localStorage: ' + storeAfter + ' vs ' + storeBefore);
+    const nativeKeys = await page('JSON.stringify(Object.keys(localStorage).filter(function(k){ return k.indexOf("doubao") === 0 && k.indexOf("doubao_daddy_") !== 0; }).sort())');
+    assert(nativeKeys === '["doubao-authorization-mode"]', '除自身 doubao_daddy_* 外不应写入豆包 key: ' + nativeKeys);
+    ok('本地模式回归：注入运行中模式切换生效且保持，未改写豆包原生存储（mode_select_value / doubao-authorization-mode / client_cloud_config）');
 
     const auditFile = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
     assert(fs.existsSync(auditFile), '审计日志应存在');

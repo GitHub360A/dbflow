@@ -1,0 +1,9 @@
+{
+  "version": "1.7.0",
+  "note": "真实豆包 DOM 校准（ProseMirror / 发送按钮 / 运行信号 / Radix 模型下拉）+ 本地模式不可用排查与只读诊断 + 67 项测试全部通过 + 文档清理与 WorkDaddy 逐项对照表",
+  "downloadUrl": "https://a6793302ce80998eb.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.0.zip?sharecode=MVFLZI2GPP",
+  "pageUrl": "https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP",
+  "sha256": "83a5dce96c75cf7c191aa2f476a1c6e150f45e52646cc318f7be7ea9fde33117",
+  "size": 35413835,
+  "releasedAt": "2026-12-19"
+}

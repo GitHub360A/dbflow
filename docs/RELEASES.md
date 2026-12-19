@@ -4,7 +4,9 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
-| v1.6.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.6.2.zip` | 35,342,842 | a6179576aeb4744eb03cb785f7f36f2a9188483f8a6827af63ec96adbe6c12f2 | 移除管理员模式（系统 UAC 弹窗），其余功能全部保留 |\n| v1.6.1 | 2026-12-18 | `DoubaoDaddy-Portable-1.6.1.zip` | 35,347,338 | 6c1ca75e9bf0cceb7f32a660a7f08c2f1f6bcf3fe0c22c64ba20e793dc1944df | 修复管理员模式点「是」后无反应（自动重启旧权限守护进程与豆包） |
+| v1.7.0 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.0.zip` | 35,413,835 | `83a5dce96c75cf7c191aa2f476a1c6e150f45e52646cc318f7be7ea9fde33117` | 真实豆包 DOM 校准 + 本地模式不可用排查与诊断 + 文档清理 |
+| v1.6.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.6.2.zip` | 35,342,842 | `a6179576aeb4744eb03cb785f7f36f2a9188483f8a6827af63ec96adbe6c12f2` | 移除管理员模式（系统 UAC 弹窗），其余功能全部保留 |
+| v1.6.1 | 2026-12-18 | `DoubaoDaddy-Portable-1.6.1.zip` | 35,347,338 | `6c1ca75e9bf0cceb7f32a660a7f08c2f1f6bcf3fe0c22c64ba20e793dc1944df` | 修复管理员模式点「是」后无反应（自动重启旧权限守护进程与豆包） |
 | v1.6.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.6.0.zip` | 35,345,772 | `02eddb72579268a92b8135aaeb2658d37827dd6ce8ca919b198d16888d3d9662` | 桌面端「终端」确认卡片自动放行（Ctrl+Enter） |
 | v1.5.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.5.0.zip` | 35,343,269 | `da1efa8ad3e20a95a18cda214d613091b30bc54f5dca05fd36afe74a3bbe591f` | 管理员模式根治 PowerShell 的 UAC 弹窗 |
 | v1.4.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.4.0.zip` | 35,340,155 | `e7731bf677bcc22bcb21ed1b834ee2ce2c7e01f734cb2d153d3cd0315e2c14ba` | 修复授权弹窗未自动放行 |
@@ -15,7 +17,9 @@
 
 ## 各版本详细说明
 
-- [v1.6.2](releases/v1.6.2.md)\n- [v1.6.1](releases/v1.6.1.md)
+- [v1.7.0](releases/v1.7.0.md)
+- [v1.6.2](releases/v1.6.2.md)
+- [v1.6.1](releases/v1.6.1.md)
 - [v1.6.0](releases/v1.6.0.md)
 - [v1.5.0](releases/v1.5.0.md)
 - [v1.4.0](releases/v1.4.0.md)
@@ -27,7 +31,7 @@
 ## 线上分发（发布页）
 
 - 发布页：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- 当前线上版本：见发布页；v1.6.2 已打包并上线
+- 当前线上版本：v1.6.2（发布页由外部已部署环境托管）；v1.7.0 的站点文件（`doubao-daddy-site/index.html`、`version.json`）与本仓库 `release/DoubaoDaddy-Portable-1.7.0.zip` 已准备好，待原发布环境同步上传。
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
@@ -37,7 +41,7 @@
 
 ```bash
 # Linux / macOS
-sha256sum -c release/SHA256SUMS
+cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.3.0.zip -Algorithm SHA256
+Get-FileHash .\release\DoubaoDaddy-Portable-1.7.0.zip -Algorithm SHA256
 ```

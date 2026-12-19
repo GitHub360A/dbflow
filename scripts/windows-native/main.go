@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.6.2"
+	launcherVersion = "1.7.0"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200

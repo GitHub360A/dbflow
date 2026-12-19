@@ -125,8 +125,8 @@ function runDaemon(port, flags) {
   console.log('');
   console.log('豆包Daddy v' + VERSION + ' 已启动  ·  CDP 端口 ' + port + '  ·  Ctrl+C 停止守护进程');
   console.log('本地 API：' + (daemon.apiBase || ('http://127.0.0.1:' + daemon.apiPort)) + '  ·  面板标签：增强/账号/主题/会话/模型/自动化/电脑/关于/设置');
-  console.log('提示：免打扰默认「全自动」已开启——授权弹窗会自动点「允许」，无需手动操作。');
-  console.log('      在豆包右下角点击机器人按钮可打开面板查看/调整；如需关闭用 doubao-daddy set all off。');
+  console.log('提示：免打扰默认「待命」——检测到任务/项目运行（含等待授权确认）时自动开启放行，结束后自动还原。');
+  console.log('      在豆包右下角点击机器人按钮可打开面板手动开启或调整；关闭用 doubao-daddy set all off。');
   console.log('审计日志：' + path.join(AUDIT_DIR, 'no-disturb.jsonl'));
   console.log('');
   daemon.start().catch(function (e) { console.log('[启动] 异常: ' + e.message); });

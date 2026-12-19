@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>豆包（真实 DOM 结构模拟）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", "Microsoft YaHei", sans-serif; background: #f7f7f8; color: #1d2129; display: flex; min-height: 100vh; }
+  aside { width: 220px; background: #f0f1f3; border-right: 1px solid #e2e4e8; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  [data-testid="conversation-list-v2-item"] { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; height: 32px; padding: 0 8px; border-radius: 10px; font-size: 13px; cursor: pointer; }
+  [data-testid="conversation-list-v2-item"]:hover { background: #e5e6eb; }
+  .conv-title-wrap { min-width: 0; flex: 1; overflow: hidden; }
+  .conv-title { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .conv-badge { font-size: 10px; color: #ff7d00; flex: none; }
+  .conv-hidden-dup { pointer-events: none; position: absolute; opacity: 0; }
+  main { flex: 1; display: flex; flex-direction: column; padding: 16px 24px; gap: 10px; min-width: 0; }
+  .msg-list { flex: none; height: 170px; overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid #e5e6eb; border-radius: 12px; }
+  .msg { font-size: 13px; padding: 6px 10px; border-radius: 8px; }
+  .msg[data-message-role="user"] { align-self: flex-end; background: #e8f0ff; }
+  .msg[data-message-role="assistant"] { align-self: flex-start; background: #f0f1f3; }
+  #input-engine-container { position: relative; border: 1px solid #d9dce2; border-radius: 16px; padding: 10px 12px; background: #fff; display: flex; flex-direction: column; gap: 8px; }
+  .ci-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ci-btn { height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid #e2e4e8; background: #fff; font-size: 12px; cursor: pointer; }
+  [data-testid="chat_input_input"] { width: 100%; min-height: 24px; }
+  .tiptap { outline: none; min-height: 24px; font-size: 14px; white-space: pre-wrap; }
+  [data-testid="chat_input_send_button"] { border: none; border-radius: 50%; background: #1a6dff; color: #fff; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; padding: 0; }
+  [data-testid="chat_input_local_break_button"] { border-radius: 50%; background: #e5e6eb; display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+  .mock-portal-menu { position: fixed; z-index: 5000; min-width: 220px; background: #fff; border: 1px solid #e2e4e8; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.15); padding: 4px; }
+  .mock-portal-menu [role="menuitem"] { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px; border-radius: 8px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+  .mock-portal-menu [role="menuitem"]:hover { background: #f2f3f5; }
+  .model-name { width: max-content; }
+  .model-badge { font-size: 11px; color: #0066ff; margin-left: 8px; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .tools button { font: inherit; cursor: pointer; }
+  #real-inline-card { width: 460px; background: #161b24; color: #e6e9ef; border: 1px solid #2a3240; border-radius: 12px; padding: 12px 14px; font-size: 12px; }
+  #real-inline-card button { border: 1px solid #3c4759; background: #1c2230; color: #e6e9ef; border-radius: 8px; padding: 5px 12px; font-size: 12px; cursor: pointer; }
+  #real-inline-card button.allow { background: #4a90ff; border-color: transparent; color: #fff; }
+</style>
+</head>
+<body>
+  <aside>
+    <button id="new-chat" class="ci-btn">新对话</button>
+    <div data-testid="conversation-list-v2-item" data-conversation-id="38459560120780034">
+      <div class="conv-title-wrap">
+        <span class="conv-title">电话沟通</span>
+        <span class="conv-hidden-dup" aria-hidden="true" style="visibility:hidden">电话沟通电话沟通</span>
+      </div>
+      <span class="conv-badge">待确认</span>
+    </div>
+    <div data-testid="conversation-list-v2-item" data-conversation-id="38459026613659650">
+      <div class="conv-title-wrap">
+        <span class="conv-title">周报整理</span>
+      </div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="msg-list" data-testid="message-list">
+      <div class="msg inner-item-BjaxFt" data-testid="send_message" data-message-role="user"><div data-testid="message_text_content">旧问题：帮我看下日志</div></div>
+      <div class="msg inner-item-BjaxFt" data-testid="receive_message" data-message-role="assistant"><div data-testid="message_text_content">旧回答：已定位到问题。</div></div>
+    </div>
+
+    <div id="input-engine-container" data-testid="chat_input">
+      <div data-testid="chat_input_input">
+        <div class="tiptap ProseMirror" contenteditable="true"></div>
+      </div>
+      <div class="ci-row">
+        <button class="ci-btn" data-testid="upload_file_button" aria-label="上传文件">＋</button>
+        <button class="ci-btn" data-testid="chat_input_action_mode" data-mode-trigger>本地电脑</button>
+        <button class="ci-btn" data-testid="general-agent-skill-button">技能</button>
+        <button class="ci-btn" data-testid="general-agent-plugin-button">插件</button>
+        <button class="ci-btn" aria-label="按需确认" data-auth-trigger>按需确认</button>
+        <button class="ci-btn" data-testid="chat_input_action_model" data-model-trigger>自动</button>
+        <div data-testid="chat_input_local_break_button" style="display:none;width:36px;height:36px"></div>
+        <button data-testid="chat_input_send_button" aria-label="发送" disabled aria-disabled="true" style="width:0;height:0">↑</button>
+      </div>
+    </div>
+
+    <div class="tools">
+      <button id="toggle-real-break">模拟运行中（显示 break 按钮）</button>
+      <button id="show-inline">真实形态内联终端卡片</button>
+      <span id="real-output">等待操作…</span>
+    </div>
+    <div id="real-inline-slot"></div>
+  </main>
+
+  <script>
+    // 只读保护：豆包原生 localStorage key 的种子值（任何时刻都不应被外挂改写）
+    try {
+      if (!localStorage.getItem('__real_mock_seed')) {
+        localStorage.setItem('mode_select_value', '7');
+        localStorage.setItem('doubao-authorization-mode', JSON.stringify({ mode: 'ask_risky', confirmedAlwaysAllow: false }));
+        localStorage.setItem('client_cloud_config', '{}');
+        localStorage.setItem('__real_mock_seed', '1');
+      }
+    } catch (e) { /* ignore */ }
+
+    window.__sentCount = 0;
+    window.__lastSent = '';
+    window.__model = '自动';
+    window.__mode = '本地电脑';
+    window.__modeSwitchCount = 0;
+    window.__authPicked = 0;
+    window.__inlineAllowed = 0;
+    window.__newChats = 0;
+
+    var sendBtn = document.querySelector('[data-testid="chat_input_send_button"]');
+    var breakBtn = document.querySelector('[data-testid="chat_input_local_break_button"]');
+    var modelTrigger = document.querySelector('[data-testid="chat_input_action_model"]');
+    var modeTrigger = document.querySelector('[data-testid="chat_input_action_mode"]');
+    var authTrigger = document.querySelector('[data-auth-trigger]');
+    var ce = document.querySelector('.tiptap.ProseMirror');
+    var msgList = document.querySelector('[data-testid="message-list"]');
+
+    function setSendEnabled(on) {
+      if (on) {
+        sendBtn.removeAttribute('disabled');
+        sendBtn.removeAttribute('aria-disabled');
+        sendBtn.style.width = '36px';
+        sendBtn.style.height = '36px';
+      } else {
+        sendBtn.setAttribute('disabled', '');
+        sendBtn.setAttribute('aria-disabled', 'true');
+        sendBtn.style.width = '0px';
+        sendBtn.style.height = '0px';
+      }
+    }
+
+    // 模拟真实豆包：输入后 60ms（React 异步渲染）发送按钮才从 0×0 变为 36×36 可点击
+    ce.addEventListener('input', function () {
+      clearTimeout(ce.__t);
+      ce.__t = setTimeout(function () {
+        setSendEnabled(((ce.innerText || '').trim()).length > 0);
+      }, 60);
+    });
+
+    function appendMsg(role, text) {
+      var m = document.createElement('div');
+      m.className = 'msg inner-item-BjaxFt';
+      m.setAttribute('data-testid', role === 'user' ? 'send_message' : 'receive_message');
+      m.setAttribute('data-message-role', role);
+      var c = document.createElement('div');
+      c.setAttribute('data-testid', 'message_text_content');
+      c.textContent = text;
+      m.appendChild(c);
+      msgList.appendChild(m);
+      return m;
+    }
+
+    sendBtn.addEventListener('click', function () {
+      if (sendBtn.disabled || sendBtn.getAttribute('aria-disabled') === 'true') return;
+      var text = (ce.innerText || '').trim();
+      if (!text) return;
+      appendMsg('user', text);
+      window.__sentCount++;
+      window.__lastSent = text;
+      ce.textContent = '';
+      ce.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    document.getElementById('new-chat').addEventListener('click', function () {
+      msgList.innerHTML = '';
+      window.__newChats++;
+    });
+
+    // ---- Radix 风格弹层：只响应 pointerdown 打开；点外部 / Esc 关闭 ----
+    var openMenu = null;
+    function closeMenus() {
+      if (openMenu) { openMenu.remove(); openMenu = null; }
+    }
+    window.__closeMenus = closeMenus;
+    function makeMenu(anchor, items, pick) {
+      closeMenus();
+      var m = document.createElement('div');
+      m.className = 'mock-portal-menu';
+      m.setAttribute('role', 'menu');
+      m.setAttribute('data-state', 'open');
+      m.style.left = Math.max(60, Math.round(anchor.getBoundingClientRect().left)) + 'px';
+      m.style.top = Math.max(10, Math.round(anchor.getBoundingClientRect().top) - 8 - items.length * 42) + 'px';
+      items.forEach(function (it, idx) {
+        var el = document.createElement('div');
+        el.setAttribute('role', 'menuitem');
+        el.setAttribute('data-slot', it.sub ? 'dropdown-menu-sub-trigger' : 'dropdown-menu-item');
+        if (it.sub) el.setAttribute('aria-haspopup', 'menu');
+        if (it.html) el.innerHTML = it.html;
+        else el.textContent = it.name;
+        if (it.selected) el.setAttribute('data-model-selected', 'true');
+        el.addEventListener('pointerdown', function (e) {
+          e.preventDefault();
+          if (it.sub) return;
+          pick(it, el);
+          closeMenus();
+        });
+        m.appendChild(el);
+      });
+      document.body.appendChild(m);
+      openMenu = m;
+      return m;
+    }
+    // 关闭：点外部（pointerdown / mousedown）或菜单内 Esc
+    document.addEventListener('pointerdown', function (e) {
+      if (!openMenu) return;
+      if (e.target.closest && e.target.closest('.mock-portal-menu')) return;
+      if (e.target === modelTrigger || e.target === modeTrigger || e.target === authTrigger) return;
+      closeMenus();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeMenus();
+    });
+
+    // ---- 模型菜单（真实豆包结构：名字在 div.w-max.whitespace-nowrap，徽标在右侧 span） ----
+    var MODELS = [
+      { name: '自动', badge: '小额免费' },
+      { name: '豆包 2.2 Turbo', badge: '限时优惠 0.05x' },
+      { name: 'DeepSeek V4.1 Flash', badge: '1214 更新 0.01x' },
+      { name: 'Kimi K3.1 Pro 高速', badge: '1.44x' }
+    ];
+    var modelMenuOpen = false;
+    function modelItemHtml(m) {
+      return '<div class="flex min-w-0 flex-1 items-center gap-6"><span class="w-max whitespace-nowrap model-name">' + m.name + '</span></div>' +
+        '<span class="model-badge">' + m.badge + '</span>';
+    }
+    modelTrigger.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (openMenu && modelMenuOpen) { closeMenus(); modelMenuOpen = false; return; }
+      modelMenuOpen = true;
+      makeMenu(modelTrigger, MODELS.map(function (m) {
+        return { name: m.name, html: modelItemHtml(m), selected: m.name === window.__model };
+      }).concat([{ name: '推理强度 自动', sub: true }]), function (it) {
+        window.__model = it.name;
+        modelTrigger.textContent = it.name;
+        modelMenuOpen = false;
+      });
+    });
+
+    // ---- 模式菜单（对话 / 工作 本地电脑 / 工作 云电脑） ----
+    window.__openModeMenu = function () {
+      makeMenu(modeTrigger, [
+        { name: '对话' },
+        { name: '工作 本地电脑' },
+        { name: '工作 云电脑' }
+      ], function (it) {
+        var short = it.name.replace(/^工作\s*/, '');
+        window.__mode = short;
+        window.__modeSwitchCount++;
+        modeTrigger.textContent = short;
+        modeTrigger.setAttribute('data-mode', short);
+      });
+    };
+    modeTrigger.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (openMenu) { closeMenus(); return; }
+      window.__openModeMenu();
+    });
+
+    // ---- 授权模式菜单（含「全部允许」项：外挂绝不能把它当授权弹窗自动点） ----
+    function authItems() {
+      return [
+        { name: '始终询问', desc: '在本地电脑上编辑外部文件或访问互联网始终询问' },
+        { name: '按需确认', desc: '只针对有风险的操作进行询问' },
+        { name: '全部允许', desc: '不受限制的访问互联网和编辑你电脑上的任何文件' }
+      ];
+    }
+    window.__openAuthMenu = function () {
+      makeMenu(authTrigger, authItems(), function (it) {
+        window.__authPicked++;
+        authTrigger.textContent = it.name;
+        authTrigger.setAttribute('aria-label', it.name);
+      });
+    };
+    authTrigger.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      if (openMenu) { closeMenus(); return; }
+      window.__openAuthMenu();
+    });
+
+    // ---- 运行中信号：真实豆包 chat_input_local_break_button（36×36 停止按钮） ----
+    window.__setRealBreak = function (on) {
+      if (on) {
+        breakBtn.style.display = 'flex';
+        breakBtn.style.width = '36px';
+        breakBtn.style.height = '36px';
+      } else {
+        breakBtn.style.display = 'none';
+      }
+    };
+    document.getElementById('toggle-real-break').addEventListener('click', function () {
+      window.__setRealBreak(breakBtn.style.display === 'none');
+    });
+
+    // ---- 真实形态内联终端确认卡片（无 dialog role、无 fixed、类名哈希、按钮带快捷键后缀） ----
+    document.getElementById('show-inline').addEventListener('click', function () {
+      if (document.getElementById('real-inline-card')) return;
+      var card = document.createElement('div');
+      card.id = 'real-inline-card';
+      card.className = 'index_c0ffee';
+      card.innerHTML =
+        '<div style="font-weight:700;margin-bottom:6px">终端</div>' +
+        '<div style="margin-bottom:8px">是否允许读取并修改 E:\\workbuddy\\电话\\docs\\需求总台账.md 文件？</div>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px">' +
+          '<button id="real-inline-deny">拒绝 esc</button>' +
+          '<button id="real-inline-allow" class="allow">允许一次 Ctrl+Enter</button>' +
+        '</div>';
+      document.getElementById('real-inline-slot').appendChild(card);
+      card.querySelector('#real-inline-deny').addEventListener('click', function () { card.remove(); });
+      card.querySelector('#real-inline-allow').addEventListener('click', function () {
+        card.remove();
+        window.__inlineAllowed++;
+        document.getElementById('real-output').textContent = '内联卡片已允许 ✓';
+      });
+    });
+  </script>
+</body>
+</html>

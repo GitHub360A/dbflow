@@ -1,9 +1,9 @@
-# 豆包Daddy（doubao-daddy）v1.6.2
+# 豆包Daddy（doubao-daddy）v1.7.0
 
 > **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
 
 > 豆包桌面端外挂 · CDP 注入 · 不改官方安装包  
-> 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。
+> 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 ---
 
@@ -55,7 +55,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 安装包均保存在 `release/`，并已上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
 - **校验**：`release/SHA256SUMS`
@@ -92,12 +93,11 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.6.2.zip`（约 34 MB），**解压即用、不装服务、不写注册表、不需要单独装 Node**：
+成品在 `release/DoubaoDaddy-Portable-1.7.0.zip`（约 34 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.6.2.zip 解压后：
-├── Start-DoubaoDaddy.cmd      双击启动（普通模式，调 DoubaoDaddyLauncher.exe）
-├── Start-DoubaoDaddy-Admin.cmd 管理员模式启动（弹一次 UAC；豆包以管理员运行，PowerShell 不再弹 UAC）
+DoubaoDaddy-Portable-1.7.0.zip 解压后：
+├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
 ├── DoubaoDaddyLauncher.exe    Go 原生 GUI 启动器（无黑框，单实例，失败弹窗）
@@ -134,17 +134,7 @@ bash scripts/build-win-portable.sh
 - 需要保留已开豆包、不自动重启时：命令行加 `--no-restart`（此时若端口没开会直接报错退出）。
 - 停止用 `stop`，豆包客户端保持运行；再次 `start` 不会重复拉起。
 
-### PowerShell 的 UAC 弹窗（管理员模式）
-
-豆包做项目时调用 PowerShell，会弹 Windows 的 UAC 确认框（「你要允许此应用对你的设备进行更改吗？」）。**它运行在 Windows 安全桌面，系统刻意不允许任何程序自动点击**，CDP 也够不到。
-
-根治办法是让豆包以管理员权限运行——它调起的 PowerShell 继承管理员令牌，UAC 弹窗从源头不再出现：
-
-1. 完全退出豆包Daddy 与豆包；
-2. 双击 `Start-DoubaoDaddy-Admin.cmd`（管理员模式），在 Windows 弹出的 UAC 里点一次「是」；
-3. 之后正常使用，豆包调用 PowerShell 不再弹 UAC。
-
-面板「电脑」页会显示当前是「管理员 / 普通权限」。不想用管理员权限时照旧用 `Start-DoubaoDaddy.cmd`。
+> 权限说明：豆包Daddy 只以普通用户权限运行，不提供管理员模式、不提权、不触发 UAC。豆包调用 PowerShell 时若出现 Windows 系统 UAC 确认框，属于 Windows 安全桌面（任何程序都无法代点），本工具不处理该项。
 
 #### 找不到豆包客户端（启动失败 exit status 1）
 
@@ -192,13 +182,13 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：55 项
+### 1) 本机端到端（模拟豆包客户端）：67 项
 
 ```bash
 node test/run-mock-test.js
 ```
 
-用本机 Chromium 打开 `test/mock-doubao.html`（带侧边栏会话、输入框、模型选择器、授权弹窗、中断续接按钮的模拟客户端），拉起完整守护进程（CDP 注入 + 本地 API + 自动化引擎），逐项验证：
+用本机 Chromium 打开 `test/mock-doubao.html`（模拟客户端）与 `test/mock-real-doubao.html`（按真实豆包 v2.40.x 探测结果复刻的 DOM：`data-testid` 输入区、ProseMirror、Radix 下拉、`conversation-list-v2-item`、`chat_input_local_break_button`、内联终端卡片），拉起完整守护进程（CDP 注入 + 本地 API + 自动化引擎），逐项验证：
 
 1. 增强自动开启：默认待命（不开）→ 任务/项目开始运行自动全开 → 弹窗自动放行 → 结束自动还原 → 手动全开可行且任务结束保持 → 手动关总开关 → 单规则识别 → autoApprove 兜底 →「确定」按钮 / Shadow DOM 弹窗识别
 2. 面板九标签渲染与切换
@@ -209,11 +199,11 @@ node test/run-mock-test.js
 7. 会话：同步侧边栏 3 条 → 保存当前对话 → 新对话接续 → 分叉按钮创建分支
 8. 账号：备份「工作号 / 私人号」→ 切换后重载还原登录态 → 加密导出（AES-256-GCM）→ 错密码被拒 → 正确密码导入 2 个 →「选择登录方式」对话框（假退出/无痕）+ login API
 9. 自动化：保存/运行/日志、JSON+ZIP 导出、同 ID 导入跳过、仓库发现导入、interval 到点自动触发
-10. 电脑：阻止休眠 / 恢复（systemd-inhibit）；语言切 English；关于页；检查更新（本地更新源检测到新版本并渲染下载入口）；审计日志四类记录
+10. 电脑：阻止休眠 / 恢复；语言切 English；关于页；检查更新（本地更新源检测到新版本并渲染下载入口）；审计日志四类记录
 11. 面板缩放：调整到 560x520 并持久化到 localStorage
 12. 自动关机：电脑页开关/延迟渲染 → 手动倒计时/取消 → 任务完成后自动进入倒计时 → 关闭开关取消 → 0 秒延迟演练触发（dry-run）
-13. 管理员模式：`runtime.elevated` 状态 API → 电脑页状态卡（管理员 / 普通权限）与启动提示
-14. 桌面端授权卡片：内联「终端」卡片（无 dialog role）→ 按钮带「允许一次 Ctrl+Enter」→ 被遮挡时 DOM 直点兜底 → 仅快捷键时 Ctrl+Enter 兜底 → 全部点不动时记录 `auto-allow-failed` 并告警（不误记成功）
+13. 桌面端授权卡片：内联「终端」卡片（无 dialog role）→ 按钮带「允许一次 Ctrl+Enter」→ 被遮挡时 DOM 直点兜底 → 仅快捷键时 Ctrl+Enter 兜底 → 全部点不动时记录 `auto-allow-failed` 并告警（不误记成功）
+14. **真实 DOM 校准回归（12 项）**：重新注入 → 会话列表 `data-conversation-id` 与干净标题（排除隐藏重复 span /「待确认」徽标）→ `data-message-role` 对话读取 → `[data-testid=chat_input_input]` ProseMirror 输入框写入/清空 → 异步等待 `[data-testid=chat_input_send_button]` 出现后发送 → `chat_input_local_break_button` 运行信号触发自动全开/结束还原 → Radix 模型下拉临时展开扫描（去价格徽标、排除「推理强度」子菜单）与 `switchModel` 切换/切回/already → 授权模式菜单「全部允许」不被误判自动点击 → 真实形态内联终端卡片自动允许 → 注入运行中切换模式生效并保持、不改写豆包原生 localStorage
 
 ### 2) 容器化「双机」端到端：8 项
 
@@ -228,30 +218,58 @@ bash test/run-docker-vm-test.sh
 
 验证内容：跨容器 CDP 注入（外挂机 → 客户机调试端口）→ 九标签面板 → 免打扰自动点允许（真实鼠标事件）→ 主题跨机下发 → 账号快照/切换/重载重注入 → 自动化跨机发消息 → 审计落盘。首次运行需构建 `Dockerfile.test`（Node 22 + Chromium，约 2~3 分钟）。
 
-### 3) 在真实豆包上验证（需要你自己机器）
-
-沙箱无法装真实豆包，所以**真实客户端 DOM 还没有实测过**。在装有豆包的 Windows/macOS 上：
+### 3) 在真实豆包上验证（本机实测记录：2026-12-19，豆包 v2.40.20 / Chromium 147）
 
 ```bash
-node bin/doubao-daddy.js start
+node bin/doubao-daddy.js attach --port 9223   # 或 start 自动带起
 node bin/doubao-daddy.js doctor
 ```
 
-然后观察终端是否出现 `[注入] ✓`、`[自动允许] …`，面板是否出现。识别不准时看下面「校准」。
+真机实测结果（Windows，真实豆包已登录、带 `--remote-debugging-port=9223`）：
+
+| 场景 | 结果 | 说明 |
+|---|---|---|
+| 注入两个页面（`doubao://doubao-background` + 对话页），九标签面板 API 可用 | ✅ 已实测 | 日志 `[注入] ✓`，`window.__DOUBAO_DADDY__.ping() === 'pong'` |
+| 会话列表读取 `listConversations()` | ✅ 已实测 | 读到 12 条，`[data-testid="conversation-list-v2-item"][data-conversation-id]`，标题干净 |
+| 对话内容读取 `getTranscript()` | ✅ 已实测 | 当前会话读到 6 条 user/assistant 消息 |
+| 输入框写入 / 读取 / 清空（ProseMirror） | ✅ 已实测 | `setComposerText('校准草稿123')` → 读回一致；清空后发送按钮消失 |
+| 发送按钮识别 | ✅ 已实测（未真发消息） | 写入草稿后 `[data-testid="chat_input_send_button"]` 由 0×0 disabled 变为 36×36 可点击；未点击发送（避免打扰账号），发送流程由模拟页回归覆盖 |
+| 模型扫描 / 切换 / 还原 | ✅ 已实测 | 扫码出 20 个干净模型名（`自动`、`豆包 2.2 Turbo` …），切到 `豆包 2.2 Turbo` 成功，切回 `自动` 成功，菜单自动关闭 |
+| 运行信号判断 `detectRunning()` | ✅ 已实测（空闲 false） / ⚠️ 真机运行中 true 未现场捕获 | 空闲会话 false；待确认会话曾观察到 `chat_input_local_break_button`（36×36）；`true → 自动全开 → 结束还原` 链路由模拟页回归与真机 18:47/19:04 自动放行审计佐证 |
+| 真实内联终端卡片自动放行 | ✅ 已实测 | 审计日志 19:04:14 真实记录：`auto-allow` 规则 autoApprove、按钮「允许一次 Ctrl+Enter」、method=mouse（终端 adb 命令确认卡片） |
+| 本地模式切换（注入运行中） | ✅ 已实测 | 对话 ↔ 工作本地电脑 ↔ 工作云电脑 DOM 合成点击切换成功，等待后保持；注入不改写豆包原生 localStorage |
+| 完整 10 项端到端（真机） | ⚠️ 部分未实测 | 见上表；授权弹窗拒绝分支、账号切换、主题接管、自动化运行、自动关机等未在真实账号上做破坏性实测，标注「未实测」，均有模拟页端到端覆盖 |
+
+> 未实测项绝不虚报：真实账号上的账号切换/退出、自动关机、检查更新下载等未执行，以上表标注为准。
 
 ---
 
-## 校准（真实豆包首次上手）
+## 校准（真实豆包 v2.40.20 已校准，2026-12-19）
 
-1. **确认弹窗在页面 DOM 里**：系统级原生弹窗（麦克风/摄像头权限、Windows UAC）CDP 碰不到，需系统设置里预先授权；Windows UAC 用管理员模式启动豆包消除（见上）。
-2. **按钮文案**：`src/inject.js` 的 `ALLOW_LABELS` / `ALLOW_PREFIX` / `DENY_RE`。
-3. **规则关键词**：`src/inject.js` 的 `KEYWORDS`（按弹窗正文匹配）。
-4. **弹窗容器**：`dialogContext()`（向上 10 层找 `role=dialog/aria-modal/fixed z-index≥20/class 含 dialog|modal|…`）。
-5. **输入框 / 发送按钮**：`findComposer()`（textarea / contenteditable / input）、`findSendButton()`（文案 发送|Send）。
-6. **会话与消息**：`listConversations()`（`[data-conv-id]`、`.conversation-item`、`nav [role=listitem]`）、`getTranscript()`（`[data-message-role]`、`.message-item`）。
-7. **模型选择器**：`scanModels()` / `switchModel()`（`[data-model-trigger]`、`[data-model-name]`、`[role=option]`）。
-8. **中断续接**：`findContinueCandidate()`（文案 继续|继续生成|重试|重新生成|Continue）。
-9. 调完可先跑 `node test/run-mock-test.js` 回归（模拟页选择器与上面一致），再上真机。
+以下选择器/文案均来自真实豆包（Windows 版 2.40.20，Chromium 147）经 CDP `Runtime.evaluate` + `diagnose()` 实测，并已同步进 `src/inject.js` 与 `test/mock-real-doubao.html`、补充第 13 组回归测试：
+
+| 页面元素 | 真实 DOM / 文案 | 代码处理 |
+|---|---|---|
+| 输入区容器 | `[data-testid="chat_input"]`（内含 `[data-testid="chat_input_input"]`，ProseMirror 为 `div.tiptap.ProseMirror[contenteditable="true"]`） | `findComposer()` 优先该选择器；`setComposerText/clearComposer` 实测可用 |
+| 发送按钮 | `[data-testid="chat_input_send_button"]`（`aria-label="发送"`；空输入 0×0 disabled，输入后异步变 36×36 可点） | `findSendButton()` 优先并跳过 disabled；`sendMessage()` 轮询等待 ≤1.2s，超时回退 Enter |
+| 运行中信号 | `[data-testid="chat_input_local_break_button"]`（36×36 svg 停止按钮，无文字；空闲不存在） | 纳入 `detectRunning()` 的 marks 选择器 |
+| 会话列表 | `[data-testid="conversation-list-v2-item"][data-conversation-id]`，标题区有 `aria-hidden="true"` / `visibility:hidden` 的重复副本 span，条目可能带「待确认」徽标 | `listConversations()` 取 `innerText` 首行并去掉尾部徽标，兜底取可见叶子 span |
+| 对话消息 | `[data-testid="send_message"]` / `[data-testid="receive_message"]` 均带 `data-message-role="user|assistant"` | `getTranscript()` 沿用 `[data-message-role]`，真机读到 6 条 |
+| 模型选择器 | 触发按钮 `[data-testid="chat_input_action_model"]`（当前简称「自动」）；菜单 `[role="menu"]` 内 `[role="menuitem"][data-slot="dropdown-menu-item"]`，需 `pointerdown` 才展开；名字在 `div.w-max.whitespace-nowrap`，右侧 span 是「限时优惠 0.05x / 1214 更新 0.01x」徽标；末项 `[data-slot="dropdown-menu-sub-trigger"]`（「推理强度 自动」）是二级菜单入口；`data-model-selected="true"` 标当前模型 | `realPointerClick()` + `visibleModelMenuItems()` + `modelMenuItemName()`；`scanModels()` 临时展开读取后关闭（20 个模型）；`switchModel()` 异步匹配切换 / already |
+| 授权模式菜单 | 本地电脑模式输入区 `button[aria-label="按需确认"]`（或 始终询问/全部允许），下拉含「全部允许」「始终询问」「按需确认」 | `dialogContext()` 对 `role=menu/listbox/menubar` 内按钮直接返回 null，避免把菜单项误当授权弹窗自动点 |
+| 模式按钮 | `[data-testid="chat_input_action_mode"]` 文本为「对话 / 本地电脑 / 云电脑」 | 只读用于 `diagnose().localMode` |
+| 豆包原生存储（只读） | `mode_select_value`、`doubao-authorization-mode`、`client_cloud_config` | 外挂只读不改；回归测试断言三个 key 不变、除 `doubao_daddy_*` 外不写 `doubao*` key |
+| 授权按钮文案 | 内联终端卡片按钮「允许一次 Ctrl+Enter」「拒绝 esc」（无 dialog role、CSS Modules 哈希类名） | 已有 `stripShortcutHint` + 内联卡片上下文识别；真机 19:04:14 实测自动放行成功（method=mouse） |
+| 其他 | 弹窗在 Shadow DOM 内、按钮为纯图标（aria-label=发送/更多/按需确认） | `collectClickables()` 穿透 shadow root；`labelOf()` 取 innerText/aria-label |
+
+### 「本地模式不可用」排查结论（§5.2）
+
+- **注入隔离实测**：注入运行中，通过真实 DOM 合成事件切换「对话 ↔ 工作 本地电脑 ↔ 工作 云电脑」均成功且等待多轮 tick 后保持；`git diff v1.3.0..v1.6.2` 的 `src/inject.js` 变更只有识别/点击逻辑，没有拦截键盘/指针事件、没有改写豆包 localStorage、没有新增全局监听。回归测试第 13h 项固定验证：切换生效并保持、豆包原生三个存储 key 不变。
+- **豆包自身日志证据**：`%LOCALAPPDATA%\Doubao\User Data\sdk_storage\log\saman_frontend_*.log` 在 2026-12-19 12:02:58 / 12:02:59 记录 `actionbar_brief_list_error`（ApiError httpStatus=OK code=710010202 message=系统错误，cid=38459560120780034，该会话侧栏为「待确认」），随即 `actionbar_menu_item_empty_clear` 原因「刷新结果缺少模式选单数据，已清空本地模式配置」，之后 `actionbar_persistent_cache_fallback` restoredModeSelectData:true；此前 12:01:47 还有 `actionbar_brief_list_client_loader_error`（Axios 超时 10000ms）与 `actionbar_mode_select_fallback`。即：**豆包的模式选单来自服务端 actionbar_brief_list 接口，该接口报错/超时且当前会话处于待确认时，豆包前端自己清空了本地模式配置**，不是外挂拦截导致。
+- **处理**：
+  1. 不越界改豆包存储/网络（遵守约束），新增只读诊断 `diagnose().localMode`（`hasModeButton / modeLabel / modeSelectValue / pendingConfirmChats / likelyClearedByDoubao / note`），可在控制台或面板诊断查看当前是否处于待确认/模式按钮缺失状态；
+  2. 真机校准后 `detectRunning()` 能识别 `chat_input_local_break_button`、自动放行内联终端卡片（真机已实测 19:04:14 自动点掉终端确认卡），避免待确认卡片长期滞留触发接口异常；
+  3. 若仍遇到无法切换：先处理当前会话的待确认卡片（点允许/拒绝）或新建会话后再切换；若 `diagnose().localMode.likelyClearedByDoubao` 为 true 或豆包日志再次出现 `actionbar_brief_list_error`，属豆包服务端/账号会话状态问题，需重开豆包或等接口恢复。
 
 ---
 
@@ -262,9 +280,9 @@ node bin/doubao-daddy.js doctor
 3. **会话**：豆包会话是云端数据，无法像 WorkDaddy 那样跨账号同步本地会话数据库；这里做的是页面列表同步 + 内容保存 + 新对话引用接续 + 分支。
 4. **模型**：豆包模型由官方页面提供，没有第三方模型与连通性测试 API，这里做的是模型清单 + 页面选择器匹配切换。
 5. **自动化内「让 AI 创建任务」**：未接（需要模型生成协议），保留手动表单与仓库发现导入。
-6. **真实豆包未实测**：全部测试基于模拟页面与容器化双机环境，真实客户端需按「校准」适配。
-7. **自动更新**：未接入发布源。
-8. **绿色版范围**：按 WorkDaddy Portable 的结构做了 Windows 免安装 ZIP（原生 GUI 启动器 + 内置 Node + Start/Stop）；WorkDaddy 的 `Setup.exe` 安装包、管理员权限降权重启、安装器自动更新未做（便携版也不需要）。
+6. **真机实测范围**：2026-12-19 已在真实豆包 v2.40.20 上完成 DOM 校准与只读/可还原功能实测（见上「在真实豆包上验证」），并实测到真实内联终端卡片自动放行；真实账号上的账号切换、自动关机、发送真实消息等破坏性/打扰性场景未实测（标注「未实测」），由模拟页端到端覆盖。真实豆包后续版本若改 DOM，请按「校准」表更新选择器。
+7. **自动更新**：只做检查更新（真实联网读取发布页 `version.json`，8 秒超时，失败明确告警 + 提示手动下载），未做静默自动下载安装。
+8. **绿色版范围**：按 WorkDaddy Portable 的结构做了 **Windows 普通权限** 免安装 ZIP（原生 GUI 启动器 + 内置 Node 22 + Start/Stop）；不提供任何管理员模式 / UAC 提权逻辑；WorkDaddy 的 `Setup.exe` 安装包、macOS DMG、Linux DEB、多品牌支持与安装器自动更新未做。
 
 ---
 
@@ -298,24 +316,25 @@ doubao-daddy/
 │   └── zip.js                  极简 ZIP 打包（任务导出）
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
-│   ├── run-mock-test.js        本机全功能端到端（55 项）
+│   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
+│   ├── run-mock-test.js        本机全功能端到端（67 项，含第 13 组真实 DOM 校准回归）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
 │   └── run-docker-vm-test.sh   容器化双机测试脚本（8 项）
 ├── Dockerfile.test             测试镜像（Node 22 + Chromium）
 ├── scripts/
-│   ├── Start-DoubaoDaddy.cmd   绿色版启动入口（普通模式）
-│   ├── Start-DoubaoDaddy-Admin.cmd 绿色版启动入口（管理员模式，消除 PowerShell 的 UAC 弹窗）
+│   ├── Start-DoubaoDaddy.cmd   绿色版启动入口（普通权限）
 │   ├── Stop-DoubaoDaddy.cmd    绿色版停止入口
-│   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗 / --stop-lifecycle）
+│   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗）
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.6.2.zip   绿色版成品（每个版本均保留）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.0.zip   绿色版成品（每个版本均保留，不覆盖不删除）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
+│   ├── WORKDADDY-COMPARISON.md WorkDaddy 功能逐项对照（对应实现 / 等价替代 / 不适用）
 │   ├── releases/vX.Y.Z.md      单版本 Release Notes
 │   └── GITHUB_PUBLISH.md       发布到 GitHub 的步骤与检查清单
 ├── CHANGELOG.md                全版本更新日志
