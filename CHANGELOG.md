@@ -2,6 +2,13 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.7.3 — 2026-12-19 · 修复停止脚本 + 退出零残留清理
+
+- **修复 `Stop-DoubaoDaddy.cmd` 停止失败**：批处理 `--app-dir "%~dp0"` 末尾反斜杠转义引号，导致启动器参数解析失败并提示无法停止；改为 `--stop-lifecycle`（启动器默认使用自身所在目录），`main.go` 增加路径异常时回退到启动器目录的容错。
+- **退出零残留清理**：`daemon.stopGraceful()` 退出前对所有已注入页面执行 `teardown()`（移除面板宿主、输入框增强条、快捷语菜单、分叉按钮、页面/主题样式、壁纸，清空定时器与监听器并删除 `window.__DOUBAO_DADDY__`），随后关闭 CDP 与本地 API 端口、恢复休眠抑制、取消挂起关机倒计时并删除 `daemon.json`；`/api/shutdown` 与 `SIGINT`/`SIGTERM` 统一走优雅清理，带 1.2 秒兜底超时。
+- **测试**：新增第 17 组「优雅退出清理」，端到端 **88 → 89 项**全部通过；发布包实测全新解压 → 启动 → `Stop-DoubaoDaddy.cmd` 停止 → API 关闭、页面注入清空、`daemon.json` 删除 → 解压目录可直接删除。测试结束时同步清理临时数据目录。
+- 产物：`release/DoubaoDaddy-Portable-1.7.3.zip`，35,424,519 字节，SHA-256 `43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25`。
+
 ## v1.7.2 — 2026-12-19 · 豆包在后台（非前台/被遮挡/最小化）也能自动授权 + 任务中断自动续接
 
 - **后台自动授权增强**：页面侧候选对象附带 `background` 标记（`document.visibilityState === "hidden"`）；守护进程在页面处于后台时**优先 DOM 直点**（`clickAllowCandidateDom()`，不依赖坐标鼠标事件与窗口焦点），随后仍保留 CDP 真实鼠标、Ctrl+Enter 三级兜底；页面在前台保持「鼠标 → DOM → Ctrl+Enter」顺序。审计 `auto-allow` 记录 `method` 与 `background`。

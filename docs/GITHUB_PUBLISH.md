@@ -4,10 +4,11 @@
 
 - 仓库：**https://github.com/GitHub360A/doubao-daddy**（**private 私密仓库**，默认分支 `main`）
 - Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
-- 发布页（当前线上 v1.7.2）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
+- 发布页（当前线上 v1.7.3）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
+| v1.7.3 | DoubaoDaddy-Portable-1.7.3.zip | 35,424,519 |
 | v1.7.2 | DoubaoDaddy-Portable-1.7.2.zip | 35,423,801 |
 | v1.7.1 | DoubaoDaddy-Portable-1.7.1.zip | 35,423,009 |
 | v1.7.0 | DoubaoDaddy-Portable-1.7.0.zip | 35,413,835 |

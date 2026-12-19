@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.7.2"
+	launcherVersion = "1.7.3"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -387,6 +387,12 @@ func main() {
 		return
 	}
 	if hasArg("--stop-lifecycle") {
+		// 容错：--app-dir 参数缺失或路径异常时回退到启动器自身所在目录
+		if _, e1 := os.Stat(bundledNode(appDir)); e1 != nil {
+			if d, err := executableDir(); err == nil {
+				appDir = d
+			}
+		}
 		os.Exit(runStop(appDir, data))
 	}
 

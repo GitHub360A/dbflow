@@ -784,6 +784,36 @@ class Daemon {
     return begin.then(() => { loop(); return this; });
   }
 
+  /** 停止前先让各已注入页面执行 teardown：移除面板 / 定时器 / 监听器 / 注入样式，页面不留外挂痕迹 */
+  async teardownPages() {
+    const jobs = [];
+    for (const conn of this.conns.values()) {
+      jobs.push((async () => {
+        try {
+          if (conn.injected) {
+            await conn.cdp.evaluate(
+              'window.__DOUBAO_DADDY__ && typeof window.__DOUBAO_DADDY__.teardown === "function" ? window.__DOUBAO_DADDY__.teardown() : null'
+            );
+            conn.injected = false;
+          }
+        } catch (e) { /* 页面可能已关闭或跳转，忽略 */ }
+      })());
+    }
+    if (!jobs.length) return;
+    await Promise.race([
+      Promise.allSettled(jobs),
+      new Promise((resolve) => setTimeout(resolve, 800))
+    ]);
+  }
+
+  /** 优雅退出：先清理页面注入，再关闭连接、API、休眠抑制并删除 daemon.json */
+  async stopGraceful() {
+    if (this.stopping || this.stopped) return;
+    this.stopping = true;
+    try { await this.teardownPages(); } catch (e) { /* ignore */ }
+    this.stop();
+  }
+
   stop() {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);

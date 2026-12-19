@@ -12,11 +12,11 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.7.2';
+const VERSION = '1.7.3';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.7.2';
+  var VERSION = '1.7.3';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -2343,8 +2343,17 @@ function pageSide(cfg) {
       try { if (phraseMenu) { phraseMenu.remove(); phraseMenu = null; } } catch (e) { /* ignore */ }
       try { if (composerBar) { composerBar.remove(); composerBar = null; } } catch (e) { /* ignore */ }
       try { var pm = document.getElementById('doubao-daddy-phrase-menu'); if (pm) pm.remove(); } catch (e) { /* ignore */ }
+      try {
+        var fbs = document.querySelectorAll('.dd-fork-btn');
+        for (var j = 0; j < fbs.length; j++) fbs[j].remove();
+      } catch (e) { /* ignore */ }
+      try { var pgs = document.getElementById('doubao-daddy-page-style'); if (pgs) pgs.remove(); } catch (e) { /* ignore */ }
+      try { var ths = document.getElementById('doubao-daddy-theme'); if (ths) ths.remove(); } catch (e) { /* ignore */ }
+      try { var wps = document.getElementById('doubao-daddy-wallpaper'); if (wps) wps.remove(); } catch (e) { /* ignore */ }
+      try { document.documentElement.classList.remove('dd-theme'); } catch (e) { /* ignore */ }
       try { document.documentElement.classList.remove('dd-resizing'); } catch (e) { /* ignore */ }
       try { host.remove(); } catch (e) { /* ignore */ }
+      try { delete window.__DOUBAO_DADDY__; } catch (e) { window.__DOUBAO_DADDY__ = null; }
       return true;
     },
     getState: function () {

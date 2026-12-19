@@ -133,8 +133,12 @@ function runDaemon(port, flags) {
 
   const bye = function () {
     console.log('\n[退出] 守护进程已停止（豆包客户端保持运行）');
-    daemon.stop();
-    process.exit(0);
+    const fallback = setTimeout(function () { process.exit(0); }, 1200);
+    if (fallback.unref) fallback.unref();
+    Promise.resolve()
+      .then(function () { return daemon.stopGraceful ? daemon.stopGraceful() : daemon.stop(); })
+      .catch(function () { try { daemon.stop(); } catch (e) { /* ignore */ } })
+      .finally(function () { clearTimeout(fallback); process.exit(0); });
   };
   process.on('SIGINT', bye);
   process.on('SIGTERM', bye);

@@ -144,8 +144,10 @@ class ApiServer {
     if (p === '/api/shutdown' && req.method === 'POST') {
       send(200, { ok: true, stopping: true });
       setTimeout(function () {
-        try { if (self.daemon) self.daemon.stop(); } catch (e) { /* ignore */ }
-        process.exit(0);
+        Promise.resolve()
+          .then(function () { if (self.daemon) return self.daemon.stopGraceful ? self.daemon.stopGraceful() : self.daemon.stop(); })
+          .catch(function () { /* ignore */ })
+          .finally(function () { process.exit(0); });
       }, 30);
       return;
     }

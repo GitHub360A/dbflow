@@ -127,6 +127,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     try { pageServer.close(); } catch (e) { /* ignore */ }
     try { repoServer.close(); } catch (e) { /* ignore */ }
     try { updateServer.close(); } catch (e) { /* ignore */ }
+    try { fs.rmSync(HOME_DIR, { recursive: true, force: true }); } catch (e) { /* ignore */ }
   }
   process.on('exit', cleanup);
 
@@ -1095,6 +1096,20 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       try { await page('window.__DOUBAO_DADDY__.setAll(false)'); } catch (e) { /* ignore */ }
       try { await api('POST', '/api/enhance', { patch: { autoContinue: false } }); } catch (e) { /* ignore */ }
     }
+
+    console.log('\n[17] 优雅退出清理（无残留）');
+    await page('window.__DOUBAO_DADDY__.openPanel(); true');
+    assert(await page('!!document.getElementById("doubao-daddy-host")'), '退出前注入面板宿主应存在');
+    await daemon.stopGraceful();
+    await sleep(180);
+    const leftRaw = await page('JSON.stringify({hosts:document.querySelectorAll("#doubao-daddy-host").length,api:typeof window.__DOUBAO_DADDY__,pageStyle:!!document.getElementById("doubao-daddy-page-style"),themeStyle:!!document.getElementById("doubao-daddy-theme"),wall:!!document.getElementById("doubao-daddy-wallpaper"),phrase:!!document.getElementById("doubao-daddy-phrase-menu"),fork:document.querySelectorAll(".dd-fork-btn").length,cls:document.documentElement.className})');
+    const left = JSON.parse(leftRaw);
+    assert(left.hosts === 0 && left.api === 'undefined' && !left.pageStyle && !left.themeStyle && !left.wall && !left.phrase && left.fork === 0 && left.cls.indexOf('dd-theme') === -1 && left.cls.indexOf('dd-resizing') === -1, '退出后页面应清理全部注入痕迹: ' + leftRaw);
+    assert(!store.daemonInfo(), '退出后应删除 daemon.json');
+    let apiDown = false;
+    try { await fetch('http://127.0.0.1:' + API_PORT + '/api/health', { signal: AbortSignal.timeout(800) }); } catch (e) { apiDown = true; }
+    assert(apiDown, '退出后本地 API 端口应关闭');
+    ok('优雅退出清理：页面面板/样式/分叉按钮全部移除且 API 关闭、daemon.json 删除');
 
     console.log('\n全部通过 ✓（共 ' + passed + ' 项）');
     process.exit(0);

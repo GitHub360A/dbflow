@@ -7,7 +7,7 @@ if not exist "%~dp0DoubaoDaddyLauncher.exe" (
   pause
   exit /b 1
 )
-"%~dp0DoubaoDaddyLauncher.exe" --stop-lifecycle --app-dir "%~dp0"
+"%~dp0DoubaoDaddyLauncher.exe" --stop-lifecycle
 if errorlevel 1 (
   echo ERROR: Could not stop this package's DoubaoDaddy daemon. Retry or reboot.
   pause
