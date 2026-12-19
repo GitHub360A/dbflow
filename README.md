@@ -1,6 +1,6 @@
 # 豆包Daddy（doubao-daddy）v1.7.4
 
-> **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
+[![version](https://img.shields.io/badge/version-v1.7.4-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-90%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆包桌面端外挂 · CDP 注入 · 不改官方安装包  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
@@ -64,6 +64,7 @@
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
 - **校验**：`release/SHA256SUMS`
+- **开源许可**：[MIT License](LICENSE)
 
 ## 环境要求
 
@@ -346,8 +347,16 @@ doubao-daddy/
 │   ├── WORKDADDY-COMPARISON.md WorkDaddy 功能逐项对照（对应实现 / 等价替代 / 不适用）
 │   ├── releases/vX.Y.Z.md      单版本 Release Notes
 │   └── GITHUB_PUBLISH.md       发布到 GitHub 的步骤与检查清单
+├── LICENSE                     MIT 开源许可证
+├── .gitattributes              文本换行与二进制属性
 ├── CHANGELOG.md                全版本更新日志
 ├── USER_PREFERENCES.md         协作约定（回复附下载链接、保留历史版本）
 ├── package.json
 └── README.md
 ```
+
+---
+
+## 许可证
+
+本项目采用 [MIT License](LICENSE)。豆包Daddy 是第三方本地效率工具，与字节跳动无关联；豆包客户端及其相关商标、内容的权利归其权利人所有。

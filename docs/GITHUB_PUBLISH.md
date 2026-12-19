@@ -2,7 +2,9 @@
 
 ## 已发布状态（2026-12-19）
 
-- 仓库：**https://github.com/GitHub360A/doubao-daddy**（**private 私密仓库**，默认分支 `main`）
+- 仓库：**https://github.com/GitHub360A/doubao-daddy**（**public 公开仓库**，默认分支 `main`，MIT 许可证）
+- 主页 / 在线发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
+- 仓库简介：豆包Daddy —— 豆包桌面端 CDP 注入外挂（免打扰授权 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑），Windows 绿色便携版
 - Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
 - 发布页（当前线上 v1.7.4）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
 

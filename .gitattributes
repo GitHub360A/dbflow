@@ -1,0 +1,16 @@
+# 文本换行约定（仓库内统一 LF，Windows 检出按需转换）
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.command text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+
+# 二进制产物
+*.zip binary
+*.exe binary
+*.png binary
+*.ico binary
+*.jpg binary
+*.woff2 binary
