@@ -1,6 +1,6 @@
 {
   "name": "doubao-daddy",
-  "version": "1.7.3",
+  "version": "1.7.4",
   "description": "豆包Daddy — 豆包桌面端外挂（CDP 注入）：免打扰授权 + 账号/主题/会话/模型/自动化/电脑等全套增强",
   "bin": {
     "doubao-daddy": "bin/doubao-daddy.js"

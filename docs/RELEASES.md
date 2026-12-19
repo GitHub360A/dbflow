@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.7.4 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.4.zip` | 35,425,260 | `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8` | 修复豆包守护误判（调试端口优先检测，tasklist 不可用不再误报） |
 | v1.7.3 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.3.zip` | 35,424,519 | `43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25` | 修复停止脚本 + 退出零残留清理（页面注入全移除、目录可直接删除） |
 | v1.7.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.2.zip` | 35,423,801 | `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e` | 后台（非前台/被遮挡/最小化）自动授权 + 任务中断自动续接 |
 | v1.7.1 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.1.zip` | 35,423,009 | `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4` | 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护 |
@@ -20,6 +21,7 @@
 
 ## 各版本详细说明
 
+- [v1.7.4](releases/v1.7.4.md)
 - [v1.7.3](releases/v1.7.3.md)
 - [v1.7.2](releases/v1.7.2.md)
 - [v1.7.1](releases/v1.7.1.md)
@@ -37,7 +39,7 @@
 ## 线上分发（发布页）
 
 - 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- 当前线上版本：v1.7.3（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
+- 当前线上版本：v1.7.4（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
@@ -49,5 +51,5 @@
 # Linux / macOS
 cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.7.3.zip -Algorithm SHA256
+Get-FileHash .\release\DoubaoDaddy-Portable-1.7.4.zip -Algorithm SHA256
 ```

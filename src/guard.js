@@ -13,8 +13,39 @@
  *   - 普通权限拉起（detached spawn），不涉及管理员/UAC
  */
 
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const discover = require('./discover');
+
+/**
+ * 进程名回退检测（仅当调试端口不可达时使用）。
+ * Windows 上优先异步 execFile，避免 tasklist 在隐藏窗口/受限环境卡住时阻塞守护进程事件循环；
+ * 其余平台沿用 discover.isProcessRunning（兼容 DOUBAO_CLOSE_ALIAS 测试别名）。
+ */
+function processRunningFallback() {
+  if (process.platform !== 'win32') {
+    try { return !!discover.isProcessRunning(); } catch (e) { return false; }
+  }
+  return new Promise(function (resolve) {
+    execFile('tasklist', ['/FI', 'IMAGENAME eq Doubao.exe', '/NH'], { encoding: 'utf8', timeout: 2500, windowsHide: true }, function (err, stdout) {
+      if (err && !stdout) return resolve(false);
+      resolve(/doubao\.exe/i.test(String(stdout || '')));
+    });
+  });
+}
+
+/**
+ * 默认豆包在线检测：
+ *   1) 先探测调试端口 /json/version —— 豆包在运行且带着调试端口时必然可达，
+ *      不依赖 tasklist/子进程（隐藏窗口、受限环境、安全软件拦截 tasklist 时也准确）；
+ *   2) 端口不可达时再回退进程名检测（覆盖用户手动启动、未带调试端口的情况）。
+ */
+async function defaultCheck(port) {
+  try {
+    const res = await fetch('http://127.0.0.1:' + port + '/json/version', { signal: AbortSignal.timeout(900) });
+    if (res.ok) return true;
+  } catch (e) { /* 端口不可达，回退进程检测 */ }
+  try { return await processRunningFallback(); } catch (e) { return false; }
+}
 
 class DoubaoGuard {
   constructor(opts) {
@@ -29,7 +60,8 @@ class DoubaoGuard {
     this.now = opts.now || function () { return Date.now(); };
 
     this.isEnabled = opts.isEnabled || function () { return false; };
-    this.checkFn = opts.checkFn || function () { return discover.isProcessRunning(); };
+    const checkPort = this.port;
+    this.checkFn = opts.checkFn || function () { return defaultCheck(checkPort); };
     this.findFn = opts.findFn || function () { return discover.findApp(); };
     this.launchFn = opts.launchFn || function (appPath, args) {
       const child = spawn(appPath, args, {
@@ -87,6 +119,7 @@ class DoubaoGuard {
     if (running) {
       this.downCount = 0;
       this.lastUpAt = now;
+      this.lastError = '';
       return this.status();
     }
 

@@ -1,4 +1,4 @@
-# 豆包Daddy（doubao-daddy）v1.7.3
+# 豆包Daddy（doubao-daddy）v1.7.4
 
 > **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
 
@@ -59,7 +59,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
@@ -97,10 +97,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.7.3.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DoubaoDaddy-Portable-1.7.4.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.7.3.zip 解压后：
+DoubaoDaddy-Portable-1.7.4.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
@@ -186,7 +186,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：89 项
+### 1) 本机端到端（模拟豆包客户端）：90 项
 
 ```bash
 node test/run-mock-test.js
@@ -209,7 +209,7 @@ node test/run-mock-test.js
 12b. 关机增强版：电脑页动作/场景控件渲染 → 5 种动作命令映射 → 新字段保存 → 空闲超时 / 一次性定时 / 每日定时 / waitForIdle 延后 / 新任务取消 / 页面任务结束边沿 / 多动作演练触发与来源记录
 13. 桌面端授权卡片：内联「终端」卡片（无 dialog role）→ 按钮带「允许一次 Ctrl+Enter」→ 被遮挡时 DOM 直点兜底 → 仅快捷键时 Ctrl+Enter 兜底 → 全部点不动时记录 `auto-allow-failed` 并告警（不误记成功）
 14. **真实 DOM 校准回归（15 项）**：重新注入 → 会话列表 `data-conversation-id` 与干净标题（排除隐藏重复 span /「待确认」徽标）→ `data-message-role` 对话读取 → `[data-testid=chat_input_input]` ProseMirror 输入框写入/清空 → 异步等待 `[data-testid=chat_input_send_button]` 出现后发送 → `chat_input_local_break_button` 运行信号触发自动全开/结束还原 → Radix 模型下拉临时展开扫描（去价格徽标、排除「推理强度」子菜单）与 `switchModel` 切换/切回/already → 授权模式菜单「全部允许」不被误判自动点击 → 真实形态内联终端卡片自动允许 → 注入运行中切换模式生效并保持、不改写豆包原生 localStorage → **真实「新对话 Ctrl Shift K」按钮识别并发送** → **同版本热注入幂等 + 旧版带 `teardown()` 同页清理升级** → **旧版无 `teardown()` 时守护进程自动刷新页面并注入新版**
-15. **豆包状态检查与自动开启（5 项）**：开关 API 与状态展示 → 电脑页状态与「立即检查豆包状态」按钮 → 豆包守护连续 2 次关闭才拉起（带 `--remote-debugging-port` 参数 + 审计）→ 检测间隔节流 / 冷却期不重复拉起 / 运行恢复复位 → 开关关闭不拉起 / 找不到路径与启动异常记录失败
+15. **豆包状态检查与自动开启（6 项）**：开关 API 与状态展示 → 电脑页状态与「立即检查豆包状态」按钮 → 豆包守护连续 2 次关闭才拉起（带 `--remote-debugging-port` 参数 + 审计）→ 检测间隔节流 / 冷却期不重复拉起 / 运行恢复复位 → 开关关闭不拉起 / 找不到路径与启动异常记录失败 → **默认检测优先探测调试端口**（模拟调试端口可达即判定运行中，不依赖 `tasklist`）
 16. **后台（非前台）自动授权与自动续接（2 项）**：模拟豆包页切到后台标签（`visibilityState=hidden`）→ 授权弹窗仍被自动放行（审计 `background=true`、`method=dom`）→ 任务中断「继续生成」仍被自动续接（审计 `background=true`、`method=dom`）
 17. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DOUBAO_DADDY__`，`daemon.json` 删除、本地 API 端口关闭
 
@@ -326,7 +326,7 @@ doubao-daddy/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（89 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接与退出清理）
+│   ├── run-mock-test.js        本机全功能端到端（90 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接与退出清理）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
@@ -339,7 +339,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.3.zip   绿色版成品（每个版本均保留，不覆盖不删除）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.4.zip   绿色版成品（每个版本均保留，不覆盖不删除）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

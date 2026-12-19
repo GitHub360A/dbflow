@@ -1,9 +1,9 @@
 {
-  "version": "1.7.3",
-  "note": "修复 Stop-DoubaoDaddy.cmd 停止失败 + 退出零残留清理：页面注入全移除、API/daemon.json 释放、解压目录可直接删除；含后台自动授权/续接、新对话修复、热升级、关机增强版、豆包状态守护；89 项测试全部通过",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.3.zip?sharecode=EUEJPZPSTN",
+  "version": "1.7.4",
+  "note": "修复豆包守护误判：默认检测优先探测调试端口，tasklist 不可用/超时不再误报豆包已关闭；含退出零残留清理、停止脚本修复、后台自动授权/续接、关机增强版；90 项测试全部通过",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.4.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25",
-  "size": 35424519,
+  "sha256": "3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8",
+  "size": 35425260,
   "releasedAt": "2026-12-19"
 }

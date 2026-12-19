@@ -12,11 +12,11 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.7.3';
+const VERSION = '1.7.4';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.7.3';
+  var VERSION = '1.7.4';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {

@@ -2,6 +2,12 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.7.4 — 2026-12-19 · 修复豆包守护误判（调试端口优先检测）
+
+- **修复豆包状态守护在隐藏窗口 / 受限环境误判「豆包已关闭」**：此前默认检测只依赖 `tasklist`，在隐藏窗口启动的守护进程里 `tasklist` 可能超时（ETIMEDOUT）或权限失败，导致豆包实际在线却报告 `running:false` 并持续累计 `downCount`。现在默认检测先探测 `http://127.0.0.1:<端口>/json/version`，可达即判定豆包运行中（不依赖子进程）；仅在端口不可达时才回退进程名检测，且 Windows 回退改为异步 `tasklist`（2.5 秒超时）避免阻塞事件循环。检测到运行中时同步清零 `lastError`。
+- **测试**：新增「豆包守护：默认检测优先探测调试端口（tasklist 不可用也不误判）」用例，端到端 **89 → 90 项**全部通过；真机（真实豆包 + 调试端口 9222）验证默认检测 `running:true`、`lastError` 为空。
+- 产物：`release/DoubaoDaddy-Portable-1.7.4.zip`，35,425,260 字节，SHA-256 `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8`。
+
 ## v1.7.3 — 2026-12-19 · 修复停止脚本 + 退出零残留清理
 
 - **修复 `Stop-DoubaoDaddy.cmd` 停止失败**：批处理 `--app-dir "%~dp0"` 末尾反斜杠转义引号，导致启动器参数解析失败并提示无法停止；改为 `--stop-lifecycle`（启动器默认使用自身所在目录），`main.go` 增加路径异常时回退到启动器目录的容错。

@@ -1043,6 +1043,25 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(gAudits.some(function (e) { return e.type === 'doubao-auto-restart-failed' && e.reason === 'launch-error'; }), '启动异常应写失败审计');
     ok('豆包守护：开关关闭不拉起 / 找不到路径与启动异常均记录失败并可恢复');
 
+    // 默认检测路径（不注入 checkFn）：调试端口可达即判定运行中，不依赖 tasklist/子进程
+    {
+      const httpMod = require('http');
+      const probeSrv = httpMod.createServer(function (req, res) {
+        if (req.url === '/json/version') { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"Browser":"Mock/1.0"}'); return; }
+        res.writeHead(404); res.end();
+      });
+      await new Promise(function (resolve) { probeSrv.listen(0, '127.0.0.1', resolve); });
+      const probePort = probeSrv.address().port;
+      try {
+        const realGuard = new DoubaoGuard({ port: probePort, intervalMs: 5000, downThreshold: 2 });
+        const rgs = await realGuard.tick(true);
+        assert(rgs.running === true && rgs.downCount === 0 && rgs.lastError === '', '调试端口可达时默认检测应判定运行中: ' + JSON.stringify(rgs));
+        ok('豆包守护：默认检测优先探测调试端口（tasklist 不可用也不误判）');
+      } finally {
+        await new Promise(function (resolve) { probeSrv.close(resolve); });
+      }
+    }
+
     /* ---------- 15. 后台（非前台/被遮挡/最小化）自动授权与自动续接 ---------- */
     console.log('\n[15] 豆包页面在后台（非前台）也能自动授权与自动续接');
     let bgTab = null;
