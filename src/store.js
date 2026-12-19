@@ -57,7 +57,7 @@ function today() {
 
 function defaults() {
   return {
-    config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false, emergencyPaused: false },
+    config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false },
     enhance: {
       autoContinue: false,
       sessionFork: false,
@@ -97,6 +97,8 @@ function mergeDefaults(db) {
   ['config', 'enhance', 'theme', 'power', 'usage', 'about'].forEach(function (k) {
     out[k] = Object.assign({}, d[k], (db && db[k]) || {});
   });
+  // v1.8.2 起移除「紧急暂停」功能：清理旧版本残留的持久化字段
+  if (out.config && 'emergencyPaused' in out.config) delete out.config.emergencyPaused;
   out.usage.day = out.usage.day || today();
   if (out.usage.day !== today()) {
     out.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 };

@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.1';
+const VERSION = '1.8.2';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.1';
+  var VERSION = '1.8.2';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -190,8 +190,7 @@ function pageSide(cfg) {
     { type: 'auto-allow-failed', zh: '放行失败', en: 'Allow failed' },
     { type: 'auto-continue', zh: '续接', en: 'Continue' },
     { type: 'auto-continue-failed', zh: '续接失败', en: 'Continue failed' },
-    { type: 'uac-pending', zh: 'UAC', en: 'UAC' },
-    { type: 'panic-pause', zh: '紧急暂停', en: 'Paused' }
+    { type: 'uac-pending', zh: 'UAC', en: 'UAC' }
   ];
   function auditTypeLabel(t) {
     var d = AUDIT_TYPES[t];
@@ -256,8 +255,6 @@ function pageSide(cfg) {
     '.dd-hbtns{display:flex;align-items:center;gap:2px;flex:none;}',
     '.dd-hbtn{border:none;background:transparent;color:var(--dd-mut);font-size:.95em;cursor:pointer;padding:2px 5px;border-radius:6px;line-height:1.4;font-family:inherit;}',
     '.dd-hbtn:hover{background:var(--dd-hover);color:var(--dd-txt);}',
-    '.dd-hbtn.dd-emg{color:var(--dd-warn-t);background:var(--dd-warn-bg);font-size:.86em;padding:2px 6px;}',
-    '.dd-hbtn.dd-emg.on{background:var(--dd-accent);color:#fff;}',
     '.dd-hbtn:focus-visible,.dd-btn:focus-visible,.dd-tab:focus-visible,.dd-subtab:focus-visible,.dd-chip:focus-visible,.dd-fab:focus-visible,.dd-inp:focus-visible{outline:2px solid var(--dd-focus);outline-offset:1px;}',
     '.dd-alert{display:none;align-items:center;gap:6px;padding:6px 10px;font-size:.86em;line-height:1.45;border-bottom:1px solid var(--dd-line);flex:none;}',
     '.dd-alert.show{display:flex;}',
@@ -1295,7 +1292,6 @@ function pageSide(cfg) {
       candStillThere: (function () { try { return allowCandidateStillThere(); } catch (e) { return false; } })(),
       allowStuck: state.stats.allowStuck || 0,
       block: state.block.slice(),
-      paused: isPaused(),
       uacPending: uacInfo().pending,
       scanned: scanned.slice(0, 40),
       scannedCount: scanned.length,
@@ -1608,21 +1604,16 @@ function pageSide(cfg) {
   var headPills = mk('div', 'dd-pills');
   headPills.setAttribute('data-el', 'pills');
   var hbtns = mk('div', 'dd-hbtns');
-  var pauseBtn = mk('button', 'dd-hbtn dd-emg', '⏸');
-  pauseBtn.setAttribute('data-act', 'emg-toggle');
-  pauseBtn.setAttribute('title', L('紧急暂停：关闭自动授权/续接并取消关机倒计时', 'Emergency pause: stop auto-allow / auto-continue and cancel power countdown'));
-  pauseBtn.setAttribute('aria-label', L('紧急暂停', 'Emergency pause'));
   var closeBtn = mk('button', 'dd-hbtn dd-close', '✕');
   closeBtn.setAttribute('title', L('收起面板 (Esc)', 'Close panel (Esc)'));
   closeBtn.setAttribute('aria-label', L('收起面板', 'Close panel'));
-  hbtns.appendChild(pauseBtn);
   hbtns.appendChild(closeBtn);
   head.appendChild(titleBox);
   head.appendChild(headPills);
   head.appendChild(hbtns);
   panel.appendChild(head);
 
-  // 顶部提示条（紧急暂停 / UAC 待人工确认 / 离线）
+  // 顶部提示条（UAC 待人工确认 / 离线）
   var alertBar = mk('div', 'dd-alert');
   alertBar.setAttribute('data-el', 'alert');
   alertBar.setAttribute('role', 'status');
@@ -1643,7 +1634,6 @@ function pageSide(cfg) {
   panel.appendChild(toastEl);
   dom.headPills = headPills;
   dom.alertBar = alertBar;
-  dom.pauseBtn = pauseBtn;
   dom.subBar = subBar;
 
   // 「选择登录方式」对话框（对齐 WorkDaddy），默认隐藏
@@ -1764,15 +1754,6 @@ function pageSide(cfg) {
     }
   });
   closeBtn.addEventListener('click', function () { panel.classList.remove('open'); });
-  pauseBtn.addEventListener('click', function () { toggleEmergency(); });
-
-  function toggleEmergency() {
-    var next = !isPaused();
-    api('POST', '/api/emergency-pause', { paused: next, reason: 'panel' }).then(function () {
-      toast(next ? L('已紧急暂停：自动授权/续接与自动化已停用，关机倒计时已取消', 'Emergency paused: auto actions off, power countdown cancelled') : L('已恢复自动授权与自动化', 'Resumed auto actions'));
-      refresh();
-    }).catch(function (err) { toast('失败：' + (err && err.message ? err.message : err)); });
-  }
 
   // Esc 收起面板（登录方式对话框优先由它自己处理）
   function onDocKeydown(e) {
@@ -1828,7 +1809,6 @@ function pageSide(cfg) {
     var rt = (remote && remote.runtime) || {};
     return (Number(rt.runningTasks) || 0) + (rt.pageRunning ? 1 : 0);
   }
-  function isPaused() { return !!(remote && remote.runtime && remote.runtime.paused); }
   function uacInfo() {
     var u = (remote && (remote.uac || remote.manualPending)) || null;
     if (!u) return { pending: false, since: 0, lastError: '' };
@@ -1836,7 +1816,6 @@ function pageSide(cfg) {
   }
   function isOnline() { return !!(remote && !remoteError); }
   function autoModeInfo() {
-    if (isPaused()) return { key: 'paused', zh: '已紧急暂停', en: 'Emergency paused', cls: 'err' };
     if (uacInfo().pending) return { key: 'manual', zh: '待人工确认', en: 'Needs manual confirm', cls: 'warn' };
     var r = state.rules;
     var allOn = state.master && Object.keys(r).every(function (k) { return r[k]; });
@@ -1870,7 +1849,6 @@ function pageSide(cfg) {
 
   function renderHead() {
     if (!dom.headPills) return;
-    var paused = isPaused();
     var uac = uacInfo();
     var tasks = taskCount();
     var dg = (remote && remote.doubao) || {};
@@ -1880,9 +1858,7 @@ function pageSide(cfg) {
     var dgCls = dg.running === true ? 'ok' : (dg.running === false ? 'err' : '');
     var dgTitle = dg.running === true ? L('豆包运行中', 'Doubao running') : (dg.running === false ? L('豆包未运行', 'Doubao not running') : L('豆包状态未知', 'Doubao status unknown'));
     pills += '<span class="dd-pill ' + dgCls + '" title="' + esc(dgTitle) + '"><span class="dd-dot"></span>' + L('豆包', 'Doubao') + '</span>';
-    if (paused) {
-      pills += '<span class="dd-pill err" title="' + esc(L('已紧急暂停', 'Emergency paused')) + '"><span class="dd-dot"></span>' + L('已暂停', 'Paused') + '</span>';
-    } else if (uac.pending) {
+    if (uac.pending) {
       pills += '<span class="dd-pill warn" title="' + esc(L('请手动确认 Windows 管理员弹窗（UAC）', 'Please confirm the Windows UAC prompt manually')) + '"><span class="dd-dot"></span>UAC!</span>';
     } else if (tasks > 0) {
       pills += '<span class="dd-pill ok" title="' + esc(L('任务运行中 ×' + tasks, 'Tasks running ×' + tasks)) + '"><span class="dd-dot"></span>' + L('任务×', 'Task×') + tasks + '</span>';
@@ -1890,13 +1866,6 @@ function pageSide(cfg) {
       pills += '<span class="dd-pill" title="' + esc(L('当前没有运行中的任务', 'No running tasks')) + '"><span class="dd-dot"></span>' + L('待命', 'Idle') + '</span>';
     }
     dom.headPills.innerHTML = pills;
-
-    if (dom.pauseBtn) {
-      dom.pauseBtn.textContent = paused ? '▶' : '⏸';
-      dom.pauseBtn.classList.toggle('on', paused);
-      dom.pauseBtn.setAttribute('title', paused ? L('恢复自动授权与自动化', 'Resume auto-allow and automation') : L('紧急暂停：关闭自动授权/续接并取消关机倒计时', 'Emergency pause: stop auto-allow / auto-continue and cancel power countdown'));
-      dom.pauseBtn.setAttribute('aria-label', paused ? L('恢复运行', 'Resume') : L('紧急暂停', 'Emergency pause'));
-    }
 
     // 首次检测到 UAC 待确认时提示一次（面板开着才弹 toast）
     if (uac.pending && !ui._uacWasPending) {
@@ -1912,10 +1881,6 @@ function pageSide(cfg) {
     if (!online) {
       alertHtml = L('本地服务未连接：', 'Local API offline: ') + esc(remoteError || '');
       cls = 'err';
-    } else if (paused) {
-      alertHtml = L('已紧急暂停：自动授权、自动续接与自动化触发均已停用，关机倒计时已取消。点右上角 ▶ 恢复。', 'Emergency paused: auto-allow, auto-continue and automation triggers are off; power countdown cancelled. Click ▶ to resume.');
-      if (uac.pending) alertHtml += ' ' + L('同时检测到 Windows 管理员弹窗（UAC），请手动确认。', 'A Windows UAC prompt is also pending — please confirm it manually.');
-      cls = 'err';
     } else if (uac.pending) {
       alertHtml = L('检测到 Windows 管理员弹窗（UAC），请手动点「是」；不影响自动授权，已暂停关机倒计时。', 'Windows UAC prompt detected: please click Yes manually; auto-allow keeps running and power countdown is paused.');
       cls = 'warn';
@@ -1930,21 +1895,19 @@ function pageSide(cfg) {
   function renderFab() {
     var f = dom.fab;
     if (!f) return;
-    var paused = isPaused();
     var uac = uacInfo();
     var tasks = taskCount();
     var online = isOnline();
     f.classList.toggle('offline', !online);
-    f.classList.toggle('run', online && tasks > 0 && !paused && !uac.pending);
-    f.classList.toggle('warn', online && (paused || uac.pending));
+    f.classList.toggle('run', online && tasks > 0 && !uac.pending);
+    f.classList.toggle('warn', online && uac.pending);
     var tip = '豆包Daddy · 点击展开面板';
     if (!online) tip = L('豆包Daddy · 本地服务离线', 'Doubao Daddy · local API offline');
-    else if (paused) tip = L('豆包Daddy · 已紧急暂停（点击展开恢复）', 'Doubao Daddy · emergency paused');
     else if (uac.pending) tip = L('豆包Daddy · 请手动确认 Windows 管理员弹窗（UAC）', 'Doubao Daddy · please confirm the Windows UAC prompt manually');
     else if (tasks > 0) tip = L('豆包Daddy · 任务运行中 ×' + tasks, 'Doubao Daddy · ' + tasks + ' task(s) running');
     else if (state.running || state.master) tip = L('豆包Daddy · 增强运行中', 'Doubao Daddy · enhancement active');
     f.setAttribute('title', tip);
-    wrap.classList.toggle('dd-active', online && (paused || uac.pending || tasks > 0 || !!state.master));
+    wrap.classList.toggle('dd-active', online && (uac.pending || tasks > 0 || !!state.master));
   }
 
   function renderTabs() {
@@ -2161,10 +2124,9 @@ function pageSide(cfg) {
     // 快捷操作
     h += '<div class="dd-note" data-el="home-quick">' + L('快捷操作：', 'Quick actions: ');
     var actBtn = function (act, label, cls) { return '<button class="dd-btn dd-sm ' + (cls || '') + '" data-act="' + act + '">' + label + '</button>'; };
-    h += actBtn('home-toggle-auto', (isPaused() ? L('恢复运行', 'Resume') : (state.master ? L('关闭自动授权', 'Disable auto-allow') : L('开启自动授权', 'Enable auto-allow'))), 'dd-primary') + ' ';
+    h += actBtn('home-toggle-auto', (state.master ? L('关闭自动授权', 'Disable auto-allow') : L('开启自动授权', 'Enable auto-allow')), 'dd-primary') + ' ';
     if (sd.scheduled) h += actBtn('home-cancel-power', L('取消关机倒计时', 'Cancel power countdown'), 'dd-danger') + ' ';
-    h += actBtn('home-audit', L('审计', 'Audit')) + ' ' + actBtn('home-calibrate', L('自检', 'Self-check')) + ' ' +
-      (isPaused() ? '' : actBtn('emg-toggle', L('紧急暂停', 'Pause all'), 'dd-danger')) + '</div>';
+    h += actBtn('home-audit', L('审计', 'Audit')) + ' ' + actBtn('home-calibrate', L('自检', 'Self-check')) + '</div>';
 
     // 最近事件
     h += '<div class="dd-sec">' + L('最近事件', 'Recent events') + '</div>';
@@ -2197,7 +2159,7 @@ function pageSide(cfg) {
     } else if (a.loading && !a.items.length) {
       h += '<div class="dd-empty">' + L('加载中…', 'Loading…') + '</div>';
     } else if (!a.items.length) {
-      h += '<div class="dd-empty">' + L('暂无审计事件。自动放行、自动续接、UAC 与紧急暂停都会记录在这里。', 'No audit events yet. Auto-allow, auto-continue, UAC and emergency pause are recorded here.') + '</div>';
+      h += '<div class="dd-empty">' + L('暂无审计事件。自动放行、自动续接、UAC 与更新校验都会记录在这里。', 'No audit events yet. Auto-allow, auto-continue, UAC and update checks are recorded here.') + '</div>';
     } else {
       a.items.forEach(function (e) { h += auditItemHtml(e); });
     }
@@ -2239,10 +2201,7 @@ function pageSide(cfg) {
     var allOn = state.master && Object.keys(r).every(function (k) { return r[k]; });
     var h = '';
     var bannerText, bannerColor, bannerBorder;
-    if (isPaused()) {
-      bannerText = L('■ 已紧急暂停：自动授权、自动续接与自动化触发均已停用，请点右上角 ▶ 恢复。', '■ Emergency paused: auto-allow, auto-continue and automation triggers are disabled. Click ▶ to resume.');
-      bannerColor = '#ff8a8f'; bannerBorder = 'rgba(255,90,95,.4)';
-    } else if (uacInfo().pending) {
+    if (uacInfo().pending) {
       bannerText = L('▲ 检测到 Windows 管理员弹窗（UAC）：请手动确认；不影响自动授权，已暂停关机倒计时。', '▲ Windows UAC prompt detected: please confirm manually; auto-allow keeps running and power countdown is paused.');
       bannerColor = '#ffb27a'; bannerBorder = 'rgba(255,178,122,.45)';
     } else if (allOn && state.autoArmed) {
@@ -2743,9 +2702,7 @@ function pageSide(cfg) {
     var fail = function (err) { toast('失败：' + (err && err.message ? err.message : err)); };
 
     if (act === 'reload') { loadRemote().then(function () { renderTabs(); renderActive(); }).catch(function () {}); return; }
-    if (act === 'emg-toggle') { toggleEmergency(); return; }
     if (act === 'home-toggle-auto') {
-      if (isPaused()) { toggleEmergency(); return; }
       var allOnNow = state.master && Object.keys(state.rules).every(function (k) { return state.rules[k]; });
       manualOverride();
       state.master = !allOnNow;
@@ -3204,7 +3161,7 @@ function pageSide(cfg) {
         version: VERSION, master: state.master, rules: state.rules, stats: state.stats, logs: state.logs.slice(-40),
         autoOnRun: state.autoOnRun, running: state.running, autoArmed: state.autoArmed,
         tab: ui.tab, lang: ui.lang, enhanced: !!(remote && remote.enhance),
-        block: state.block.slice(), paused: isPaused(), uacPending: uacInfo().pending,
+        block: state.block.slice(), uacPending: uacInfo().pending,
         classic: !!ui.classic, group: groupOf(ui.tab), appearance: ui.appearance,
         fontScale: ui.fontScale, density: ui.density
       }));

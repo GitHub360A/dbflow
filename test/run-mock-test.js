@@ -370,7 +370,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 344px 默认宽度下不出现横向滚动
     await page('window.__DOUBAO_DADDY__.setPanelSize(344, 500); true');
     await sleep(180);
-    const ovRaw = await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var panel=sr.querySelector(".dd-panel");var bodyEl=sr.querySelector(".dd-body");var head=sr.querySelector(".dd-head");var pills=sr.querySelector(".dd-pills");var hr=head.getBoundingClientRect();var overflowPill=false;for(var i=0;i<pills.children.length;i++){var b=pills.children[i].getBoundingClientRect();if(b.right>hr.right-40+0.5)overflowPill=true;}return JSON.stringify({panelW:panel.clientWidth,panelSW:panel.scrollWidth,bodyCW:bodyEl.clientWidth,bodySW:bodyEl.scrollWidth,headSW:head.scrollWidth,headCW:head.clientWidth,overflowPill:overflowPill});})()');
+    const ovRaw = await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var panel=sr.querySelector(".dd-panel");var bodyEl=sr.querySelector(".dd-body");var head=sr.querySelector(".dd-head");var pills=sr.querySelector(".dd-pills");var hb=sr.querySelector(".dd-hbtns").getBoundingClientRect();var overflowPill=false;for(var i=0;i<pills.children.length;i++){var b=pills.children[i].getBoundingClientRect();if(b.right>hb.left+0.5)overflowPill=true;}if(pills.scrollWidth>pills.clientWidth+1)overflowPill=true;return JSON.stringify({panelW:panel.clientWidth,panelSW:panel.scrollWidth,bodyCW:bodyEl.clientWidth,bodySW:bodyEl.scrollWidth,headSW:head.scrollWidth,headCW:head.clientWidth,overflowPill:overflowPill});})()');
     const ov = JSON.parse(ovRaw);
     assert(ov.panelSW <= ov.panelW + 1 && ov.bodySW <= ov.bodyCW + 1 && ov.headSW <= ov.headCW + 1 && !ov.overflowPill, '344px 下首页不应横向溢出: ' + ovRaw);
     ok('首页状态台：4 张状态卡 + 头部状态胶囊 + 最近事件，344px 无横向滚动');
@@ -1282,8 +1282,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       ok('豆包守护：默认启动器监听 spawn error，路径不存在时记录 lastError 且进程不崩溃');
     }
 
-    /* ---------- 17. v1.8 看得见的控制台：首页 / 审计 / 黑名单 / UAC / 紧急暂停 / 校准 / 更新 ---------- */
-    console.log('\n[17] v1.8 控制台：审计 / 黑名单 / UAC / 紧急暂停 / 校准 / 更新');
+    /* ---------- 17. v1.8 看得见的控制台：首页 / 审计 / 黑名单 / UAC / 校准 / 更新 ---------- */
+    console.log('\n[17] v1.8 控制台：审计 / 黑名单 / UAC / 校准 / 更新');
     const auditFileV18 = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
 
     // 17a. 首页状态台 4 卡数据与 API 一致
@@ -1309,7 +1309,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("rule=")!==-1,hasLabel:all.indexOf("label=")!==-1,hasMethod:all.indexOf("method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 7 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 6 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -1394,39 +1394,18 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     }, 6000, 'UAC 提示消失');
     ok('UAC 解除：写入 uac-cleared 审计，提示条与徽标恢复正常');
 
-    // 17e. 紧急暂停：一键停用自动授权/续接/自动化触发并取消倒计时；持久化；恢复
-    await page('window.__DOUBAO_DADDY__.setAll(true); true');
-    const pwE = await api('POST', '/api/power', { action: 'shutdown-now', delaySec: 120 });
-    assert(pwE.shutdown.scheduled === true, '前置：倒计时已安排');
-    const pauseRes = await api('POST', '/api/emergency-pause', { paused: true });
-    assert(pauseRes.ok === true && pauseRes.paused === true && pauseRes.runtime.paused === true, '紧急暂停应生效: ' + JSON.stringify({ ok: pauseRes.ok, paused: pauseRes.paused, runtime: pauseRes.runtime }));
-    assert(pauseRes.power.shutdown.scheduled === false, '紧急暂停应取消关机倒计时');
-    assert(store.load().config.emergencyPaused === true, '紧急暂停应持久化到配置（重启后不自动恢复）');
-    assert(fs.readFileSync(auditFileV18, 'utf8').indexOf('"type":"panic-pause"') !== -1, '应写入 panic-pause 审计');
-    const allowBeforeP = await page('window.__allowed');
-    await page('document.getElementById("trigger").click(); true');
-    await sleep(1400);
-    assert((await page('window.__allowed')) === allowBeforeP && await page('!!document.querySelector(".mock-dialog")'), '紧急暂停期间不应自动放行授权弹窗');
-    await api('POST', '/api/power', { shutdownAfterTasks: true });
-    const runP = await api('POST', '/api/automations', { action: 'run', id: taskId });
-    assert(runP.ok === true, '暂停期间手动运行任务仍应完成: ' + runP.summary);
-    assert((await api('GET', '/api/state')).power.shutdown.scheduled === false, '紧急暂停期间任务结束后不应安排关机倒计时');
-    await api('POST', '/api/power', { shutdownAfterTasks: false });
+    // 17e. v1.8.2：紧急暂停功能已移除（统一由增强总开关 + 任务/项目运行自动开启控制）
+    const stNoPause = await api('GET', '/api/state');
+    assert(stNoPause.runtime && !('paused' in stNoPause.runtime), 'state.runtime 不应再包含 paused 字段: ' + JSON.stringify(stNoPause.runtime));
+    let pauseGone = false;
+    try { await api('POST', '/api/emergency-pause', { paused: true }); } catch (e) { pauseGone = !!(e && e.status >= 400); }
+    assert(pauseGone, 'POST /api/emergency-pause 应已移除（返回 4xx）');
     await page('window.__DOUBAO_DADDY__.setTab("home")');
     await page('window.__DOUBAO_DADDY__.refresh()');
-    await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var a=sr.querySelector(".dd-alert");var p=sr.querySelector(".dd-hbtn.dd-emg");return !!(a&&a.classList.contains("show")&&a.classList.contains("err")&&p&&p.classList.contains("on")&&p.textContent==="▶");})()');
-    }, 6000, '紧急暂停 UI 状态');
-    const pausedUi = await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var e=sr.querySelector("[data-k=\\"auto-state\\"]");return e?e.textContent:"";})()');
-    assert(pausedUi.indexOf('紧急暂停') !== -1, '首页自动授权状态应显示已紧急暂停: ' + pausedUi);
-    ok('紧急暂停：取消倒计时 + 不自动放行 + 不安排任务结束关机 + 持久化 + 首页/头部状态');
-    await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;sr.querySelector(".dd-hbtn.dd-emg").click();return true;})()');
-    await waitFor(async function () { return (await api('GET', '/api/state')).runtime.paused === false; }, 6000, '紧急暂停恢复');
-    assert(store.load().config.emergencyPaused === false, '恢复后配置应为 false');
-    assert(fs.readFileSync(auditFileV18, 'utf8').indexOf('"type":"panic-resume"') !== -1, '应写入 panic-resume 审计');
-    await waitFor(async function () { return (await page('window.__allowed')) === allowBeforeP + 1 && !(await page('!!document.querySelector(".mock-dialog")')); }, 9000, '恢复后弹窗自动放行');
-    await page('window.__DOUBAO_DADDY__.setAll(false); true');
-    ok('恢复运行：panic-resume 审计，弹窗自动放行重新生效');
+    await sleep(600);
+    const noEmg = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var st=window.__DOUBAO_DADDY__.getState();return JSON.stringify({btns:sr.querySelectorAll("[data-act=\\"emg-toggle\\"]").length, head:sr.querySelector(".dd-head").textContent, hasPaused:("paused" in st)});})()'));
+    assert(noEmg.btns === 0 && noEmg.head.indexOf('⏸') === -1 && noEmg.head.indexOf('▶') === -1 && noEmg.hasPaused === false, '面板不应再有紧急暂停按钮/状态: ' + JSON.stringify(noEmg));
+    ok('v1.8.2：紧急暂停已移除（无按钮 / 无 paused 字段 / 接口 4xx），统一由增强总开关与运行自动开启控制');
 
     // 17f. 校准中心：选择器登记表逐项命中 + /api/calibrate 汇总 + 改版标红
     const calDirect = await page('window.__DOUBAO_DADDY__.calibrate()');

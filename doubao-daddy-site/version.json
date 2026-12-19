@@ -1,9 +1,9 @@
 {
-  "version": "1.8.1",
-  "note": "修复 UAC 弹窗导致自动授权整体停摆：UAC 待确认期间照常自动放行与自动续接（只提醒、暂停自动电源动作，仍不点击 UAC/不提权）；修复无 UAC 时 tasklist 提示被误判为检测失败而每 5 秒回退的问题；115 项测试全部通过",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.1.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.2",
+  "note": "移除紧急暂停，统一由增强总开关与任务/项目运行时自动开启控制（对齐 WorkDaddy）；删除暂停按钮与接口并自动清理旧配置；豆包守护自动拉起不受影响；114 项测试全部通过并完成真机复验",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.2.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f",
-  "size": 35453872,
+  "sha256": "af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55",
+  "size": 35452520,
   "releasedAt": "2026-12-20"
 }

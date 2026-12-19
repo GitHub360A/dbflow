@@ -115,9 +115,6 @@ class Daemon {
     this.idleSince = null;
     this.pendingPower = null;
 
-    // v1.8：紧急暂停（持久化，重启守护后不自动恢复，需手动解除）
-    this.emergencyPaused = !!store.load().config.emergencyPaused;
-
     // v1.8：Windows UAC 提权弹窗检测（人工介入提醒 + 暂停自动电源动作）
     this.uacPending = false;
     this.uacSince = 0;
@@ -235,8 +232,8 @@ class Daemon {
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
-          // 免打扰：找候选允许按钮（仅紧急暂停期间不自动放行；Windows UAC 弹窗与本工具无关，不阻断自动放行）
-          const cand = this.emergencyPaused ? null : await conn.cdp.evaluate(
+          // 免打扰：找候选允许按钮（是否放行由总开关/规则/黑名单决定；Windows UAC 弹窗与本工具无关，不阻断自动放行）
+          const cand = await conn.cdp.evaluate(
             '(function(){var a=window.__DOUBAO_DADDY__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
           );
 
@@ -311,8 +308,8 @@ class Daemon {
             }
           }
 
-          // 增强：异常中断自动续接（仅紧急暂停期间不自动点击；UAC 不阻断）
-          if (enhance.autoContinue && !this.emergencyPaused) {
+          // 增强：异常中断自动续接（UAC 不阻断）
+          if (enhance.autoContinue) {
             const cc = await conn.cdp.evaluate(
               '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
             );
@@ -383,8 +380,8 @@ class Daemon {
       // 不阻塞主循环：慢机器上 tasklist / PowerShell 可能要十几秒，放到后台执行
       try { this.checkUac().catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
 
-      // 自动化调度（紧急暂停期间不触发任何任务）
-      if (!this.emergencyPaused) await this.engine.tick();
+      // 自动化调度
+      await this.engine.tick();
 
       if (pageRunningPrev && !this.pageRunning) {
         const dbPower = store.load().power || {};
@@ -652,7 +649,6 @@ class Daemon {
 
   /** 按当前配置安排一次延时电源动作（已存在倒计时时不重复安排） */
   triggerPower(action, reason, now) {
-    if (this.emergencyPaused) return false;
     if (this.uacPending) {
       this.log('[电脑] 检测到 Windows 管理员授权弹窗（UAC）待人工确认，暂不安排自动电源动作');
       return false;
@@ -707,7 +703,6 @@ class Daemon {
    */
   checkPowerScenarios(now) {
     now = now || Date.now();
-    if (this.emergencyPaused) return;
     if (this.uacPending) return;
     const db = store.load();
     const p = db.power || {};
@@ -784,7 +779,7 @@ class Daemon {
     return this.guard.tick(!!force);
   }
 
-  /* =================== UAC 人工介入 / 紧急暂停（v1.8） =================== */
+  /* =================== UAC 人工介入（v1.8） =================== */
 
   uacStatus() {
     return {
@@ -842,33 +837,6 @@ class Daemon {
     return this.uacStatus();
   }
 
-  /**
-   * 紧急暂停 / 恢复：
-   *   - 暂停时：持久化标记（重启后不自动恢复）、取消自动电源倒计时与延后任务、记审计；
-   *     守护进程停止自动放行/自动续接/自动化触发（页面保持打开，可手动操作）。
-   *   - 恢复时：清除标记并让页面刷新状态，不主动替用户打开任何开关。
-   */
-  async setEmergencyPause(paused, reason) {
-    paused = !!paused;
-    store.update(function (db) { db.config.emergencyPaused = paused; });
-    this.emergencyPaused = paused;
-    if (paused) {
-      this.pendingPower = null;
-      this.cancelPowerSchedule('emergency-pause');
-      this.audit({ type: 'panic-pause', reason: reason || 'manual' });
-      this.log('[紧急暂停] 已暂停自动授权 / 自动续接 / 自动化触发，并取消自动电源倒计时；需手动恢复');
-    } else {
-      this.audit({ type: 'panic-resume', reason: reason || 'manual' });
-      this.log('[紧急暂停] 已解除紧急暂停');
-    }
-    for (const conn of this.conns.values()) {
-      if (!conn.injected) continue;
-      try {
-        await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.refresh && window.__DOUBAO_DADDY__.refresh()');
-      } catch (e) { /* 页面可能正在跳转 */ }
-    }
-    return { paused: paused };
-  }
 
   /* =================== 审计 =================== */
 

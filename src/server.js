@@ -163,8 +163,7 @@ class ApiServer {
       automations: db.automations,
       runtime: {
         runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
-        pageRunning: !!(this.daemon && this.daemon.pageRunning),
-        paused: !!(this.daemon && this.daemon.emergencyPaused)
+        pageRunning: !!(this.daemon && this.daemon.pageRunning)
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
       doubao: this.daemon && this.daemon.doubaoStatus
@@ -267,7 +266,6 @@ class ApiServer {
         }
         if (p === '/api/doubao') return send(200, await self.onDoubao(body));
         if (p === '/api/about') return send(200, await self.onAbout(body));
-        if (p === '/api/emergency-pause') return send(200, await self.onEmergencyPause(body));
         if (p === '/api/uac') return send(200, await self.onUac(body));
         if (p === '/api/update') return send(200, await self.onUpdate(body));
         if (p === '/api/events') {
@@ -744,12 +742,11 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, uacPending: 0, uacCleared: 0, panicPause: 0, panicResume: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, uacPending: 0, uacCleared: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
-      'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared',
-      'panic-pause': 'panicPause', 'panic-resume': 'panicResume'
+      'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared'
     };
     const all = this._auditTail(512 * 1024);
     for (let i = 0; i < all.length; i++) {
@@ -787,15 +784,6 @@ class ApiServer {
       }
     }
     return { ok: true, checkedAt: new Date().toISOString(), pages: pages };
-  }
-
-  /** 紧急暂停 / 恢复（一键停止自动授权、自动续接、自动化触发并取消关机倒计时） */
-  async onEmergencyPause(body) {
-    if (!this.daemon) throw new Error('守护进程未连接');
-    const paused = body.paused !== false;
-    await this.daemon.setEmergencyPause(paused, body.reason || 'panel');
-    const st = this.state();
-    return { ok: true, paused: paused, runtime: st.runtime, power: st.power };
   }
 
   /** UAC 检测状态 / 立即检查 */
