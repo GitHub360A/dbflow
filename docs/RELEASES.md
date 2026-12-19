@@ -45,7 +45,7 @@
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
-- 历史版本文件也保留在发布页站点的 `downloads/` 与 `backup/` 目录中，可直接按文件名下载。
+- 发布页站点保留最近三个版本（v1.7.3 / v1.7.4 / v1.7.5）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
 
 ## 校验方法
 
