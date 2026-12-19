@@ -1,9 +1,9 @@
 {
-  "version": "1.7.1",
-  "note": "「新对话 Ctrl Shift K」按钮修复 + 热升级 + 关机增强版（多动作/多场景）+ 豆包状态检查与自动开启开关 + 86 项测试全部通过（多任务自动放行说明见 README）",
-  "downloadUrl": "https://a6793302ce80998eb.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.1.zip?sharecode=MVFLZI2GPP",
-  "pageUrl": "https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP",
-  "sha256": "f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4",
-  "size": 35423009,
+  "version": "1.7.2",
+  "note": "豆包在后台（非前台/被遮挡/最小化）也能自动授权与任务中断自动续接；含「新对话」修复、热升级、关机增强版、豆包状态检查自动开启开关；88 项测试全部通过",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.2.zip?sharecode=EUEJPZPSTN",
+  "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
+  "sha256": "5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e",
+  "size": 35423801,
   "releasedAt": "2026-12-19"
 }

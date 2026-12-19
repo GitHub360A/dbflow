@@ -1,13 +1,18 @@
 # 发布到 GitHub 指南
 
-## 已发布状态（2026-12-18）
+## 已发布状态（2026-12-19）
 
 - 仓库：**https://github.com/GitHub360A/doubao-daddy**（**private 私密仓库**，默认分支 `main`）
 - Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
+- 发布页（当前线上 v1.7.2）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
-| v1.6.2 | DoubaoDaddy-Portable-1.6.2.zip | 35,342,842 |\n| v1.6.1 | DoubaoDaddy-Portable-1.6.1.zip | 35,347,338 |
+| v1.7.2 | DoubaoDaddy-Portable-1.7.2.zip | 35,423,801 |
+| v1.7.1 | DoubaoDaddy-Portable-1.7.1.zip | 35,423,009 |
+| v1.7.0 | DoubaoDaddy-Portable-1.7.0.zip | 35,413,835 |
+| v1.6.2 | DoubaoDaddy-Portable-1.6.2.zip | 35,342,842 |
+| v1.6.1 | DoubaoDaddy-Portable-1.6.1.zip | 35,347,338 |
 | v1.6.0 | DoubaoDaddy-Portable-1.6.0.zip | 35,345,772 |
 | v1.5.0 | DoubaoDaddy-Portable-1.5.0.zip | 35,343,269 |
 | v1.4.0 | DoubaoDaddy-Portable-1.4.0.zip | 35,340,155 |
@@ -77,7 +82,7 @@ gh release create v1.3.0 release/DoubaoDaddy-Portable-1.3.0.zip \
 
 ## 五、关于发布页与凭据
 
-- 发布页：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
+- 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
 - `sharecode` 是访问凭据，属于链接的一部分；写进公开 README 时可按需决定是否保留（保留才能直接打开）。
 - 测试环境依赖 Chromium（`test/run-mock-test.js`）；CI 中需先安装 Chromium，或提供 `CHROMIUM` 环境变量指定路径。
 

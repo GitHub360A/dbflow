@@ -145,7 +145,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
   async function waitInjected() {
     await waitFor(async function () {
-      try { return await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong"'); } catch (e) { return false; }
+      try {
+        if (!(await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong"'))) return false;
+        const st = await api('GET', '/api/state');
+        return Array.isArray(st.pages) && st.pages.some(function (p) { return p.injected; });
+      } catch (e) { return false; }
     }, 12000, '页面注入完成');
   }
 
@@ -434,6 +438,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await waitFor(async function () { return (await page('window.__sentCount')) === sentBefore2 + 1; }, 8000, '分叉创建新会话并发送');
     assert((await page('window.__lastSent')).indexOf('会话分支') !== -1, '分叉消息应带【会话分支】前缀');
     ok('会话分叉：复制到该回复为止的内容并在新对话继续');
+    await waitInjected();
 
     /* ---------- 8. 账号 ---------- */
     console.log('\n[8] 账号快照 / 切换 / 加密导入导出');
@@ -441,11 +446,14 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(capA.account.name === '工作号' && capA.accounts.length === 1, '应生成账号 A');
     await page('localStorage.setItem("mock_account","私人号")');
     await page('window.__DOUBAO_DADDY__.setComposerText("")');
+    await page('window.__dd_reload_marker = 1; true');
     await page('location.reload(); true').catch(function () {});
-    await sleep(400);
     await waitFor(async function () {
-      try { return await page('!!window.__DOUBAO_DADDY__ && document.getElementById("acc-badge").textContent === "私人号"'); } catch (e) { return false; }
+      try {
+        return await page('(!window.__dd_reload_marker) && !!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong" && document.getElementById("acc-badge").textContent === "私人号"');
+      } catch (e) { return false; }
     }, 12000, '重载后识别私人号');
+    await waitInjected();
     const capB = await api('POST', '/api/accounts', { action: 'capture', name: '私人号' });
     assert(capB.accounts.length === 2, '应有 2 个账号');
     ok('账号快照：分别备份「工作号」「私人号」登录态（cookie + storage）');
@@ -1033,6 +1041,60 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(gs.lastLaunchOk === false && /boom/.test(gs.lastError) && gs.launchCount === 1, '启动异常应被捕获并记录: ' + JSON.stringify(gs));
     assert(gAudits.some(function (e) { return e.type === 'doubao-auto-restart-failed' && e.reason === 'launch-error'; }), '启动异常应写失败审计');
     ok('豆包守护：开关关闭不拉起 / 找不到路径与启动异常均记录失败并可恢复');
+
+    /* ---------- 15. 后台（非前台/被遮挡/最小化）自动授权与自动续接 ---------- */
+    console.log('\n[15] 豆包页面在后台（非前台）也能自动授权与自动续接');
+    let bgTab = null;
+    const bgAuditFile = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
+    // 13 组把页面切到了真实 DOM 模拟页，这里切回基础模拟页（有 #trigger / #interrupt-btn 触发器）
+    await page('location.href = "/mock-doubao.html"; true').catch(function () {});
+    await waitFor(async function () {
+      try { return (await page('location.pathname')) === '/mock-doubao.html'; } catch (e) { return false; }
+    }, 8000, '切回基础模拟页');
+    await waitInjected();
+    try {
+      bgTab = await (await fetch('http://127.0.0.1:' + PORT + '/json/new?url=about:blank', { method: 'PUT' })).json();
+      await sleep(200);
+      await fetch('http://127.0.0.1:' + PORT + '/json/activate/' + bgTab.id);
+      await waitFor(async function () { return (await page('document.visibilityState')) === 'hidden'; }, 4000, '模拟豆包页进入后台');
+
+      // 15a. 后台页面授权弹窗：CDP 坐标点击在隐藏页可能被丢，应优先 DOM 直点成功
+      await page('window.__DOUBAO_DADDY__.setAll(true)');
+      const allowBefore = await page('window.__allowed');
+      await page('document.getElementById("trigger").click(); true');
+      await waitFor(async function () { return (await page('window.__allowed')) === allowBefore + 1; }, 7000, '后台页面授权弹窗自动放行');
+      assert(!(await page('!!document.querySelector(".mock-dialog")')), '后台页面授权弹窗应被点击允许并移除');
+      function lastAudit(type) {
+        const ls = fs.readFileSync(bgAuditFile, 'utf8').trim().split('\n').map(function (l) { return JSON.parse(l); });
+        for (let i = ls.length - 1; i >= 0; i--) if (ls[i].type === type) return ls[i];
+        return null;
+      }
+      let bgAllowLog = null;
+      await waitFor(async function () {
+        bgAllowLog = lastAudit('auto-allow');
+        return !!(bgAllowLog && bgAllowLog.background === true && bgAllowLog.method === 'dom');
+      }, 4000, '后台自动放行审计落盘（background/dom）');
+      ok('后台页面（visibilityState=hidden）：授权弹窗自动放行（DOM 直点，不依赖前台焦点）');
+
+      // 15b. 后台页面任务中断：「继续生成」也应自动续接
+      await api('POST', '/api/enhance', { patch: { autoContinue: true } });
+      const contBefore = await page('window.__continued');
+      await page('document.getElementById("interrupt-btn").click(); true');
+      await waitFor(async function () { return (await page('window.__continued')) === contBefore + 1; }, 7000, '后台页面自动续接');
+      assert(!(await page('window.__interrupted')), '后台自动续接后中断条应消失');
+      let bgContLog = null;
+      await waitFor(async function () {
+        bgContLog = lastAudit('auto-continue');
+        return !!(bgContLog && bgContLog.background === true && bgContLog.method === 'dom');
+      }, 4000, '后台自动续接审计落盘（background/dom）');
+      ok('后台页面（visibilityState=hidden）：任务中断「继续生成」自动续接（DOM 直点）');
+    } finally {
+      if (bgTab) { try { await fetch('http://127.0.0.1:' + PORT + '/json/close/' + bgTab.id); } catch (e) { /* ignore */ } }
+      try { await fetch('http://127.0.0.1:' + PORT + '/json/activate/' + target.id); } catch (e) { /* ignore */ }
+      await sleep(350);
+      try { await page('window.__DOUBAO_DADDY__.setAll(false)'); } catch (e) { /* ignore */ }
+      try { await api('POST', '/api/enhance', { patch: { autoContinue: false } }); } catch (e) { /* ignore */ }
+    }
 
     console.log('\n全部通过 ✓（共 ' + passed + ' 项）');
     process.exit(0);

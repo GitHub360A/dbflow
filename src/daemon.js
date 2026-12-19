@@ -214,29 +214,29 @@ class Daemon {
                 } catch (e) { return false; }
               };
 
-              // 三种点击方式依次尝试，每步后确认弹窗是否真的消失：
-              //   1) CDP 真实鼠标点击
-              //   2) DOM 直点（绕过遮挡层 / 坐标偏移；桌面端「鼠标点不动」时生效）
-              //   3) Ctrl+Enter 快捷键（真实弹窗按钮文案带「Ctrl+Enter」）
-              let method = 'mouse';
-              await conn.cdp.clickAt(cand.x, cand.y);
-              await sleep(180);
-              let still = await stillThere();
-
-              if (still) {
-                method = 'dom';
-                await conn.cdp.evaluate(
-                  'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickAllowCandidateDom && window.__DOUBAO_DADDY__.clickAllowCandidateDom()'
-                ).catch(function () {});
-                await sleep(180);
+              // 多种点击方式依次尝试，每步后确认弹窗是否真的消失：
+              //   页面在后台（hidden / 最小化 / 被其他窗口遮挡）：优先 DOM 直点（坐标鼠标事件可能被丢弃），
+              //   页面在前台：优先 CDP 真实鼠标点击；随后 DOM 直点、Ctrl+Enter 快捷键依次兜底。
+              const bgPage = !!cand.background;
+              const attempts = bgPage ? ['dom', 'mouse', 'ctrl+enter'] : ['mouse', 'dom', 'ctrl+enter'];
+              let method = attempts[0];
+              let still = true;
+              for (let ai = 0; ai < attempts.length; ai++) {
+                method = attempts[ai];
+                try {
+                  if (method === 'mouse') {
+                    await conn.cdp.clickAt(cand.x, cand.y);
+                  } else if (method === 'dom') {
+                    await conn.cdp.evaluate(
+                      'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickAllowCandidateDom && window.__DOUBAO_DADDY__.clickAllowCandidateDom()'
+                    );
+                  } else {
+                    await conn.cdp.pressCtrlEnter();
+                  }
+                } catch (e) { /* 单种方式失败继续尝试下一种 */ }
+                await sleep(method === 'ctrl+enter' ? 240 : 180);
                 still = await stillThere();
-              }
-
-              if (still) {
-                method = 'ctrl+enter';
-                await conn.cdp.pressCtrlEnter().catch(function () {});
-                await sleep(240);
-                still = await stillThere();
+                if (!still) break;
               }
 
               if (!still) {
@@ -247,16 +247,16 @@ class Daemon {
                 } catch (e) { /* 页面可能已经切走，不影响点击 */ }
 
                 store.bumpUsage('autoAllows');
-                this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, method: method });
-                this.log('[自动允许] 规则=' + cand.rule + ' 按钮「' + cand.label + '」（' + method + '） 弹窗=' + String(cand.text || '').slice(0, 60));
+                this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, method: method, background: bgPage });
+                this.log('[自动允许] 规则=' + cand.rule + ' 按钮「' + cand.label + '」（' + method + (bgPage ? '·后台' : '') + '） 弹窗=' + String(cand.text || '').slice(0, 60));
               } else {
-                // 三种方式都点不动：很可能是豆包要求手机端确认（桌面端按钮失效），提示用户
+                // 所有方式都点不动：很可能是豆包要求手机端确认（桌面端按钮失效），提示用户
                 try {
                   await conn.cdp.evaluate(
                     'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAllowFailed && window.__DOUBAO_DADDY__.markAllowFailed(' + JSON.stringify(String(cand.text || '')) + ',' + JSON.stringify(String(cand.label || '')) + ')'
                   );
                 } catch (e) { /* ignore */ }
-                this.audit({ type: 'auto-allow-failed', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, tried: ['mouse', 'dom', 'ctrl+enter'] });
+                this.audit({ type: 'auto-allow-failed', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, tried: attempts, background: bgPage });
                 this.log('[需人工] 授权弹窗自动点击未生效（桌面端可能要求手机端确认） 弹窗=' + String(cand.text || '').slice(0, 60));
                 // 延长冷却，避免每轮重复尝试/刷日志（~10s 后再试）
                 conn.lastSigAt = Date.now() + 8000;
@@ -276,14 +276,45 @@ class Daemon {
               else {
                 conn.lastContSig = csig;
                 conn.lastContAt = cnow;
-                await conn.cdp.clickAt(cc.x, cc.y);
-                await sleep(120);
-                try {
-                  await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAutoContinue(' + JSON.stringify(cc.text) + ')');
-                } catch (e) { /* ignore */ }
-                store.bumpUsage('autoContinues');
-                this.audit({ type: 'auto-continue', label: cc.label, text: cc.text, page: conn.title });
-                this.log('[自动续接] 按钮「' + cc.label + '」 上下文=' + String(cc.text || '').slice(0, 60));
+                const contStillThere = async function () {
+                  try {
+                    return !!(await conn.cdp.evaluate(
+                      'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.continueCandidateStillThere && window.__DOUBAO_DADDY__.continueCandidateStillThere()'
+                    ));
+                  } catch (e) { return false; }
+                };
+                // 后台（非前台/最小化）页面：坐标鼠标点击可能被丢弃，优先 DOM 直点；前台仍先走鼠标点击
+                const bgCont = !!cc.background;
+                const cAttempts = bgCont ? ['dom', 'mouse'] : ['mouse', 'dom'];
+                let cMethod = cAttempts[0];
+                let cStill = true;
+                for (let ci = 0; ci < cAttempts.length; ci++) {
+                  cMethod = cAttempts[ci];
+                  try {
+                    if (cMethod === 'dom') {
+                      await conn.cdp.evaluate(
+                        'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickContinueCandidateDom && window.__DOUBAO_DADDY__.clickContinueCandidateDom()'
+                      );
+                    } else {
+                      await conn.cdp.clickAt(cc.x, cc.y);
+                    }
+                  } catch (e) { /* 单种方式失败继续尝试下一种 */ }
+                  await sleep(180);
+                  cStill = await contStillThere();
+                  if (!cStill) break;
+                }
+                if (!cStill) {
+                  try {
+                    await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAutoContinue(' + JSON.stringify(cc.text) + ')');
+                  } catch (e) { /* ignore */ }
+                  store.bumpUsage('autoContinues');
+                  this.audit({ type: 'auto-continue', label: cc.label, text: cc.text, page: conn.title, method: cMethod, background: bgCont });
+                  this.log('[自动续接] 按钮「' + cc.label + '」（' + cMethod + (bgCont ? '·后台' : '') + '） 上下文=' + String(cc.text || '').slice(0, 60));
+                } else {
+                  this.audit({ type: 'auto-continue-failed', label: cc.label, text: cc.text, page: conn.title, tried: cAttempts, background: bgCont });
+                  this.log('[自动续接] 点击未生效，稍后重试：' + String(cc.text || '').slice(0, 60));
+                  conn.lastContAt = Date.now() + 8000;
+                }
               }
             }
           }

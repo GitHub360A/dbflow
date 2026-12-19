@@ -12,11 +12,11 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.7.1';
+  var VERSION = '1.7.2';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -746,6 +746,7 @@ function pageSide(cfg) {
 
   // 当前候选按钮的 DOM 引用（不参与跨进程序列化，仅供点击后确认弹窗是否真的消失）
   var lastCandEl = null;
+  var lastContEl = null;
 
   function isOurPanelNode(el) {
     var n = el;
@@ -931,6 +932,9 @@ function pageSide(cfg) {
       lastCandEl = best._el || null;
       delete best._el;
       delete best.score;
+      // 页面处于后台标签 / 窗口最小化（hidden）时，CDP 坐标鼠标点击可能被浏览器丢弃，
+      // 由守护进程优先走 DOM 直点，保证非前台也能自动放行。
+      best.background = (typeof document !== 'undefined' && document.visibilityState === 'hidden');
     }
     return best;
   }
@@ -1162,12 +1166,37 @@ function pageSide(cfg) {
       if (/interrupted|stream-error|data-error/.test('') && !ctxEl) {
         // 无上下文标记时，只接受「继续生成/重试」文案本身，避免误点普通按钮
       }
+      lastContEl = b;
       return {
         label: label, text: text || label,
+        background: (typeof document !== 'undefined' && document.visibilityState === 'hidden'),
         x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
       };
     }
     return null;
+  }
+
+  /** 上一次找到的「继续生成」按钮是否还在页面上（用于验证点击是否真的生效） */
+  function continueCandidateStillThere() {
+    var el = lastContEl;
+    if (el && el.isConnected) {
+      try { if (isVisible(el)) return true; } catch (e) { /* ignore */ }
+    }
+    return !!findContinueCandidate();
+  }
+
+  /**
+   * 直接对「继续生成 / 重试」按钮派发 DOM 点击事件（不依赖坐标与窗口焦点）。
+   * 用于页面在后台（非前台/被遮挡/最小化）时 CDP 坐标点击不生效的兜底。
+   */
+  function clickContinueCandidateDom() {
+    var el = lastContEl;
+    if (!el || !el.isConnected) return false;
+    try { if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) { /* ignore */ }
+    try { if (el.focus) el.focus(); } catch (e) { /* ignore */ }
+    try { realPointerClick(el); return true; } catch (e) { /* ignore */ }
+    try { el.click(); return true; } catch (e) { /* ignore */ }
+    return false;
   }
 
   function markAutoContinue(text) {
@@ -2367,6 +2396,8 @@ function pageSide(cfg) {
     localModeHealth: localModeHealth,
     markAuto: markAuto,
     findContinueCandidate: findContinueCandidate,
+    continueCandidateStillThere: continueCandidateStillThere,
+    clickContinueCandidateDom: clickContinueCandidateDom,
     markAutoContinue: markAutoContinue,
     openPanel: function () {
       panel.classList.add('open');

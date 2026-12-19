@@ -4,14 +4,14 @@
 
 用户要求：**每次回答结束时，回复里都要带上下载链接**，不要让用户每次都重复提醒。
 
-固定附带的链接（发布页访问凭据 `sharecode=MVFLZI2GPP` 不可省略）：
+固定附带的链接（发布页访问凭据 `sharecode=EUEJPZPSTN` 不可省略）：
 
 - 发布页（常青链接，始终指向线上最新版）：
-  https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
+  https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
 - 主下载：
-  https://a6793302ce80998eb.app.workbuddy.host/downloads/DoubaoDaddy-Portable-<当前版本>.zip?sharecode=MVFLZI2GPP
+  https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-<当前版本>.zip?sharecode=EUEJPZPSTN
 - 备用下载：
-  https://a6793302ce80998eb.app.workbuddy.host/backup/DoubaoDaddy-Portable-<当前版本>.zip?sharecode=MVFLZI2GPP
+  https://doubao-daddy-release.app.workbuddy.host/backup/DoubaoDaddy-Portable-<当前版本>.zip?sharecode=EUEJPZPSTN
 
 其中 `<当前版本>` 取**线上发布页当前最新版本号**；如本地新版本尚未发布，链接指向线上现版本，并注明本地包待发布。
 每次回复结束前自查：是否带了上述链接。

@@ -22,7 +22,7 @@ const VERSION = pkg.version;
  * 失败一律回退为「已是最新」，绝不阻断面板其它功能。
  */
 const UPDATE_MANIFEST_URL = process.env.DD_UPDATE_URL ||
-  'https://a6793302ce80998eb.app.workbuddy.host/version.json?sharecode=MVFLZI2GPP';
+  'https://doubao-daddy-release.app.workbuddy.host/version.json?sharecode=EUEJPZPSTN';
 
 /** 比较语义化版本：a>b 返回 1，a<b 返回 -1，相等返回 0 */
 function compareVersions(a, b) {

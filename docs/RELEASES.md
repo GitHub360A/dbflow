@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.7.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.2.zip` | 35,423,801 | `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e` | 后台（非前台/被遮挡/最小化）自动授权 + 任务中断自动续接 |
 | v1.7.1 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.1.zip` | 35,423,009 | `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4` | 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护 |
 | v1.7.0 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.0.zip` | 35,413,835 | `83a5dce96c75cf7c191aa2f476a1c6e150f45e52646cc318f7be7ea9fde33117` | 真实豆包 DOM 校准 + 本地模式不可用排查与诊断 + 文档清理 |
 | v1.6.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.6.2.zip` | 35,342,842 | `a6179576aeb4744eb03cb785f7f36f2a9188483f8a6827af63ec96adbe6c12f2` | 移除管理员模式（系统 UAC 弹窗），其余功能全部保留 |
@@ -18,6 +19,7 @@
 
 ## 各版本详细说明
 
+- [v1.7.2](releases/v1.7.2.md)
 - [v1.7.1](releases/v1.7.1.md)
 - [v1.7.0](releases/v1.7.0.md)
 - [v1.6.2](releases/v1.6.2.md)
@@ -32,8 +34,8 @@
 
 ## 线上分发（发布页）
 
-- 发布页：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- 当前线上版本：v1.6.2（原发布页由外部已部署环境托管，本工作区的新目录部署会生成新链接，无法覆盖原页）；v1.7.1 的站点文件（`doubao-daddy-site/index.html`、`version.json`）与本仓库 `release/DoubaoDaddy-Portable-1.7.1.zip` 已准备好，待原发布环境同步上传。GitHub 私有仓库 Releases 已有 v1.7.1 附件。
+- 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
+- 当前线上版本：v1.7.2（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
@@ -45,5 +47,5 @@
 # Linux / macOS
 cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.7.1.zip -Algorithm SHA256
+Get-FileHash .\release\DoubaoDaddy-Portable-1.7.2.zip -Algorithm SHA256
 ```

@@ -15,3 +15,6 @@ Thumbs.db
 *.genie
 doubao-daddy-site/downloads/
 doubao-daddy-site/backup/
+
+# 本机临时验证目录
+.localtest/

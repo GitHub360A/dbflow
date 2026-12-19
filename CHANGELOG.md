@@ -2,6 +2,13 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.7.2 — 2026-12-19 · 豆包在后台（非前台/被遮挡/最小化）也能自动授权 + 任务中断自动续接
+
+- **后台自动授权增强**：页面侧候选对象附带 `background` 标记（`document.visibilityState === "hidden"`）；守护进程在页面处于后台时**优先 DOM 直点**（`clickAllowCandidateDom()`，不依赖坐标鼠标事件与窗口焦点），随后仍保留 CDP 真实鼠标、Ctrl+Enter 三级兜底；页面在前台保持「鼠标 → DOM → Ctrl+Enter」顺序。审计 `auto-allow` 记录 `method` 与 `background`。
+- **后台自动续接增强**：新增 `clickContinueCandidateDom()` / `continueCandidateStillThere()`；后台页面优先 DOM 直点，前台仍先鼠标点击；点击后确认候选消失才记为成功（`auto-continue` + `method`/`background`），未生效记录 `auto-continue-failed` 并延长冷却。豆包被其它窗口遮挡、最小化或切到后台时，「继续生成」也能自动续接。
+- **测试**：新增第 15 组 2 项回归（后台页面授权弹窗自动放行、后台页面任务中断自动续接，均断言审计 `background=true` 且 `method=dom`）；修复测试等待重载/注入的竞态；端到端 **86 → 88 项**全部通过。
+- 版本号三处同步：`package.json`、`src/inject.js`、`scripts/windows-native/main.go`；产物 `release/DoubaoDaddy-Portable-1.7.2.zip`，SHA-256 `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e`。
+
 ## v1.7.1 — 2026-12-19 · 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护
 
 - **修复「新对话」按钮匹配**：真实豆包按钮为 `[data-testid="create_conversation_button"] [role="button"]`，innerText 带快捷键后缀（`新对话 Ctrl Shift K`）；`startNewChatWith()` 改为优先点击该专用入口，并用去快捷键规则兜底匹配「新对话 / 新建对话 / 开启新对话 / 新建会话 / New chat」；同步真实 DOM 模拟页。

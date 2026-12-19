@@ -1,4 +1,4 @@
-# 豆包Daddy（doubao-daddy）v1.7.1
+# 豆包Daddy（doubao-daddy）v1.7.2
 
 > **回复约定**：每次给用户的回复末尾必须附上发布页与下载链接（见 `USER_PREFERENCES.md`）。
 
@@ -11,8 +11,8 @@
 
 豆包桌面端是 Chromium 内核，可用 `--remote-debugging-port` 启动。**豆包Daddy** 不修改豆包安装包一个字节：从外部通过 CDP（Chrome DevTools Protocol）连上豆包页面，在右下角注入一个机器人按钮 + 九标签面板，并承担：
 
-- **授权免打扰**：识别授权确认弹窗，按规则自动点「允许」，写审计日志
-- **异常中断自动续接**、**暂存提示词 / 快捷短语**、**会话分叉**
+- **授权免打扰**：识别授权确认弹窗，按规则自动点「允许」，写审计日志；页面在后台（被其它窗口遮挡 / 切到后台标签 / 最小化，`visibilityState=hidden`）时优先 DOM 直点，不依赖前台焦点
+- **异常中断自动续接**（后台同样生效）、**暂存提示词 / 快捷短语**、**会话分叉**
 - **账号登录态备份 / 一键切换 / 加密导入导出**
 - **主题接管**（跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃 + 壁纸）
 - **会话同步 / 保存 / 接续**、**模型管理与切换**
@@ -50,14 +50,16 @@
 
 > **多任务 / 多会话自动放行**：多个豆包窗口（多个页面 target）各自独立注入与轮询、各自自动放行；同一窗口内豆包只渲染当前激活会话的授权卡片，后台会话只显示「待确认」徽标。因此当前版本自动放行当前激活会话的授权卡片（同一页面多个候选每轮处理一个，逐轮全部放行），后台会话需切换到该会话后才自动放行；守护进程不会擅自切换会话，避免打断正在进行的操作。
 
+> **豆包不在前台也能自动授权 / 自动续接**：当豆包窗口被 WorkBuddy 等其它程序遮挡、切到后台标签或最小化（页面 `document.visibilityState === "hidden"`）时，守护进程对该页面优先使用 **DOM 直点**（直接对「允许」/「继续生成」按钮派发点击事件，不依赖窗口焦点与屏幕坐标命中），随后仍保留 CDP 真实鼠标点击与 `Ctrl+Enter` 兜底；前台页面仍优先真实鼠标点击。审计 `auto-allow` / `auto-continue` 会记录 `background` 与 `method`（后台命中时为 `dom`）。因此多任务在后台运行时，授权弹窗与任务中断后的「继续生成」都能自动处理。
+
 ---
 
 ## 下载与文档
 
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
-- **发布页**：https://a6793302ce80998eb.app.workbuddy.host/?sharecode=MVFLZI2GPP
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
@@ -95,10 +97,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.7.1.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DoubaoDaddy-Portable-1.7.2.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.7.1.zip 解压后：
+DoubaoDaddy-Portable-1.7.2.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
@@ -184,7 +186,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：86 项
+### 1) 本机端到端（模拟豆包客户端）：88 项
 
 ```bash
 node test/run-mock-test.js
@@ -208,6 +210,7 @@ node test/run-mock-test.js
 13. 桌面端授权卡片：内联「终端」卡片（无 dialog role）→ 按钮带「允许一次 Ctrl+Enter」→ 被遮挡时 DOM 直点兜底 → 仅快捷键时 Ctrl+Enter 兜底 → 全部点不动时记录 `auto-allow-failed` 并告警（不误记成功）
 14. **真实 DOM 校准回归（15 项）**：重新注入 → 会话列表 `data-conversation-id` 与干净标题（排除隐藏重复 span /「待确认」徽标）→ `data-message-role` 对话读取 → `[data-testid=chat_input_input]` ProseMirror 输入框写入/清空 → 异步等待 `[data-testid=chat_input_send_button]` 出现后发送 → `chat_input_local_break_button` 运行信号触发自动全开/结束还原 → Radix 模型下拉临时展开扫描（去价格徽标、排除「推理强度」子菜单）与 `switchModel` 切换/切回/already → 授权模式菜单「全部允许」不被误判自动点击 → 真实形态内联终端卡片自动允许 → 注入运行中切换模式生效并保持、不改写豆包原生 localStorage → **真实「新对话 Ctrl Shift K」按钮识别并发送** → **同版本热注入幂等 + 旧版带 `teardown()` 同页清理升级** → **旧版无 `teardown()` 时守护进程自动刷新页面并注入新版**
 15. **豆包状态检查与自动开启（5 项）**：开关 API 与状态展示 → 电脑页状态与「立即检查豆包状态」按钮 → 豆包守护连续 2 次关闭才拉起（带 `--remote-debugging-port` 参数 + 审计）→ 检测间隔节流 / 冷却期不重复拉起 / 运行恢复复位 → 开关关闭不拉起 / 找不到路径与启动异常记录失败
+16. **后台（非前台）自动授权与自动续接（2 项）**：模拟豆包页切到后台标签（`visibilityState=hidden`）→ 授权弹窗仍被自动放行（审计 `background=true`、`method=dom`）→ 任务中断「继续生成」仍被自动续接（审计 `background=true`、`method=dom`）
 
 ### 2) 容器化「双机」端到端：8 项
 
@@ -322,7 +325,7 @@ doubao-daddy/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（86 项，含真实 DOM 校准回归、关机增强版与豆包状态守护）
+│   ├── run-mock-test.js        本机全功能端到端（88 项，含真实 DOM 校准回归、关机增强版、豆包状态守护与后台自动授权/续接）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
@@ -335,7 +338,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.1.zip   绿色版成品（每个版本均保留，不覆盖不删除）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.2.zip   绿色版成品（每个版本均保留，不覆盖不删除）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
