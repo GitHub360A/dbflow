@@ -5,6 +5,7 @@
  *   - 轮询 CDP 调试端口上的页面 target，注入面板运行时（inject.js）
  *   - 按免打扰规则找授权弹窗的「允许」按钮，用真实鼠标事件点击并记审计
  *   - 增强页的「异常中断自动续接」：找「继续生成/重试」按钮自动点击
+ *   - 增强页的「任务停下自动追问继续」：任务回复一小节就停 / 被手机端误碰停止时自动发一句「继续执行」
  *   - 承载本地 HTTP API（server.js）、自动化引擎（automation.js）、休眠控制（power.js）
  *   - 账号登录态快照/切换、会话同步/分叉、主题推送
  */
@@ -175,7 +176,7 @@ class Daemon {
         if (!conn) {
           try {
             const cdp = await new CDP(t.webSocketDebuggerUrl).connect();
-            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0 };
+            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null };
             this.conns.set(t.id, conn);
           } catch (e) {
             continue;
@@ -358,6 +359,60 @@ class Daemon {
                   this.audit({ type: 'auto-continue-failed', label: cc.label, text: cc.text, page: conn.title, tried: cAttempts, background: bgCont });
                   this.log('[自动续接] 点击未生效，稍后重试：' + String(cc.text || '').slice(0, 60));
                   conn.lastContAt = Date.now() + 8000;
+                }
+              }
+            }
+          }
+          // v1.8.3：任务停下自动追问继续（完成一小节就回复 / 手机端误碰停止）
+          // 与 UAC 无关，也不受任何「暂停」概念影响；由增强开关 + 免打扰总开关体系控制。
+          if (enhance.autoResume) {
+            const rcfg = store.load().resume || {};
+            // 1) 先确认上一轮追问是否真的发出去了（页面以真实 user 消息为准，不伪造成功）
+            if (conn.pendingResume) {
+              let cf = null;
+              try {
+                cf = await conn.cdp.evaluate(
+                  '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.confirmResumeSent?a.confirmResumeSent():null;})()'
+                );
+              } catch (e) { /* 页面跳转中，下一轮重试 */ }
+              if (cf && !cf.pending) {
+                const pr = conn.pendingResume;
+                conn.pendingResume = null;
+                if (cf.ok) {
+                  store.bumpUsage('autoResumes');
+                  this.audit({ type: 'auto-resume', reason: pr.reason, phrase: String(cf.phrase || '').slice(0, 40), text: String(pr.text || '').slice(0, 60), page: conn.title, count: pr.sends });
+                  this.log('[自动追问继续] 原因=' + pr.reason + ' 已发「' + String(cf.phrase || '').slice(0, 30) + '」（第 ' + pr.sends + ' 次） 上下文=' + String(pr.text || '').slice(0, 60));
+                } else {
+                  this.audit({ type: 'auto-resume-failed', reason: pr.reason, text: String(pr.text || '').slice(0, 60), page: conn.title, error: '发送后未在页面确认' });
+                  this.log('[自动追问继续] 发送未生效（页面未出现该消息），稍后重试');
+                  conn.lastResumeAt = Date.now() + 12000;
+                }
+              }
+            }
+            // 2) 没有待确认的发送时，再找新候选（发起后立即返回，下一轮确认）
+            if (!conn.pendingResume) {
+              const rc = await conn.cdp.evaluate(
+                '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findResumeCandidate?a.findResumeCandidate(' +
+                  JSON.stringify({ enabled: true, idleSec: rcfg.idleSec || 8, maxPerTask: rcfg.maxPerTask || 3 }) + '):null;})()'
+              );
+              if (rc && rc.reason) {
+                const coolingR = conn.lastResumeSig === rc.sig && Date.now() - conn.lastResumeAt < 20000;
+                if (!coolingR) {
+                  conn.lastResumeSig = rc.sig;
+                  conn.lastResumeAt = Date.now();
+                  const phrase = String(rcfg.phrase || '继续执行');
+                  let sr = null;
+                  try {
+                    sr = await conn.cdp.evaluate(
+                      'window.__DOUBAO_DADDY__.sendResumeMessage(' + JSON.stringify(phrase) + ')'
+                    );
+                  } catch (e) { /* 页面跳转中，下一轮重试 */ }
+                  if (sr && sr.ok) conn.pendingResume = rc;
+                  else {
+                    this.audit({ type: 'auto-resume-failed', reason: rc.reason, text: String(rc.text || '').slice(0, 60), page: conn.title, error: (sr && sr.error) || '页面发送异常' });
+                    this.log('[自动追问继续] 发送未生效：' + ((sr && sr.error) || '页面异常'));
+                    conn.lastResumeAt = Date.now() + 12000;
+                  }
                 }
               }
             }

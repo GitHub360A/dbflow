@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.2';
+  var VERSION = '1.8.3';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -167,6 +167,8 @@ function pageSide(cfg) {
     'auto-allow-failed': ['放行失败', 'Allow failed'],
     'auto-continue': ['自动续接', 'Auto-continue'],
     'auto-continue-failed': ['续接失败', 'Continue failed'],
+    'auto-resume': ['自动追问继续', 'Auto-resume'],
+    'auto-resume-failed': ['追问失败', 'Resume failed'],
     'uac-pending': ['UAC 待确认', 'UAC pending'],
     'uac-cleared': ['UAC 已解除', 'UAC cleared'],
     'panic-pause': ['紧急暂停', 'Emergency paused'],
@@ -189,6 +191,7 @@ function pageSide(cfg) {
     { type: 'auto-allow', zh: '放行', en: 'Allowed' },
     { type: 'auto-allow-failed', zh: '放行失败', en: 'Allow failed' },
     { type: 'auto-continue', zh: '续接', en: 'Continue' },
+    { type: 'auto-resume', zh: '追问继续', en: 'Resume' },
     { type: 'auto-continue-failed', zh: '续接失败', en: 'Continue failed' },
     { type: 'uac-pending', zh: 'UAC', en: 'UAC' }
   ];
@@ -1291,6 +1294,7 @@ function pageSide(cfg) {
       localMode: localModeHealth(),
       candStillThere: (function () { try { return allowCandidateStillThere(); } catch (e) { return false; } })(),
       allowStuck: state.stats.allowStuck || 0,
+      resume: getResumeState(),
       block: state.block.slice(),
       uacPending: uacInfo().pending,
       scanned: scanned.slice(0, 40),
@@ -1404,6 +1408,138 @@ function pageSide(cfg) {
   function markAutoContinue(text) {
     addLog('auto', '↻ 自动续接：' + String(text || '').slice(0, 60));
     return true;
+  }
+
+  /* ============ v1.8.3 任务停下自动追问继续执行 ============
+   * 场景：豆包完成一小节就回复用户（一回复就停了）、或手机端误碰停止生成，
+   * 页面上没有「继续生成 / 重试」按钮，只能由我们发一句「继续执行」把任务接起来。
+   * 只在「任务窗口」内工作：最近 TASK_WINDOW_MS 内检测到过运行信号，
+   * 且自动行为被允许（任务/项目运行时自动开启，或手动开启总开关；手动关闭则停用）。
+   * 多重护栏防止把普通聊天变成无限追问：回复静止 / 未完成语义 / 同条只追一次 /
+   * 单轮任务次数上限 / 发送后冷却 / 用户正在输入或存在弹窗时不动。
+   */
+  var TASK_WINDOW_MS = 180000;
+  var RESUME_STOP_RE = /(已停止|停止生成|生成已停止|任务已停止|用户中止|已中断|中断了|取消生成|stopped|interrupted|cancelled|canceled)/i;
+  var RESUME_PENDING_RE = /(接下来|下一步|下面继续|我继续|继续完成|稍后继续|未完待续|需要我继续|是否继续|要我继续|第一部分|这一节|本节|先做|我将继续|继续处理|继续执行|continue)/i;
+  var RESUME_DONE_RE = /(全部完成|已完成全部|已全部完成|任务完成|完成啦|以上就是|总结如下|到此结束|已经全部|all done|completed)/i;
+  var resumeState = {
+    lastRunning: false, activeUntil: 0, fellAt: 0,
+    sends: 0, sig: '', sigSince: 0, sentSig: '', lastSendAt: 0,
+    pendingPhrase: '', pendingAt: 0
+  };
+
+  function lastTranscriptMessage() {
+    var nodes = document.querySelectorAll('[data-message-role], .message-item');
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      var n = nodes[i];
+      if (n.closest && n.closest('#doubao-daddy-host')) continue;
+      var role = n.getAttribute('data-message-role') || (n.classList && n.classList.contains('assistant') ? 'assistant' : 'user');
+      var text = String(n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      return { role: role, text: text };
+    }
+    return null;
+  }
+
+  function messageSig(m) {
+    if (!m) return '';
+    return m.role + '|' + m.text.length + '|' + m.text.slice(0, 120) + '|' + m.text.slice(-120);
+  }
+
+  function resumeAllowed() {
+    // 用户手动关闭总开关后不再自动追问；任务运行时自动开启或手动开启时允许
+    return !state.userOff && (!!state.autoOnRun || !!state.master);
+  }
+
+  /** 守护进程每轮调用：判断此刻是否需要代发一句「继续执行」。返回候选或 null */
+  function findResumeCandidate(cfg) {
+    cfg = cfg || {};
+    var now = Date.now();
+    var running = detectRunning();
+    if (running) {
+      if (!resumeState.lastRunning && now - resumeState.lastSendAt > 30000) {
+        resumeState.sends = 0;        // 新一轮任务开始，重置追问次数
+        resumeState.sentSig = '';
+      }
+      resumeState.lastRunning = true;
+      resumeState.activeUntil = now + TASK_WINDOW_MS;
+      resumeState.sigSince = 0;
+      return null;
+    }
+    if (resumeState.lastRunning) { resumeState.fellAt = now; resumeState.lastRunning = false; }
+
+    var idleMs = Math.min(60000, Math.max(2000, Number(cfg.idleSec || 8) * 1000));
+    var maxPerTask = Math.min(10, Math.max(1, Number(cfg.maxPerTask) || 3));
+    if (!cfg.enabled || !resumeAllowed()) return null;
+    if (now > resumeState.activeUntil) return null;           // 不在任务窗口
+    if (getComposerText().trim()) return null;                // 用户正在输入
+    if (probeAuthDialog()) return null;                       // 有弹窗先交给自动放行
+    if (findContinueCandidate()) return null;                 // 交给「异常中断自动续接」
+    if (resumeState.sends >= maxPerTask) return null;
+    if (now - resumeState.lastSendAt < idleMs * 2) return null;
+
+    var last = lastTranscriptMessage();
+    if (!last || last.role !== 'assistant') return null;      // 最后一条必须是助手回复
+    var sig = messageSig(last);
+    if (sig !== resumeState.sig) { resumeState.sig = sig; resumeState.sigSince = now; return null; }
+    if (!resumeState.sigSince || now - resumeState.sigSince < idleMs) return null;  // 回复静止一段时间
+    if (sig === resumeState.sentSig) return null;            // 同一条回复只追问一次
+
+    var text = last.text;
+    var reason = '';
+    if (RESUME_STOP_RE.test(text)) reason = 'stopped';
+    else if (RESUME_PENDING_RE.test(text)) reason = 'partial';
+    else if (now - resumeState.fellAt < 90000 && !RESUME_DONE_RE.test(text)) reason = 'run-ended';
+    if (!reason) return null;
+    return {
+      reason: reason, text: text.slice(0, 160), sig: sig,
+      sends: resumeState.sends + 1, idleSec: idleMs / 1000
+    };
+  }
+
+  /**
+   * 发起追问：复用输入框/发送按钮的真实交互，立即返回（不把守护进程卡在 awaitPromise 上）。
+   * 真实豆包里 sendMessage 可能返回 Promise 等发送按钮出现，这里让它在后台自行完成。
+   */
+  function sendResumeMessage(phrase) {
+    var text = String(phrase || '').trim() || '继续执行';
+    try {
+      var r = sendMessage(text);
+      if (r && typeof r.then === 'function') r.catch(function () {});
+    } catch (e) {
+      return { ok: false, error: (e && e.message) ? e.message : '发送异常' };
+    }
+    resumeState.pendingPhrase = text;
+    resumeState.pendingAt = Date.now();
+    return { ok: true, started: true };
+  }
+
+  /** 下一轮由守护进程确认：页面里真的出现了这条 user 消息才算成功（不伪造结果） */
+  function confirmResumeSent() {
+    if (!resumeState.pendingPhrase) return null;
+    var m = lastTranscriptMessage();
+    var confirmed = !!(m && m.role === 'user' && m.text.indexOf(resumeState.pendingPhrase) !== -1);
+    var expired = Date.now() - resumeState.pendingAt > 6000;
+    if (!confirmed && !expired) return { pending: true };
+    var out = { ok: confirmed, phrase: resumeState.pendingPhrase, expired: expired };
+    if (confirmed) {
+      resumeState.sentSig = resumeState.sig || '';
+      resumeState.sends++;
+      resumeState.lastSendAt = Date.now();
+      resumeState.sigSince = 0;
+      addLog('auto', '↻ 自动追问继续：已发送「' + resumeState.pendingPhrase.slice(0, 30) + '」');
+    }
+    resumeState.pendingPhrase = '';
+    return out;
+  }
+
+  function getResumeState() {
+    return {
+      lastRunning: resumeState.lastRunning, activeUntil: resumeState.activeUntil,
+      fellAt: resumeState.fellAt, sends: resumeState.sends, sig: resumeState.sig,
+      sentSig: resumeState.sentSig, lastSendAt: resumeState.lastSendAt,
+      allowed: resumeAllowed(), taskWindow: Date.now() <= resumeState.activeUntil
+    };
   }
 
   /* ============ 主题接管 ============ */
@@ -2088,7 +2224,7 @@ function pageSide(cfg) {
     var recent = (remote.audit && remote.audit.recent) || [];
     var list = remote.automations || [];
     var enabled = list.filter(function (t) { return t && t.enabled; }).length;
-    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0);
+    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0) + (Number(today.autoResumeFailed) || 0);
     var pw = remote.power || {};
     var sd = pw.shutdown || {};
     var h = '';
@@ -2097,7 +2233,7 @@ function pageSide(cfg) {
     // 1) 自动授权
     h += '<div class="dd-scard" data-home="auto"><div class="dd-scard-t">' + L('自动授权', 'Auto-allow') + '</div>' +
       '<div class="dd-scard-v ' + mode.cls + '" data-k="auto-state">' + L(mode.zh, mode.en) + '</div>' +
-      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + '</div></div>';
+      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + '</div></div>';
     // 2) 人工待确认
     var uacVal = uac.pending ? L('UAC · 1 项', 'UAC · 1 item') : L('0 项', '0 items');
     var uacDesc = uac.pending ? L('请手动确认 Windows 管理员弹窗', 'Please confirm the Windows UAC prompt manually')
@@ -2248,6 +2384,7 @@ function pageSide(cfg) {
     h += '<div class="dd-card">';
     var rows = [
       ['autoContinue', L('异常中断自动续接', 'Auto-continue interrupted reply'), L('检测到「继续生成/重试」按钮时自动点击（由守护进程执行）', 'Auto-click Continue/Retry when reply is interrupted')],
+      ['autoResume', L('任务停下自动追问继续', 'Auto-resume stopped task'), L('完成一小节就回复、或手机端误碰停止时，自动发一句「继续执行」把任务接起来', 'Send a "keep going" message when a task stops after a partial reply or an accidental stop')],
       ['sessionFork', L('会话分支按钮', 'Fork button on replies'), L('在每条助手回复旁加「从此分叉」，复制到该回复并开新会话', 'Add a Fork button on each assistant reply')],
       ['stagedPrompt', L('暂存提示词', 'Staged prompts'), L('输入框旁加「暂存」按钮，草稿进待发送队列', 'Stage composer drafts into a queue')],
       ['quickPhrases', L('快捷短语', 'Quick phrases'), L('输入框旁加「快捷语」菜单，一键插入常用语', 'Quick-insert saved phrases next to composer')],
@@ -2257,6 +2394,18 @@ function pageSide(cfg) {
       h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + row[1] + '</div><div class="dd-desc">' + row[2] + '</div></div>' +
         sw('enh-toggle', !!e[row[0]], ' data-key="' + row[0] + '"') + '</div>';
     });
+    h += '</div>';
+
+    // v1.8.3 自动追问继续的参数（与开关同走 /api/enhance，本地保存）
+    var rs = remote.resume || { phrase: '继续执行', idleSec: 8, maxPerTask: 3 };
+    h += '<div class="dd-sec">' + L('自动追问继续 · 设置', 'Auto-resume · settings') + '</div>';
+    h += '<div class="dd-card" data-el="resume-config">';
+    h += '<div class="dd-desc">' + L('豆包一回复就停、或被手机端误碰停止时，等回复静止后由守护进程代发下面这句话；仅在本轮任务窗口内、且免打扰总开关允许时生效，单轮最多追问指定次数，同一条回复只追问一次。', 'When a reply stops a task, the daemon sends the phrase below after the reply goes idle; only inside the current task window and while the master switch allows it, with a per-task cap and one send per reply.') + '</div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-resume-phrase" value="' + esc(rs.phrase) + '" placeholder="' + L('继续执行的短语', 'Resume phrase') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="resume-save">' + L('保存', 'Save') + '</button></div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><span class="dd-desc" style="flex:1">' + L('静止秒数 / 单轮上限', 'Idle seconds / cap') + '</span>' +
+      '<input class="dd-inp" id="dd-resume-idle" type="number" min="2" max="60" value="' + Number(rs.idleSec || 8) + '" style="width:62px;margin-top:0">' +
+      '<input class="dd-inp" id="dd-resume-max" type="number" min="1" max="10" value="' + Number(rs.maxPerTask || 3) + '" style="width:62px;margin-top:0"></div>';
+    h += '<div class="dd-stats" data-el="resume-state">' + L('本轮已追问 ', 'Sent this task ') + (Number((remote.usage || {}).autoResumes) || 0) + L(' 次（今日）', ' times (today)') + '</div>';
     h += '</div>';
 
     // 暂存队列
@@ -2803,6 +2952,16 @@ function pageSide(cfg) {
       return;
     }
     if (act === 'nd-clear') { state.logs = []; renderLocalLogs(); return; }
+    if (act === 'resume-save') {
+      var rp = String((body.querySelector('#dd-resume-phrase') || {}).value || '').trim().slice(0, 200) || '继续执行';
+      var ri = Number((body.querySelector('#dd-resume-idle') || {}).value || 0);
+      var rm = Number((body.querySelector('#dd-resume-max') || {}).value || 0);
+      var patchR = { resumePhrase: rp };
+      if (ri >= 2) patchR.resumeIdle = ri;
+      if (rm >= 1) patchR.resumeMax = rm;
+      api('POST', '/api/enhance', { patch: patchR }).then(function () { done('已保存追问设置'); }).catch(fail);
+      return;
+    }
 
     if (act === 'staged-send') {
       var st = (remote.staged || []).find(function (x) { return x.id === id; });
@@ -3245,6 +3404,10 @@ function pageSide(cfg) {
     continueCandidateStillThere: continueCandidateStillThere,
     clickContinueCandidateDom: clickContinueCandidateDom,
     markAutoContinue: markAutoContinue,
+    findResumeCandidate: findResumeCandidate,
+    sendResumeMessage: sendResumeMessage,
+    confirmResumeSent: confirmResumeSent,
+    getResumeState: getResumeState,
     openPanel: function () {
       panel.classList.add('open');
       loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); }).catch(function () { renderTabs(); renderActive(); });

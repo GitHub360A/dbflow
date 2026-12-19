@@ -60,11 +60,14 @@ function defaults() {
     config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false },
     enhance: {
       autoContinue: false,
+      autoResume: true,
       sessionFork: false,
       stagedPrompt: false,
       quickPhrases: false,
       autoCopyOnSwitch: false
     },
+    // v1.8.3「任务停下自动追问继续执行」：由守护进程在页面里发一句短语把停下的任务接起来
+    resume: { phrase: '继续执行', idleSec: 8, maxPerTask: 3 },
     theme: { takeOver: false, mode: 'system', wallpaper: { type: 'none', value: '' } },
     phrases: [],
     staged: [],
@@ -86,7 +89,7 @@ function defaults() {
       lastDailyDate: '',                // 每日定时最近触发日期（YYYY-MM-DD）
       lastScheduleTriggeredAt: 0        // 一次性定时最近触发时间戳
     },
-    usage: { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 },
+    usage: { day: today(), messages: 0, autoAllows: 0, autoContinues: 0, autoResumes: 0 },
     about: { version: '' }
   };
 }
@@ -94,15 +97,19 @@ function defaults() {
 function mergeDefaults(db) {
   const d = defaults();
   const out = Object.assign({}, d, db || {});
-  ['config', 'enhance', 'theme', 'power', 'usage', 'about'].forEach(function (k) {
+  ['config', 'enhance', 'theme', 'power', 'usage', 'about', 'resume'].forEach(function (k) {
     out[k] = Object.assign({}, d[k], (db && db[k]) || {});
   });
   // v1.8.2 起移除「紧急暂停」功能：清理旧版本残留的持久化字段
   if (out.config && 'emergencyPaused' in out.config) delete out.config.emergencyPaused;
   out.usage.day = out.usage.day || today();
   if (out.usage.day !== today()) {
-    out.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 };
+    out.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0, autoResumes: 0 };
   }
+  // 追问参数做边界校验，避免损坏配置造成无限发送
+  out.resume.phrase = String(out.resume.phrase || '继续执行').trim().slice(0, 200) || '继续执行';
+  out.resume.idleSec = Math.min(60, Math.max(2, Number(out.resume.idleSec) || 8));
+  out.resume.maxPerTask = Math.min(10, Math.max(1, Math.floor(Number(out.resume.maxPerTask) || 3)));
   ['phrases', 'staged', 'models', 'sessions', 'automations'].forEach(function (k) {
     if (!Array.isArray(out[k])) out[k] = d[k];
   });
@@ -162,7 +169,7 @@ function token() {
 function bumpUsage(field, n) {
   return update(function (db) {
     if (db.usage.day !== today()) {
-      db.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 };
+      db.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0, autoResumes: 0 };
     }
     db.usage[field] = (db.usage[field] || 0) + (n === undefined ? 1 : n);
     return db.usage;

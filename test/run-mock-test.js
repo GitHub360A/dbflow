@@ -198,6 +198,10 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(await page('!!document.querySelector("#doubao-daddy-host")'), '悬浮入口应挂载');
     ok('本地 API /api/state 可访问，页面状态正常');
 
+    // 测试隔离：v1.8.3「任务停下自动追问继续」默认开启，会打扰其它用例的消息计数断言；
+    // 先关掉，在 17h 专项用例里再开启并验证。
+    await api('POST', '/api/enhance', { patch: { autoResume: false } });
+
     /* ---------- 1. 增强自动开启（任务/项目运行 → 自动全开；也可手动开启） ---------- */
     console.log('\n[1] 增强自动开启');
     const st0 = await page('window.__DOUBAO_DADDY__.getState()');
@@ -770,7 +774,6 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('一次性定时校验：过去时间返回 400 且不覆盖已有设置');
 
     // 直接调用守护进程调度方法（暂停 tick 避免并发干扰）
-    const prevBusy = daemon.tickBusy;
     daemon.tickBusy = true;
     try {
       await api('POST', '/api/power', {
@@ -835,7 +838,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       assert((await api('GET', '/api/state')).power.shutdown.scheduled === false, '新任务开始应取消倒计时');
       ok('新任务开始：取消已安排的电源倒计时');
     } finally {
-      daemon.tickBusy = prevBusy;
+      // 恢复 tick：必须置 false，不能还原进入场景时可能为 true 的瞬时快照，否则后续 tick 会被永久跳过
+      daemon.tickBusy = false;
       await api('POST', '/api/power', { action: 'shutdown-cancel' });
       await api('POST', '/api/power', {
         powerAction: 'shutdown', shutdownAfterTasks: false, shutdownAfterPageTasks: false,
@@ -1309,7 +1313,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("rule=")!==-1,hasLabel:all.indexOf("label=")!==-1,hasMethod:all.indexOf("method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 6 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 7 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -1518,6 +1522,88 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 恢复 mock 更新源默认值
     mockUpdateDownloadUrl = 'https://example.com/download.zip';
     mockUpdateSha = 'abc123'; mockUpdateSize = 12345; mockPkgBuf = null;
+
+    /* ---------- 17h. v1.8.3 任务停下自动追问继续执行 ----------
+     * 模拟两个真实痛点：① 完成一小节就回复用户，一回复任务就停了；
+     * ② 手机端误碰停止生成，留下半截回复。都要自动发一句「继续执行」把任务接起来。
+     */
+    console.log('\n[17h] 任务停下自动追问继续（v1.8.3）');
+    await api('POST', '/api/enhance', { patch: { autoResume: true, resumePhrase: '继续执行', resumeIdle: 2, resumeMax: 3 } });
+    await page('window.__DOUBAO_DADDY__.setAll(true); window.__DOUBAO_DADDY__.clearComposer(); true');
+    const stResumeCfg = await api('GET', '/api/state');
+    assert(stResumeCfg.enhance.autoResume === true && stResumeCfg.resume && stResumeCfg.resume.phrase === '继续执行' && stResumeCfg.resume.idleSec === 2 && stResumeCfg.resume.maxPerTask === 3,
+      '/api/state 应暴露追问开关与参数: ' + JSON.stringify({ enhance: stResumeCfg.enhance, resume: stResumeCfg.resume }));
+    ok('增强开关与追问参数：/api/state 暴露 resume 配置（短语 / 静止秒数 / 单轮上限）');
+
+    const addRunningBtn = '(function(){var b=document.getElementById("mock-stop");if(b)return true;b=document.createElement("button");b.id="mock-stop";b.textContent="停止生成";b.style.cssText="position:fixed;right:16px;top:90px;z-index:60";document.body.appendChild(b);return true;})()';
+    const rmRunningBtn = '(function(){var b=document.getElementById("mock-stop");if(b)b.remove();return true;})()';
+    const addAssistant = function (text) {
+      return '(function(){var t=document.getElementById("transcript");var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.textContent=' + JSON.stringify(text) + ';t.appendChild(d);return true;})()';
+    };
+    const resumeRunning = async function () {
+      await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).lastRunning === true; }, 5000, '守护进程识别到任务运行中');
+      await page(rmRunningBtn);
+    };
+
+    // ① 完成一小节就回复用户
+    const sentPreR1 = await page('window.__sentCount');
+    await page('(function(){var t=document.getElementById("transcript");t.innerHTML="";var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="帮我把整个项目做完";t.appendChild(u);return true;})()');
+    await page(addAssistant('第一部分已完成，接下来我继续处理剩下的数据。'));
+    await page(addRunningBtn);
+    await resumeRunning();
+    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreR1; }, 14000, '完成一小节后自动追问继续');
+    assert((await page('window.__lastSent')) === '继续执行', '自动追问应发送配置的短语「继续执行」，实际：' + (await page('window.__lastSent')));
+    const auditR1 = await waitFor(async function () {
+      const a = await api('GET', '/api/audit?limit=200&type=auto-resume');
+      return a.items.some(function (e) { return e.reason === 'partial' && String(e.text || '').indexOf('第一部分已完成') !== -1; }) ? a : null;
+    }, 8000, 'auto-resume 审计落盘');
+    assert(auditR1.items.some(function (e) { return e.reason === 'partial'; }), '应写入 reason=partial 的 auto-resume 审计');
+    await waitFor(async function () { return (await api('GET', '/api/state')).usage.autoResumes >= 1; }, 6000, '追问用量落盘');
+    ok('完成一小节就回复停止：回复静止后自动发「继续执行」，写入 auto-resume 审计与用量');
+
+    // 同一条回复不得重复追问（防止把普通聊天变成无限循环）
+    const sentAfterR1 = await page('window.__sentCount');
+    await sleep(4500);
+    assert((await page('window.__sentCount')) === sentAfterR1, '同一条回复只能追问一次，不应重复发送');
+    ok('同一条回复只追问一次，不会无限循环发消息');
+
+    // ② 手机端误碰停止生成，留下半截回复
+    const sentPreR2 = await page('window.__sentCount');
+    await page(addAssistant('（生成已停止）正在写入第 3 个文件…'));
+    await page(addRunningBtn);
+    await resumeRunning();
+    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreR2; }, 14000, '停止后自动追问继续');
+    const auditR2 = await waitFor(async function () {
+      const a = await api('GET', '/api/audit?limit=200&type=auto-resume');
+      return a.items.some(function (e) { return e.reason === 'stopped' && String(e.text || '').indexOf('生成已停止') !== -1; }) ? a : null;
+    }, 8000, 'stopped 追问审计落盘');
+    assert(auditR2.items.some(function (e) { return e.reason === 'stopped'; }), '应写入 reason=stopped 的 auto-resume 审计');
+    ok('手机端误碰停止：识别「已停止」半截回复，自动发「继续执行」让任务接着跑');
+
+    // ③ 用户手动关闭总开关后不再追问（自动行为仍由总开关体系统一控制）
+    await sleep(4300);
+    await page('window.__DOUBAO_DADDY__.setAll(false); true');
+    const sentPreR3 = await page('window.__sentCount');
+    await page(addAssistant('（生成已停止）还有 2 个文件未写入…'));
+    await page(addRunningBtn);
+    await resumeRunning();
+    await sleep(4200);
+    assert((await page('window.__sentCount')) === sentPreR3, '用户手动关闭总开关后不应再自动追问');
+    ok('手动关闭免打扰总开关：自动追问立即停用（与任务运行时自动开启同一套控制）');
+
+    // ④ 增强页开关与文案配置可见、可保存
+    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;return !!sr.querySelector("[data-el=\\"resume-config\\"]") && !!sr.querySelector("[data-act=\\"enh-toggle\\"][data-key=\\"autoResume\\"]");})()');
+    }, 6000, '增强页追问设置渲染');
+    await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;sr.querySelector("#dd-resume-phrase").value="接着做，不要停";return true;})()');
+    assert(await page('window.__DOUBAO_DADDY__.clickAct("resume-save")'), '应能点击保存追问设置');
+    await waitFor(async function () { return (await api('GET', '/api/state')).resume.phrase === '接着做，不要停'; }, 6000, '追问文案保存');
+    ok('增强页：追问开关、文案/静止秒数/上限设置可编辑并保存到 /api/enhance');
+
+    // 恢复默认，避免影响退出清理
+    await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3 } });
+    await page('window.__DOUBAO_DADDY__.setTab("home")');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DOUBAO_DADDY__.openPanel(); true');

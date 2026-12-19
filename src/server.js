@@ -151,6 +151,7 @@ class ApiServer {
       version: VERSION,
       config: db.config,
       enhance: db.enhance,
+      resume: db.resume,
       theme: db.theme,
       themeMeta: { modes: MODES, presets: WALLPAPER_PRESETS },
       phrases: db.phrases,
@@ -307,9 +308,20 @@ class ApiServer {
   onEnhance(body) {
     return store.update(function (db) {
       const patch = body.patch && typeof body.patch === 'object' ? body.patch : body;
-      ['autoContinue', 'sessionFork', 'stagedPrompt', 'quickPhrases', 'autoCopyOnSwitch'].forEach(function (k) {
+      ['autoContinue', 'autoResume', 'sessionFork', 'stagedPrompt', 'quickPhrases', 'autoCopyOnSwitch'].forEach(function (k) {
         if (typeof patch[k] === 'boolean') db.enhance[k] = patch[k];
       });
+      // v1.8.3 追问参数与开关同走 /api/enhance，避免新增未鉴权端点
+      if (typeof patch.resumePhrase === 'string') {
+        const phrase = patch.resumePhrase.trim().slice(0, 200);
+        if (phrase) db.resume.phrase = phrase;
+      }
+      if (patch.resumeMax !== undefined && Number.isFinite(Number(patch.resumeMax))) {
+        db.resume.maxPerTask = Math.min(10, Math.max(1, Math.floor(Number(patch.resumeMax))));
+      }
+      if (patch.resumeIdle !== undefined && Number.isFinite(Number(patch.resumeIdle))) {
+        db.resume.idleSec = Math.min(60, Math.max(2, Math.floor(Number(patch.resumeIdle))));
+      }
       return db.enhance;
     });
   }
@@ -742,10 +754,11 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, uacPending: 0, uacCleared: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, uacPending: 0, uacCleared: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
+      'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed',
       'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared'
     };
     const all = this._auditTail(512 * 1024);

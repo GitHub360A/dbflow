@@ -1,9 +1,9 @@
 {
-  "version": "1.8.2",
-  "note": "移除紧急暂停，统一由增强总开关与任务/项目运行时自动开启控制（对齐 WorkDaddy）；删除暂停按钮与接口并自动清理旧配置；豆包守护自动拉起不受影响；114 项测试全部通过并完成真机复验",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.2.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.3",
+  "note": "任务停下自动追问「继续执行」（完成一小节就回复 / 手机端误碰停止），可配置短语/静止秒数/单轮上限，带多重护栏与审计；120 项测试全部通过并完成真机复验",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.3.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55",
-  "size": 35452520,
+  "sha256": "2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c",
+  "size": 35457029,
   "releasedAt": "2026-12-20"
 }

@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.8.3 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.3.zip` | 35,457,029 | `2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c` | 任务停下自动追问「继续执行」（完成一小节就回复 / 手机端误碰停止），可配置短语与护栏 |
 | v1.8.2 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.2.zip` | 35,452,520 | `af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55` | 移除紧急暂停（统一由增强总开关 + 任务/项目运行自动开启控制），自动清理旧配置 |
 | v1.8.1 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.1.zip` | 35,453,872 | `206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f` | 修复 UAC 弹窗导致自动授权整体停摆（UAC 只提醒，不阻断放行 / 续接）+ 无 UAC 时检测误报 |
 | v1.8.0 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.0.zip` | 35,453,762 | `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f` | 看得见的控制台（五组导航 / 首页状态台 / 审计中心 / 黑名单 / UAC 提醒 / 紧急暂停 / 校准中心 / 更新暂存） |
@@ -25,6 +26,7 @@
 
 ## 各版本详细说明
 
+- [v1.8.3](releases/v1.8.3.md)
 - [v1.8.2](releases/v1.8.2.md)
 - [v1.8.1](releases/v1.8.1.md)
 - [v1.8.0](releases/v1.8.0.md)
@@ -47,11 +49,11 @@
 ## 线上分发（发布页）
 
 - 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- 当前线上版本：v1.8.2（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
+- 当前线上版本：v1.8.3（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
-- 发布页站点保留最近三个版本（v1.8.0 / v1.8.1 / v1.8.2）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
+- 发布页站点保留最近三个版本（v1.8.1 / v1.8.2 / v1.8.3）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
 
 ## 校验方法
 
@@ -59,5 +61,5 @@
 # Linux / macOS
 cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.8.2.zip -Algorithm SHA256
+Get-FileHash .\release\DoubaoDaddy-Portable-1.8.3.zip -Algorithm SHA256
 ```
