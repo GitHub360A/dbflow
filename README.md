@@ -1,6 +1,6 @@
-# 豆包Daddy（doubao-daddy）v1.7.4
+# 豆包Daddy（doubao-daddy）v1.7.5
 
-[![version](https://img.shields.io/badge/version-v1.7.4-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-90%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.7.5-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-98%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆包桌面端外挂 · CDP 注入 · 不改官方安装包  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
@@ -44,7 +44,7 @@
 | **会话** | 从页面侧边栏同步会话列表；保存当前对话（消息记录）；在新对话中「接续」；助手消息旁「从此分叉」；筛选、删除 | 豆包会话在云端，无法直接改其数据库；迁移用「读取内容 → 新对话引用发送」实现 |
 | **模型** | 模型清单管理（添加 / 主用 / 启停 / 复制 / 删除）；「从页面读取模型」；「测试」= 在页面模型选择器里匹配并切换 | 不调用官方模型 API；真实豆包的模型选择器 DOM 若不同需按「校准」调整 |
 | **自动化** | 任务 CRUD、启用/停用、立即运行、停止、运行日志；触发（手动 / 间隔 / 每日 / 每周 / 每月 / 事件）；步骤（免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、通知）；JSON / ZIP 导出；从 GitHub / Gitee / 公开 HTTP 仓库发现并导入（默认停用、同 ID 不覆盖） | 定时与事件触发需守护进程运行；涉及页面的步骤需客户端在线 |
-| **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**关机增强版**：动作可选关机 / 重启 / 睡眠 / 休眠 / 锁屏，场景覆盖自动化任务全部结束、豆包页面任务/项目运行结束、无任务空闲 N 分钟、一次性定时、每日定时（定时到点仍有任务可等结束再执行，新任务/页面任务开始自动取消倒计时，倒计时可取消）；**豆包状态监测**：开启开关后定期检查豆包进程，关闭时自动以调试端口重新拉起（带状态、累计开启次数、立即检查按钮） | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；电源动作：Windows `shutdown /s`·`/r`·`/h`·`rundll32 powrprof.dll,SetSuspendState`·`LockWorkStation`、macOS `osascript`/`pmset`、Linux `systemctl`/`loginctl`；测试用 `DD_POWER_DRY_RUN=1` 演练不真执行 |
+| **电脑** | 阻止休眠 / 恢复允许休眠；任务全部结束后自动恢复；**关机增强版**：动作可选关机 / 重启 / 睡眠 / 休眠 / 锁屏，场景覆盖自动化任务全部结束、豆包页面任务/项目运行结束、无任务空闲 N 分钟、一次性定时、每日定时（定时到点仍有任务可等结束再执行，新任务/页面任务开始自动取消倒计时，倒计时可取消）；**豆包状态监测**：开启开关后定期检查豆包进程，关闭时自动以调试端口重新拉起（带状态、累计开启次数、立即检查按钮） | 休眠抑制：Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`；电源动作：Windows `shutdown /s`·`/r`·`/h`·PowerShell `SetSuspendState('Suspend')`·`LockWorkStation`、macOS `osascript`/`pmset`、Linux `systemctl`/`loginctl`；测试用 `DD_POWER_DRY_RUN=1` 演练不真执行 |
 | **关于** | 版本、数据目录、审计日志目录、运行环境、本地诊断开关、检查更新 | 检查更新真实联网拉取发布页 `version.json`（8 秒超时，失败回退提示）；发现新版本显示「前往下载」，已是最新明确提示 |
 | **设置** | 中文 / English 切换（面板主要标签与按钮）、本地 API 地址、重新连接 | — |
 
@@ -59,7 +59,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
@@ -94,18 +94,19 @@ node bin/doubao-daddy.js start --app "D:\你的目录\Doubao.exe"
 
 Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-mac.command`。
 
-> 若豆包已开着但没带调试端口：请先从托盘/菜单彻底退出豆包，再执行 `start`。
+> 若豆包已开着但没带调试端口：`start` 会自动关闭旧实例并带调试端口重启；仅当自动关闭失败（例如豆包以管理员身份运行）时，才需要先从托盘/菜单彻底退出豆包再执行 `start`。
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.7.4.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DoubaoDaddy-Portable-1.7.5.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.7.4.zip 解压后：
+DoubaoDaddy-Portable-1.7.5.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
 ├── DoubaoDaddyLauncher.exe    Go 原生 GUI 启动器（无黑框，单实例，失败弹窗）
+├── LICENSE                    MIT 开源许可证
 └── scripts/
     ├── bin/ src/ package.json 豆包Daddy 本体
     └── runtime/node/node.exe  内置 Node.js 22 运行时（+ LICENSE）
@@ -187,7 +188,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：90 项
+### 1) 本机端到端（模拟豆包客户端）：98 项
 
 ```bash
 node test/run-mock-test.js
@@ -213,6 +214,7 @@ node test/run-mock-test.js
 15. **豆包状态检查与自动开启（6 项）**：开关 API 与状态展示 → 电脑页状态与「立即检查豆包状态」按钮 → 豆包守护连续 2 次关闭才拉起（带 `--remote-debugging-port` 参数 + 审计）→ 检测间隔节流 / 冷却期不重复拉起 / 运行恢复复位 → 开关关闭不拉起 / 找不到路径与启动异常记录失败 → **默认检测优先探测调试端口**（模拟调试端口可达即判定运行中，不依赖 `tasklist`）
 16. **后台（非前台）自动授权与自动续接（2 项）**：模拟豆包页切到后台标签（`visibilityState=hidden`）→ 授权弹窗仍被自动放行（审计 `background=true`、`method=dom`）→ 任务中断「继续生成」仍被自动续接（审计 `background=true`、`method=dom`）
 17. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DOUBAO_DADDY__`，`daemon.json` 删除、本地 API 端口关闭
+18. **安全与健壮性回归（8 项）**：CORS 仅放行本地/豆包来源 + 错误令牌 401 → 自动化导入拒绝恶意 trigger/非法 id → 旧数据恶意 trigger 渲染被转义不执行脚本 → 发现任务拒绝非本机 http 与跳过 >1MB 响应 → ZIP 拒绝路径穿越条目名 → 豆包守护默认启动器 spawn error 被记录不崩溃 → 非 https 下载链接被过滤 → 过去的一次性定时返回 400 且不覆盖已有设置
 
 ### 2) 容器化「双机」端到端：8 项
 
@@ -327,7 +329,7 @@ doubao-daddy/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（90 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接与退出清理）
+│   ├── run-mock-test.js        本机全功能端到端（98 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、退出清理与安全/健壮性回归）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
@@ -340,7 +342,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.4.zip   绿色版成品（每个版本均保留，不覆盖不删除）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.7.5.zip   绿色版成品（每个版本均保留，不覆盖不删除）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

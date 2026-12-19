@@ -2,6 +2,19 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.7.5 — 2026-12-20 · 安全与健壮性修复（XSS / 子进程错误 / 定时校验 / CORS / LICENSE 入包）
+
+- **修复自动化任务存储型 XSS**：`src/inject.js` 渲染任务副标题时对 `triggerSummary()` 结果做 `esc()` 转义；`src/automation.js` `validateTask()` 校验 `event` 为已知事件名、`weekly.days` 为 0~6 整数数组、`monthly.day` 为 1~31 整数、`id` 仅允许字母/数字/_/- 且 ≤64 字符，`normalizeTask()` 只保留白名单 trigger 字段；旧数据绕过校验直接入库也会被转义为纯文本。
+- **补齐子进程 error 监听**：`src/cli.js` 拉起豆包、`src/guard.js` 自动拉起豆包、`src/power.js` 电源动作均监听 spawn `error`；守护进程自动拉起失败回传 `lastError` 与审计，电源动作失败记录 `lastError`，不再因未捕获异常崩溃。
+- **Windows 睡眠改走 PowerShell**：`SetSuspendState('Suspend', $false, $false)` 取代 `rundll32 powrprof`，避免开启休眠的机器把「睡眠」执行成休眠。
+- **start 检测加固**：新增 `isProcessRunningAsync()`（异步 `tasklist` 2.5s 超时回退 PowerShell），无法确认时也尝试温和关闭旧实例；拉起失败（退出码 12）立即提示。
+- **API 安全加固**：令牌比较改为 `timingSafeEqual`；CORS 仅对本地/豆包页面来源回显；检查更新过滤非 https `downloadUrl` 并限制大小；「前往下载」只允许 https。
+- **发现任务与 ZIP 加固**：发现请求带 8 秒超时与 1MB 上限、仓库地址仅允许 https（本机调试允许 http）；ZIP 拒绝 `../`、绝对路径、盘符与反斜杠条目名。
+- **一次性定时校验**：`scheduleAt` 必须晚于当前时间，过去时间返回 400 且不覆盖已有设置。
+- **LICENSE 入包**：便携 ZIP 根目录打入 MIT `LICENSE`。
+- **测试**：新增 8 项（第 16 组安全回归 6 项 + 非 https 下载过滤 + 一次性定时校验），**90 → 98 项**全部通过。
+- 产物：`release/DoubaoDaddy-Portable-1.7.5.zip`，35,429,809 字节，SHA-256 `33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09`。
+
 ## v1.7.4 — 2026-12-19 · 修复豆包守护误判（调试端口优先检测）
 
 - **修复豆包状态守护在隐藏窗口 / 受限环境误判「豆包已关闭」**：此前默认检测只依赖 `tasklist`，在隐藏窗口启动的守护进程里 `tasklist` 可能超时（ETIMEDOUT）或权限失败，导致豆包实际在线却报告 `running:false` 并持续累计 `downCount`。现在默认检测先探测 `http://127.0.0.1:<端口>/json/version`，可达即判定豆包运行中（不依赖子进程）；仅在端口不可达时才回退进程名检测，且 Windows 回退改为异步 `tasklist`（2.5 秒超时）避免阻塞事件循环。检测到运行中时同步清零 `lastError`。

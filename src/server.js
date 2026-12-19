@@ -8,6 +8,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const store = require('./store');
 const security = require('./security');
 const { MODES, WALLPAPER_PRESETS } = require('./theme');
@@ -54,6 +55,34 @@ function readBody(req) {
     });
     req.on('error', reject);
   });
+}
+
+/** 常量时间比较令牌（先哈希到等长摘要，避免长度与逐字节时序泄露） */
+function tokenEquals(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a || ''), 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(String(b || ''), 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+/** 只对豆包页面 / 本地调试页面回显 CORS，避免任意网站探测或调用本机接口 */
+function isAllowedOrigin(origin) {
+  if (!origin) return false;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(origin)) return true;
+  if (/^https?:\/\/([a-z0-9-]+\.)*doubao\.com$/i.test(origin)) return true;
+  if (/^doubao:\/\/[A-Za-z0-9._-]+$/i.test(origin)) return true;
+  return false;
+}
+
+/** 一次性定时必须是合法且晚于当前时间的本地时间（YYYY-MM-DDTHH:MM） */
+function isFutureLocalDateTime(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(v || ''));
+  if (!m) return false;
+  const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+  const hh = Number(m[4]); const mm = Number(m[5]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59) return false;
+  const dt = new Date(y, mo - 1, d, hh, mm, 0, 0);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d || dt.getHours() !== hh || dt.getMinutes() !== mm) return false;
+  return dt.getTime() > Date.now();
 }
 
 function accountSummary(a) {
@@ -116,7 +145,11 @@ class ApiServer {
     const p = url.pathname;
     const self = this;
 
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const origin = req.headers.origin;
+    if (isAllowedOrigin(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+    }
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-DD-Token');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -136,7 +169,7 @@ class ApiServer {
       });
     }
 
-    if (req.headers['x-dd-token'] !== store.token()) {
+    if (!tokenEquals(req.headers['x-dd-token'], store.token())) {
       return send(401, { error: '未授权：缺少或错误的 X-DD-Token' });
     }
 
@@ -171,7 +204,12 @@ class ApiServer {
         if (p === '/api/sessions') return send(200, await self.onSessions(body));
         if (p === '/api/models') return send(200, await self.onModels(body));
         if (p === '/api/automations') return send(200, await self.onAutomations(body));
-        if (p === '/api/power') return send(200, self.onPower(body));
+        if (p === '/api/power') {
+          if (typeof body.scheduleAt === 'string' && body.scheduleAt.trim() && !isFutureLocalDateTime(body.scheduleAt.trim())) {
+            return send(400, { error: '一次性定时必须晚于当前时间（格式 YYYY-MM-DDTHH:MM）' });
+          }
+          return send(200, self.onPower(body));
+        }
         if (p === '/api/doubao') return send(200, await self.onDoubao(body));
         if (p === '/api/about') return send(200, await self.onAbout(body));
         if (p === '/api/events') {
@@ -617,15 +655,19 @@ class ApiServer {
           });
         } finally { clearTimeout(timer); }
         if (!res || !res.ok) throw new Error('HTTP ' + (res && res.status));
-        var info = await res.json();
+        var bodyText = await res.text();
+        if (bodyText.length > 256 * 1024) throw new Error('更新清单过大');
+        var info = JSON.parse(bodyText);
         var latest = String(info.version || info.latest || VERSION).replace(/^v/i, '');
         var available = compareVersions(latest, VERSION) > 0;
+        var downloadUrl = String(info.downloadUrl || '').trim();
+        if (downloadUrl && !/^https:\/\//i.test(downloadUrl)) downloadUrl = '';
         return {
           current: VERSION,
           latest: latest,
           updateAvailable: available,
           note: info.note || info.notes || '',
-          downloadUrl: info.downloadUrl || '',
+          downloadUrl: downloadUrl,
           sha256: info.sha256 || '',
           size: info.size || 0,
           checkedAt: new Date().toISOString()

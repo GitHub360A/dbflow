@@ -88,19 +88,27 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
         steps: [{ type: 'notify', text: '来自发现' }]
       }));
     }
+    if (req.url === '/big/tasks/index.json') return res.end(JSON.stringify(['big.json']));
+    if (req.url === '/big/tasks/big.json') {
+      return res.end(JSON.stringify({
+        id: 'big-1', name: '超大文件', trigger: { type: 'manual' },
+        steps: [{ type: 'notify', text: 'x'.repeat(1100 * 1024) }]
+      }));
+    }
     res.statusCode = 404; res.end('{}');
   });
   await new Promise(function (r) { repoServer.listen(0, '127.0.0.1', r); });
   const REPO_URL = 'http://127.0.0.1:' + repoServer.address().port;
 
   // 2b) 本地「更新源」mock：返回一个比当前更高的版本，验证真实联网检查逻辑
+  let mockUpdateDownloadUrl = 'https://example.com/download.zip';
   const updateServer = http.createServer(function (req, res) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     if (req.url === '/version.json') {
       return res.end(JSON.stringify({
         version: '99.0.0',
         note: '测试更新源',
-        downloadUrl: 'https://example.com/download.zip',
+        downloadUrl: mockUpdateDownloadUrl,
         sha256: 'abc123', size: 12345
       }));
     }
@@ -580,6 +588,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(!!upd.checkedAt, '应带检查时间');
     ok('检查更新：联网读取更新源，发现 v' + upd.latest + ' 并返回下载链接');
 
+    // 非 https 下载链接应被过滤（防止更新清单指向明文链接）
+    mockUpdateDownloadUrl = 'http://example.com/download.zip';
+    const updBad = await api('POST', '/api/about', { action: 'check-update' });
+    assert(updBad.updateAvailable === true && updBad.downloadUrl === '', '非 https 下载链接应被过滤为空: ' + JSON.stringify(updBad));
+    ok('检查更新：非 https 下载链接被过滤，不提供给页面打开');
+    mockUpdateDownloadUrl = 'https://example.com/download.zip';
+
     // 通过面板按钮触发检查更新，结果应渲染成「发现新版本」卡片 + 下载入口
     await page('window.__DOUBAO_DADDY__.setTab("about")');
     assert(await page('window.__DOUBAO_DADDY__.clickAct("about-check")'), '应能点击检查更新按钮');
@@ -680,17 +695,30 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     };
     assert(cmdWin.shutdown.cmd === 'shutdown' && cmdWin.shutdown.args.indexOf('/s') !== -1, 'win 关机命令应含 /s: ' + JSON.stringify(cmdWin.shutdown));
     assert(cmdWin.restart.cmd === 'shutdown' && cmdWin.restart.args.indexOf('/r') !== -1, 'win 重启命令应含 /r: ' + JSON.stringify(cmdWin.restart));
-    assert(/SetSuspendState/.test(cmdWin.sleep.args.join(' ')), 'win 睡眠应调用 SetSuspendState: ' + JSON.stringify(cmdWin.sleep));
+    assert(cmdWin.sleep.cmd === 'powershell.exe' && /SetSuspendState\('Suspend'/.test(cmdWin.sleep.args.join(' ')), 'win 睡眠应走 PowerShell SetSuspendState Suspend: ' + JSON.stringify(cmdWin.sleep));
     assert(cmdWin.hibernate.cmd === 'shutdown' && cmdWin.hibernate.args.indexOf('/h') !== -1, 'win 休眠命令应含 /h: ' + JSON.stringify(cmdWin.hibernate));
     assert(/LockWorkStation/.test(cmdWin.lock.args.join(' ')), 'win 锁屏应调用 LockWorkStation: ' + JSON.stringify(cmdWin.lock));
     ok('电源动作：关机/重启/睡眠/休眠/锁屏 命令映射正确（Windows）');
 
+    function fmtLocalDT(ms) {
+      const d = new Date(ms);
+      function p(n) { return n < 10 ? '0' + n : '' + n; }
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    const futureAt = fmtLocalDT(Date.now() + 10 * 60 * 1000);
     let pc = await api('POST', '/api/power', {
       powerAction: 'restart', shutdownAfterPageTasks: true, shutdownWhenIdleMinutes: 15,
-      scheduleAt: '2026-12-20T03:30', dailyTime: '23:45', waitForIdle: false, shutdownDelaySec: 120
+      scheduleAt: futureAt, dailyTime: '23:45', waitForIdle: false, shutdownDelaySec: 120
     });
-    assert(pc.action === 'restart' && pc.shutdownAfterPageTasks === true && pc.shutdownWhenIdleMinutes === 15 && pc.scheduleAt === '2026-12-20T03:30' && pc.dailyTime === '23:45' && pc.waitForIdle === false && pc.shutdownDelaySec === 120, '新字段应保存: ' + JSON.stringify(pc));
+    assert(pc.action === 'restart' && pc.shutdownAfterPageTasks === true && pc.shutdownWhenIdleMinutes === 15 && pc.scheduleAt === futureAt && pc.dailyTime === '23:45' && pc.waitForIdle === false && pc.shutdownDelaySec === 120, '新字段应保存: ' + JSON.stringify(pc));
     ok('关机增强版：动作/页面结束/空闲分钟/一次性定时/每日定时/等待空闲 字段经 API 保存');
+
+    // 一次性定时必须是未来时间：过去时间被拒绝且不覆盖已有设置
+    let pastRejected = false;
+    try { await api('POST', '/api/power', { scheduleAt: '2020-01-01T00:00' }); } catch (e) { pastRejected = e.status === 400; }
+    assert(pastRejected, '过去的一次性定时应返回 400');
+    assert((await api('GET', '/api/state')).power.scheduleAt === futureAt, '被拒绝的过去时间不应覆盖已保存的定时');
+    ok('一次性定时校验：过去时间返回 400 且不覆盖已有设置');
 
     // 直接调用守护进程调度方法（暂停 tick 避免并发干扰）
     const prevBusy = daemon.tickBusy;
@@ -714,10 +742,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await api('POST', '/api/power', { action: 'shutdown-cancel' });
       ok('场景 · 空闲超时：无任务空闲 N 分钟 → 安排「睡眠」倒计时（reason=idle, action=sleep）');
 
-      // 场景：一次性定时（过去时间立即满足；waitForIdle=false 直接执行）
-      await api('POST', '/api/power', { powerAction: 'restart', shutdownWhenIdleMinutes: 0, shutdownDelaySec: 60, scheduleAt: '2020-01-01T00:00', waitForIdle: false });
+      // 场景：一次性定时（保存未来时间，用推进后的时间模拟到点；waitForIdle=false 直接执行）
+      const schedA = fmtLocalDT(Date.now() + 2 * 60 * 1000);
+      await api('POST', '/api/power', { powerAction: 'restart', shutdownWhenIdleMinutes: 0, shutdownDelaySec: 60, scheduleAt: schedA, waitForIdle: false });
       daemon.pageRunning = false;
-      daemon.checkPowerScenarios(Date.now());
+      daemon.checkPowerScenarios(Date.now() + 3 * 60 * 1000);
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'schedule-at' && pw.shutdown.action === 'restart', '一次性定时应安排重启: ' + JSON.stringify(pw.shutdown));
       await api('POST', '/api/power', { action: 'shutdown-cancel' });
@@ -736,13 +765,14 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       ok('场景 · 每日定时：到点触发锁屏倒计时（reason=daily, action=lock）');
 
       // 场景：定时到点但仍有任务 → waitForIdle 延后；任务结束才执行
-      await api('POST', '/api/power', { powerAction: 'hibernate', scheduleAt: '2020-01-02T00:00', dailyTime: '', waitForIdle: true, shutdownDelaySec: 30 });
+      const schedB = fmtLocalDT(Date.now() + 2 * 60 * 1000);
+      await api('POST', '/api/power', { powerAction: 'hibernate', scheduleAt: schedB, dailyTime: '', waitForIdle: true, shutdownDelaySec: 30 });
       daemon.pageRunning = true;
-      daemon.checkPowerScenarios(Date.now());
+      daemon.checkPowerScenarios(Date.now() + 3 * 60 * 1000);
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === false && daemon.pendingPower && daemon.pendingPower.reason === 'schedule-at', '仍有任务时应延后不立即安排: ' + JSON.stringify({ sd: pw.shutdown, pending: daemon.pendingPower }));
       daemon.pageRunning = false;
-      daemon.checkPowerScenarios(Date.now());
+      daemon.checkPowerScenarios(Date.now() + 3 * 60 * 1000);
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'schedule-at' && pw.shutdown.action === 'hibernate', '任务结束后应执行延后的定时休眠: ' + JSON.stringify(pw.shutdown));
       await api('POST', '/api/power', { action: 'shutdown-cancel' });
@@ -1114,6 +1144,93 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await sleep(350);
       try { await page('window.__DOUBAO_DADDY__.setAll(false)'); } catch (e) { /* ignore */ }
       try { await api('POST', '/api/enhance', { patch: { autoContinue: false } }); } catch (e) { /* ignore */ }
+    }
+
+    /* ---------- 16. 安全与健壮性回归（v1.7.5） ---------- */
+    console.log('\n[16] 安全与健壮性回归');
+
+    // 16a. CORS 白名单 + 错误令牌 401
+    const corsBad = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', {
+      headers: { Origin: 'https://evil.example', 'X-DD-Token': token }
+    });
+    assert(corsBad.status === 200 && !corsBad.headers.get('access-control-allow-origin'), '非白名单来源不应回显 CORS 头: ' + corsBad.headers.get('access-control-allow-origin'));
+    const allowedOrigin = 'http://127.0.0.1:' + PAGE_PORT;
+    const corsOk = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', {
+      headers: { Origin: allowedOrigin, 'X-DD-Token': token }
+    });
+    assert(corsOk.status === 200 && corsOk.headers.get('access-control-allow-origin') === allowedOrigin, '本地调试来源应回显 CORS 头: ' + corsOk.headers.get('access-control-allow-origin'));
+    const preflight = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', {
+      method: 'OPTIONS',
+      headers: { Origin: allowedOrigin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'X-DD-Token' }
+    });
+    assert(preflight.status === 204 && preflight.headers.get('access-control-allow-origin') === allowedOrigin, '允许来源的 OPTIONS 预检应通过');
+    const wrongTok = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', { headers: { 'X-DD-Token': 'wrong-token' } });
+    assert(wrongTok.status === 401, '错误令牌应返回 401: ' + wrongTok.status);
+    ok('API 安全：CORS 仅放行本地/豆包来源，错误令牌返回 401（常量时间比较）');
+
+    // 16b. 自动化导入校验：事件/星期/月份字段中的 HTML 与非法 id 一律拒绝
+    const badImport = await api('POST', '/api/automations', { action: 'import', payload: { format: 'doubao-daddy-automation/v1', tasks: [
+      { id: 'xss-1', name: '事件XSS', trigger: { type: 'event', event: '"><img src=x onerror="window.__ddXss=1">' }, steps: [{ type: 'notify', text: 'x' }] },
+      { id: 'xss-2', name: '每周XSS', trigger: { type: 'weekly', days: ['"><img src=x onerror="window.__ddXss=2">'], time: '09:00' }, steps: [{ type: 'notify', text: 'x' }] },
+      { id: 'xss-3', name: '每月XSS', trigger: { type: 'monthly', day: '<img src=x onerror=window.__ddXss=3>', time: '09:00' }, steps: [{ type: 'notify', text: 'x' }] },
+      { id: '../evil', name: '穿越ID', trigger: { type: 'manual' }, steps: [{ type: 'notify', text: 'x' }] },
+      { id: 'ok-trigger', name: '合法事件', trigger: { type: 'event', event: 'panel-open' }, steps: [{ type: 'notify', text: 'x' }] }
+    ] } });
+    assert(badImport.report.added.length === 1 && badImport.report.added[0] === 'ok-trigger' && badImport.report.skipped.length === 4, '恶意任务应全部被拒绝、合法任务保留: ' + JSON.stringify(badImport.report));
+    assert(!JSON.stringify(store.load().automations).includes('onerror'), '存储中不应出现恶意 HTML 内容');
+    ok('自动化导入校验：事件/星期/月份字段非法与非法 id 均被拒绝（XSS 输入校验）');
+
+    // 16c. 渲染兜底：即使旧数据绕过校验直接进库，triggerSummary 也必须转义后再拼 HTML
+    store.update(function (db) {
+      db.automations.push({
+        id: 'legacy-xss', name: '旧数据XSS', desc: '', enabled: false,
+        trigger: { type: 'event', event: '"><img id="ddXssImg" src=x onerror="window.__ddXss=1">' },
+        steps: [{ type: 'notify', text: 'x' }],
+        createdAt: new Date().toISOString(), lastRunAt: 0, lastResult: '', nextRunAt: 0, logs: []
+      });
+    });
+    await page('window.__DOUBAO_DADDY__.openPanel(); window.__DOUBAO_DADDY__.refresh(); true');
+    await page('window.__DOUBAO_DADDY__.setTab("automations"); true');
+    await sleep(450);
+    const xssRaw = await page(`JSON.stringify({
+      xss: typeof window.__ddXss,
+      img: document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll("img").length,
+      text: (function(){ var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-item-sub"); for (var i=0;i<items.length;i++) if ((items[i].textContent||"").indexOf("onerror")!==-1) return items[i].textContent; return ""; })()
+    })`);
+    const xssCheck = JSON.parse(xssRaw);
+    assert(xssCheck.xss === 'undefined' && xssCheck.img === 0 && xssCheck.text.indexOf('<img') !== -1, '旧数据恶意 trigger 应被转义为纯文本且不执行脚本: ' + xssRaw);
+    store.update(function (db) { db.automations = db.automations.filter(function (t) { return t.id !== 'legacy-xss'; }); });
+    ok('自动化渲染：旧数据中的恶意 trigger 被转义显示，页面不执行脚本、不插入 img');
+
+    // 16d. 发现任务：拒绝非本机 http，超大响应跳过
+    let discoverRejected = false;
+    try { await api('POST', '/api/automations', { action: 'discover', repo: 'http://example.com/repo' }); } catch (e) { discoverRejected = /https/.test(e.message); }
+    assert(discoverRejected, '非本机 http 仓库地址应被拒绝');
+    const discBig = await api('POST', '/api/automations', { action: 'discover', repo: REPO_URL + '/big' });
+    assert(discBig.found === 0, '超过 1MB 的任务文件应被跳过: ' + discBig.found);
+    ok('发现任务：非本机 http 拒绝，超大响应（>1MB）跳过，请求含超时');
+
+    // 16e. ZIP 条目名防御路径穿越
+    const { makeZip } = require('../src/zip');
+    let zipRejected = 0;
+    ['../evil.json', '/abs.json', 'a/../../b.json', 'C:evil.json', 'tasks\\evil.json'].forEach(function (badName) {
+      try { makeZip([{ name: badName, data: 'x' }]); } catch (e) { zipRejected++; }
+    });
+    assert(zipRejected === 5, 'ZIP 打包应拒绝路径穿越/绝对路径/盘符/反斜杠条目名: ' + zipRejected);
+    ok('ZIP 导出：拒绝 ../、绝对路径、盘符与反斜杠条目名');
+
+    // 16f. 豆包守护默认启动器：spawn error 被监听，路径不存在时记录失败而不崩溃
+    {
+      const realG = new DoubaoGuard({
+        port: 9222, intervalMs: 5000, downThreshold: 1, cooldownMs: 0,
+        isEnabled: function () { return true; },
+        checkFn: async function () { return false; },
+        findFn: async function () { return { path: 'C:\\__nope__\\Doubao.exe', from: 'test' }; },
+        logger: function () {}
+      });
+      const r1 = await realG.tick(true);
+      assert(r1.lastLaunchOk === false && /自动开启豆包失败/.test(r1.lastError) && realG.launching === false, '默认启动器遇到不存在的路径应记录失败而不是崩溃: ' + JSON.stringify(r1));
+      ok('豆包守护：默认启动器监听 spawn error，路径不存在时记录 lastError 且进程不崩溃');
     }
 
     console.log('\n[17] 优雅退出清理（无残留）');

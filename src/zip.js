@@ -34,7 +34,14 @@ function makeZip(files) {
   const date = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
 
   files.forEach(function (f) {
-    const nameBuf = Buffer.from(f.name, 'utf8');
+    // 防御路径穿越：不允许绝对路径、盘符、.. 段或反斜杠
+    const rawName = String(f.name == null ? '' : f.name);
+    if (!rawName || rawName.indexOf('\\') !== -1 || rawName.indexOf('\0') !== -1 ||
+        rawName.startsWith('/') || /^[A-Za-z]:/.test(rawName) ||
+        rawName.split('/').some(function (seg) { return seg === '..'; })) {
+      throw new Error('ZIP 条目文件名不合法: ' + rawName);
+    }
+    const nameBuf = Buffer.from(rawName, 'utf8');
     const data = Buffer.isBuffer(f.data) ? f.data : Buffer.from(String(f.data), 'utf8');
     const crc = crc32(data);
 

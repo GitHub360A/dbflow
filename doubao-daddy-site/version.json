@@ -1,9 +1,9 @@
 {
-  "version": "1.7.4",
-  "note": "修复豆包守护误判：默认检测优先探测调试端口，tasklist 不可用/超时不再误报豆包已关闭；含退出零残留清理、停止脚本修复、后台自动授权/续接、关机增强版；90 项测试全部通过",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.4.zip?sharecode=EUEJPZPSTN",
+  "version": "1.7.5",
+  "note": "安全与健壮性修复：自动化触发 XSS 校验与渲染转义、子进程 error 监听、Windows 睡眠 PowerShell、start 异步检测、API CORS 白名单与常量时间令牌比较、发现请求超时/大小上限、一次性定时校验、LICENSE 入包；98 项测试全部通过",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.7.5.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8",
-  "size": 35425260,
-  "releasedAt": "2026-12-19"
+  "sha256": "33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09",
+  "size": 35429809,
+  "releasedAt": "2026-12-20"
 }

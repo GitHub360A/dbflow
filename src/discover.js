@@ -372,10 +372,32 @@ async function closeApp(opts) {
     : { ok: false, killed: pids.length, usedForce: true, reason: '无法确认旧豆包进程已退出，请手动关闭后重试' };
 }
 
+/** 异步版豆包运行检测：隐藏窗口下同步 tasklist 可能超时误判，先异步 tasklist 再回退 PowerShell */
+function isProcessRunningAsync() {
+  if (process.platform !== 'win32') {
+    try { return Promise.resolve(isProcessRunning()); } catch (e) { return Promise.resolve(false); }
+  }
+  return new Promise(function (resolve) {
+    execFile('tasklist', ['/FI', 'IMAGENAME eq Doubao.exe', '/NH'], { encoding: 'utf8', timeout: 2500, windowsHide: true }, function (err, stdout) {
+      if (!err) return resolve(/doubao\.exe/i.test(String(stdout || '')));
+      if (err && err.code === 'ETIMEDOUT') {
+        execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Process -Name Doubao -ErrorAction SilentlyContinue | Measure-Object).Count'], { encoding: 'utf8', timeout: 4000, windowsHide: true }, function (e2, out2) {
+          const n = Number(String(out2 || '').trim());
+          if (!e2 && isFinite(n)) return resolve(n > 0);
+          resolve(null); // 无法确认
+        });
+        return;
+      }
+      resolve(false);
+    });
+  });
+}
+
 module.exports = {
   candidateApps: candidateApps,
   runningAppPath: runningAppPath,
   isProcessRunning: isProcessRunning,
+  isProcessRunningAsync: isProcessRunningAsync,
   runningPids: appPids,
   closeApp: closeApp,
   findApp: findApp,

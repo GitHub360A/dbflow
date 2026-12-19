@@ -12,11 +12,11 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.7.4';
+const VERSION = '1.7.5';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.7.4';
+  var VERSION = '1.7.5';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -1776,7 +1776,7 @@ function pageSide(cfg) {
       h += '<div class="dd-item" style="align-items:flex-start;flex-wrap:wrap">' +
         sw('auto-toggle', t.enabled, ' data-id="' + esc(t.id) + '"') +
         '<div class="dd-col"><div class="dd-item-title">' + esc(t.name) + (t.enabled ? '<span class="dd-tag on">' + L('启用', 'on') + '</span>' : '') + '</div>' +
-        '<div class="dd-item-sub">' + triggerSummary(t) + ' · ' + (t.steps || []).length + L(' 步', ' steps') + (t.lastResult ? ' · ' + esc(t.lastResult.slice(0, 40)) : '') + '</div>' +
+        '<div class="dd-item-sub">' + esc(triggerSummary(t)) + ' · ' + (t.steps || []).length + L(' 步', ' steps') + (t.lastResult ? ' · ' + esc(t.lastResult.slice(0, 40)) : '') + '</div>' +
         '<div class="dd-item-acts" style="margin-top:5px"><button class="dd-btn dd-sm dd-primary" data-act="auto-run" data-id="' + esc(t.id) + '">' + L('运行', 'Run') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="auto-logs" data-id="' + esc(t.id) + '">' + L('日志', 'Logs') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="auto-del" data-id="' + esc(t.id) + '">✕</button></div>' +
@@ -2231,8 +2231,9 @@ function pageSide(cfg) {
     }
     if (act === 'about-download') {
       var u = ui.updateInfo || {};
-      var url = u.downloadUrl || '';
-      if (url) { window.open(url, '_blank', 'noopener'); toast(L('已打开发布页', 'Opening download page')); }
+      var url = String(u.downloadUrl || '').trim();
+      if (/^https:\/\//i.test(url)) { window.open(url, '_blank', 'noopener'); toast(L('已打开发布页', 'Opening download page')); }
+      else if (url) toast(L('下载链接不是 https 地址，已阻止打开', 'Download URL is not https; blocked'));
       else toast(L('下载链接未配置，请访问发布页', 'Download link unavailable'));
       return;
     }

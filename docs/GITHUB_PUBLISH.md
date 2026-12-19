@@ -1,15 +1,16 @@
 # 发布到 GitHub 指南
 
-## 已发布状态（2026-12-19）
+## 已发布状态（2026-12-20）
 
 - 仓库：**https://github.com/GitHub360A/doubao-daddy**（**public 公开仓库**，默认分支 `main`，MIT 许可证）
 - 主页 / 在线发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
 - 仓库简介：豆包Daddy —— 豆包桌面端 CDP 注入外挂（免打扰授权 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑），Windows 绿色便携版
 - Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
-- 发布页（当前线上 v1.7.4）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
+- 发布页（当前线上 v1.7.5）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
+| v1.7.5 | DoubaoDaddy-Portable-1.7.5.zip | 35,429,809 |
 | v1.7.4 | DoubaoDaddy-Portable-1.7.4.zip | 35,425,260 |
 | v1.7.3 | DoubaoDaddy-Portable-1.7.3.zip | 35,424,519 |
 | v1.7.2 | DoubaoDaddy-Portable-1.7.2.zip | 35,423,801 |

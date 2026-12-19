@@ -45,7 +45,10 @@ function buildPowerCommand(action, platform) {
   if (plat === 'win32') {
     if (action === 'shutdown') return { cmd: 'shutdown', args: ['/s', '/t', '0', '/c', 'DoubaoDaddy: auto power action'] };
     if (action === 'restart') return { cmd: 'shutdown', args: ['/r', '/t', '0', '/c', 'DoubaoDaddy: auto power action'] };
-    if (action === 'sleep') return { cmd: 'rundll32.exe', args: ['powrprof.dll,SetSuspendState', '0,1,0'] };
+    if (action === 'sleep') {
+      // 用 PowerShell Application.SetSuspendState('Suspend')：避免 rundll32 powrprof 在开启休眠的机器上变成休眠
+      return { cmd: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"] };
+    }
     if (action === 'hibernate') return { cmd: 'shutdown', args: ['/h'] };
     if (action === 'lock') return { cmd: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] };
   }
@@ -95,6 +98,7 @@ class Power {
     this.lastShutdownMode = '';
     this.lastAction = '';
     this.lastReason = '';
+    this.lastError = '';
   }
 
   status() {
@@ -118,7 +122,8 @@ class Power {
       lastFiredAt: this.lastShutdownAt,
       lastMode: this.lastShutdownMode,
       lastAction: this.lastAction,
-      lastReason: this.lastReason
+      lastReason: this.lastReason,
+      lastError: this.lastError
     };
   }
 
@@ -177,15 +182,25 @@ class Power {
       this.logger('[电脑] 当前环境不支持' + label + '命令，已记录自动' + label + '（模拟）');
       return { ok: false, mode: 'simulated', action: action, reason: reason };
     }
+    const self = this;
+    const onSpawnError = function (e) {
+      // 命令不存在或无权限时 spawn 会异步触发 error，不监听会成为未捕获异常导致进程退出
+      self.lastShutdownMode = 'error';
+      self.lastError = label + '命令执行失败：' + (e && e.message ? e.message : String(e));
+      self.logger('[电脑] ' + self.lastError);
+    };
     try {
       const c = spawn(built.cmd, built.args, { stdio: 'ignore', detached: process.platform !== 'win32' });
+      if (c && typeof c.on === 'function') c.on('error', onSpawnError);
       if (c && typeof c.unref === 'function') c.unref();
       this.lastShutdownMode = built.cmd;
+      this.lastError = '';
       this.logger('[电脑] 已执行系统' + label + '（' + built.cmd + '）');
       return { ok: true, mode: built.cmd, action: action, reason: reason };
     } catch (e) {
       this.lastShutdownMode = 'error';
-      this.logger('[电脑] ' + label + '命令执行失败：' + e.message);
+      this.lastError = label + '命令执行失败：' + (e && e.message ? e.message : String(e));
+      this.logger('[电脑] ' + this.lastError);
       return { ok: false, mode: 'error', action: action, reason: reason, error: e.message };
     }
   }

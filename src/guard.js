@@ -64,13 +64,28 @@ class DoubaoGuard {
     this.checkFn = opts.checkFn || function () { return defaultCheck(checkPort); };
     this.findFn = opts.findFn || function () { return discover.findApp(); };
     this.launchFn = opts.launchFn || function (appPath, args) {
-      const child = spawn(appPath, args, {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: false
+      return new Promise(function (resolve) {
+        let settled = false;
+        let fallback = null;
+        const done = function (res) {
+          if (settled) return;
+          settled = true;
+          if (fallback) clearTimeout(fallback);
+          resolve(res);
+        };
+        let child;
+        try {
+          child = spawn(appPath, args, { detached: true, stdio: 'ignore', windowsHide: false });
+        } catch (e) {
+          return done({ ok: false, error: e && e.message ? e.message : String(e) });
+        }
+        if (child && typeof child.unref === 'function') child.unref();
+        // 必须监听 error：否则 ENOENT/EACCES 会成为未捕获异常，把守护进程带崩
+        child.once('error', function (e) { done({ ok: false, error: e && e.message ? e.message : String(e) }); });
+        child.once('spawn', function () { done({ ok: true, pid: child.pid }); });
+        fallback = setTimeout(function () { done({ ok: true, pid: child && child.pid }); }, 2000);
+        if (fallback && typeof fallback.unref === 'function') fallback.unref();
       });
-      if (child && typeof child.unref === 'function') child.unref();
-      return { ok: true, pid: child && child.pid };
     };
 
     this.lastCheckAt = 0;

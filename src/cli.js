@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { CDP, listTargets, waitForPort, sleep } = require('./cdp');
-const { findApp, candidateApps, isProcessRunning, closeApp } = require('./discover');
+const { findApp, candidateApps, isProcessRunning, isProcessRunningAsync, closeApp } = require('./discover');
 const { Daemon, AUDIT_DIR } = require('./daemon');
 const store = require('./store');
 const pkg = require('../package.json');
@@ -194,17 +194,18 @@ async function cmdStart(port, flags) {
     return;
   }
 
-  const running = isProcessRunning();
-  if (running) {
-    // WorkDaddy 式体验：豆包开着但没调试端口时，自动退出旧实例并用调试端口重启，
-    // 用户只需启动豆包Daddy一个动作即可，无需手动退出豆包。
+  // 隐藏窗口/受限环境下同步 tasklist 可能超时误判「未运行」；改用异步检测，
+  // 无法确认（null）时也尝试温和关闭旧实例，避免新实例被 Electron 单实例锁拦下导致端口超时。
+  const running = await isProcessRunningAsync();
+  if (running !== false) {
     if (flags['no-restart']) {
-      console.error('✗ 豆包正在运行，但调试端口 ' + port + ' 没有开启。');
+      console.error('✗ 豆包正在运行（或无法确认已退出），但调试端口 ' + port + ' 没有开启。');
       console.error('  已指定 --no-restart，不自动重启；请先手动退出豆包再运行 start。');
       process.exitCode = 10;
       return;
     }
-    console.log('检测到豆包已在运行，但没有调试端口。');
+    if (running === true) console.log('检测到豆包已在运行，但没有调试端口。');
+    else console.log('无法确认豆包进程状态，尝试关闭可能存在的旧实例…');
     console.log('正在自动关闭旧实例（先温和退出，必要时强制）…');
     const res = await closeApp({ aliasName: process.env.DOUBAO_CLOSE_ALIAS || '' });
     if (!res.ok) {
@@ -213,25 +214,47 @@ async function cmdStart(port, flags) {
       process.exitCode = 10;
       return;
     }
-    console.log('✓ 旧实例已关闭（' + res.killed + ' 个进程' + (res.usedForce ? '，使用强制退出' : '') + '）');
+    if (res.killed > 0) console.log('✓ 旧实例已关闭（' + res.killed + ' 个进程' + (res.usedForce ? '，使用强制退出' : '') + '）');
     await sleep(400);
   }
 
   console.log('拉起豆包: ' + appPath);
   console.log('启动参数: --remote-debugging-port=' + port);
-  const child = spawn(appPath, ['--remote-debugging-port=' + port], {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: false
-  });
+  let launchError = null;
+  let notifyLaunchError = null;
+  const launchErrorPromise = new Promise(function (resolve) { notifyLaunchError = resolve; });
+  let child;
+  try {
+    child = spawn(appPath, ['--remote-debugging-port=' + port], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false
+    });
+  } catch (e) {
+    console.error('✗ 启动豆包失败：' + (e && e.message ? e.message : e));
+    process.exitCode = 12;
+    return;
+  }
+  // 必须监听 error：路径失效/无权限时 spawn 会异步触发 error，未监听会让本进程直接崩溃
+  child.on('error', function (e) { launchError = e; if (notifyLaunchError) notifyLaunchError(); });
   child.unref();
 
   console.log('等待调试端口就绪…');
+  let portReady = false;
   try {
-    await waitForPort(port, 30000, function (sec) {
-      if (sec > 0 && sec % 5 === 0) console.log('  …已等待 ' + sec + 's');
-    });
-  } catch (e) {
+    await Promise.race([
+      waitForPort(port, 30000, function (sec) {
+        if (sec > 0 && sec % 5 === 0) console.log('  …已等待 ' + sec + 's');
+      }).then(function () { portReady = true; }),
+      launchErrorPromise
+    ]);
+  } catch (e) { /* 等待超时 → portReady 仍为 false */ }
+  if (launchError) {
+    console.error('✗ 启动豆包失败：' + (launchError.message || launchError));
+    process.exitCode = 12;
+    return;
+  }
+  if (!portReady) {
     console.error('✗ 豆包已重新启动，但调试端口 ' + port + ' 一直未就绪。');
     console.error('  可能原因：该版本豆包不支持调试端口，或需要特定启动方式。可用 --no-restart 手动排查。');
     process.exitCode = 11;
