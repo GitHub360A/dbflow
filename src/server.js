@@ -11,6 +11,7 @@ const path = require('path');
 const store = require('./store');
 const security = require('./security');
 const { MODES, WALLPAPER_PRESETS } = require('./theme');
+const { normalizePowerAction } = require('./power');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
@@ -90,9 +91,13 @@ class ApiServer {
       }),
       automations: db.automations,
       runtime: {
-        runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0
+        runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
+        pageRunning: !!(this.daemon && this.daemon.pageRunning)
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
+      doubao: this.daemon && this.daemon.doubaoStatus
+        ? this.daemon.doubaoStatus()
+        : { autoRestart: !!(db.config && db.config.autoRestartDoubao), running: null },
       usage: db.usage,
       pages: this.daemon ? this.daemon.snapshot() : [],
       about: {
@@ -165,6 +170,7 @@ class ApiServer {
         if (p === '/api/models') return send(200, await self.onModels(body));
         if (p === '/api/automations') return send(200, await self.onAutomations(body));
         if (p === '/api/power') return send(200, self.onPower(body));
+        if (p === '/api/doubao') return send(200, await self.onDoubao(body));
         if (p === '/api/about') return send(200, await self.onAbout(body));
         if (p === '/api/events') {
           const n = self.daemon ? await self.daemon.engine.emitEvent(String(body.name || '')) : 0;
@@ -182,8 +188,24 @@ class ApiServer {
     return store.update(function (db) {
       if (body.lang === 'zh' || body.lang === 'en') db.config.lang = body.lang;
       if (typeof body.diagnostics === 'boolean') db.config.diagnostics = body.diagnostics;
+      if (typeof body.autoRestartDoubao === 'boolean') db.config.autoRestartDoubao = body.autoRestartDoubao;
       return db.config;
     });
+  }
+
+  /** 豆包状态检查 / 自动开启开关 */
+  async onDoubao(body) {
+    body = body || {};
+    if (typeof body.autoRestart === 'boolean') {
+      store.update(function (db) { db.config.autoRestartDoubao = body.autoRestart; });
+    }
+    if (this.daemon && this.daemon.checkDoubaoStatus) {
+      if (body.action === 'check' || typeof body.autoRestart === 'boolean') {
+        await this.daemon.checkDoubaoStatus(body.action === 'check');
+      }
+    }
+    const st = this.daemon && this.daemon.doubaoStatus ? this.daemon.doubaoStatus() : {};
+    return Object.assign({ ok: true, autoRestart: !!store.load().config.autoRestartDoubao }, st);
   }
 
   onEnhance(body) {
@@ -495,20 +517,23 @@ class ApiServer {
     if (body.action === 'prevent') this.daemon.powerAction('prevent');
     if (body.action === 'allow') this.daemon.powerAction('allow');
     if (body.action === 'shutdown-now') {
+      const dbp = store.load().power || {};
       let delay = Number(body.delaySec);
       if (body.delaySec === undefined) {
-        delay = Number((store.load().power || {}).shutdownDelaySec);
+        delay = Number(dbp.shutdownDelaySec);
         if (!isFinite(delay)) delay = 60;
       }
       if (!isFinite(delay) || delay < 0) delay = 0;
       if (delay > 3600) delay = 3600;
-      this.daemon.power.scheduleShutdown(delay);
-      this.daemon.audit({ type: 'shutdown-now', delaySec: Math.round(delay) });
+      const act = normalizePowerAction(body.powerAction || dbp.action);
+      const reason = String(body.reason || 'manual');
+      this.daemon.power.scheduleShutdown(delay, { action: act, reason: reason });
+      this.daemon.audit({ type: 'shutdown-now', delaySec: Math.round(delay), action: act, reason: reason });
       return this.state().power;
     }
     if (body.action === 'shutdown-cancel') {
-      this.daemon.power.cancelShutdown();
-      this.daemon.audit({ type: 'shutdown-cancelled' });
+      if (this.daemon.cancelPowerSchedule) this.daemon.cancelPowerSchedule('manual');
+      else this.daemon.power.cancelShutdown();
       return this.state().power;
     }
     if (typeof body.autoRestore === 'boolean') {
@@ -516,13 +541,55 @@ class ApiServer {
     }
     if (typeof body.shutdownAfterTasks === 'boolean') {
       store.update(function (db) { db.power.shutdownAfterTasks = body.shutdownAfterTasks; });
-      if (!body.shutdownAfterTasks) this.daemon.power.cancelShutdown();
+      if (!body.shutdownAfterTasks) {
+        const cur = this.daemon.power.shutdownStatus();
+        if (cur.reason === 'tasks-done' || cur.reason === '') {
+          this.daemon.cancelPowerSchedule('toggle-off-after-tasks');
+        }
+      }
+    }
+    if (typeof body.shutdownAfterPageTasks === 'boolean') {
+      store.update(function (db) { db.power.shutdownAfterPageTasks = body.shutdownAfterPageTasks; });
+      if (!body.shutdownAfterPageTasks && this.daemon.power.shutdownStatus().reason === 'page-tasks-done') {
+        this.daemon.cancelPowerSchedule('toggle-off-after-page-tasks');
+      }
+    }
+    if (body.shutdownWhenIdleMinutes !== undefined) {
+      let m = Number(body.shutdownWhenIdleMinutes);
+      if (!isFinite(m) || m < 0) m = 0;
+      if (m > 1440) m = 1440;
+      store.update(function (db) { db.power.shutdownWhenIdleMinutes = Math.round(m); });
+      if (Math.round(m) === 0 && this.daemon.power.shutdownStatus().reason === 'idle') {
+        this.daemon.cancelPowerSchedule('toggle-off-idle');
+      }
     }
     if (body.shutdownDelaySec !== undefined) {
       const ds = Number(body.shutdownDelaySec);
       if (isFinite(ds) && ds >= 0 && ds <= 3600) {
         store.update(function (db) { db.power.shutdownDelaySec = Math.round(ds); });
       }
+    }
+    if (typeof body.powerAction === 'string') {
+      store.update(function (db) { db.power.action = normalizePowerAction(body.powerAction); });
+    }
+    if (typeof body.scheduleAt === 'string') {
+      let v = String(body.scheduleAt).trim();
+      if (!/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.test(v)) v = '';
+      store.update(function (db) {
+        if (db.power.scheduleAt !== v) db.power.lastScheduleTriggeredAt = 0;
+        db.power.scheduleAt = v;
+      });
+    }
+    if (typeof body.dailyTime === 'string') {
+      let v = String(body.dailyTime).trim();
+      if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(v)) v = '';
+      store.update(function (db) {
+        if (db.power.dailyTime !== v) db.power.lastDailyDate = '';
+        db.power.dailyTime = v;
+      });
+    }
+    if (typeof body.waitForIdle === 'boolean') {
+      store.update(function (db) { db.power.waitForIdle = body.waitForIdle; });
     }
     return this.state().power;
   }

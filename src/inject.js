@@ -12,19 +12,30 @@
  *  5. 异常中断自动续接候选、会话分叉按钮、会话/对话读取、模型读取与切换
  */
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 
 function pageSide(cfg) {
-  if (window.__DOUBAO_DADDY__) return 'already-injected';
   cfg = cfg || {};
-
-  var VERSION = '1.7.0';
+  var VERSION = '1.7.1';
+  if (window.__DOUBAO_DADDY__) {
+    if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
+    if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
+      try { window.__DOUBAO_DADDY__.teardown(); } catch (e) { /* ignore */ }
+      try { delete window.__DOUBAO_DADDY__; } catch (e2) { window.__DOUBAO_DADDY__ = null; }
+    } else {
+      // 旧版（≤v1.7.0）没有 teardown，无法清掉旧闭包里的定时器/监听器：
+      // 交给守护进程刷新页面后再注入，避免新旧两套运行时并存。
+      return 'need-reload';
+    }
+  }
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
   var STORE_KEY = 'doubao_daddy_state_v1';
   var SIZE_KEY = 'doubao_daddy_panel_size_v1';
   var CFG_VERSION = 3; // 版本 3 起：任务/项目运行时自动开启增强（待命 → 运行中全开 → 结束还原），也支持手动开启
   var MAX_LOGS = 60;
+  var disposed = false;
+  var intervals = [];
 
   /* ============ 免打扰状态（localStorage 持久化） ============
    * 默认「待命」：没有任务/项目运行时不主动放行。
@@ -699,15 +710,29 @@ function pageSide(cfg) {
     return { ok: false, error: '模型列表里没有「' + name + '」', found: names };
   }
 
-  function startNewChatWith(text) {
+  /** 真实豆包「新对话」按钮文案带快捷键后缀（如「新对话 Ctrl Shift K」），剥掉快捷键后再匹配 */
+  function isNewChatLabel(raw) {
+    var lb = String(raw || '').replace(/\s+/g, '');
+    return /^(新对话|新建对话|开启新对话|新建会话|newchat)(ctrl|control|command|cmd|shift|alt|option|win|⌃|⌘|⇧|⌥|[+]|[a-z0-9])*$/i.test(lb);
+  }
+
+  function findNewChatButton() {
+    // 真实豆包 v2.40.x：data-testid="create_conversation_button" 内 role="button"
+    var pref = document.querySelector('[data-testid="create_conversation_button"] [role="button"]') ||
+      document.querySelector('[data-testid="create_conversation_button"]');
+    if (pref && !pref.closest('#doubao-daddy-host') && isVisible(pref)) return pref;
     var btns = document.querySelectorAll('button, [role="button"], a');
     for (var i = 0; i < btns.length; i++) {
       if (btns[i].closest('#doubao-daddy-host')) continue;
-      if (/^(新对话|新建对话|开启新对话|new chat)$/i.test(labelOf(btns[i]))) {
-        btns[i].click();
-        break;
-      }
+      if (!isVisible(btns[i])) continue;
+      if (isNewChatLabel(labelOf(btns[i]))) return btns[i];
     }
+    return null;
+  }
+
+  function startNewChatWith(text) {
+    var newBtn = findNewChatButton();
+    if (newBtn) newBtn.click();
     return new Promise(function (resolve) {
       setTimeout(function () {
         Promise.resolve(sendMessage(text)).then(function (r) {
@@ -1737,33 +1762,94 @@ function pageSide(cfg) {
 
   RENDER.computer = function () {
     var p = remote.power || {};
+    var sd = p.shutdown || {};
+    var curAct = p.action || 'shutdown';
+    var ACTS = [['shutdown', '关机', 'Shutdown'], ['restart', '重启', 'Restart'], ['sleep', '睡眠', 'Sleep'], ['hibernate', '休眠', 'Hibernate'], ['lock', '锁屏', 'Lock']];
+    function actLabel(a) {
+      for (var i = 0; i < ACTS.length; i++) if (ACTS[i][0] === a) return L(ACTS[i][1], ACTS[i][2]);
+      return L('关机', 'Shutdown');
+    }
     var h = '';
     h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('阻止电脑休眠', 'Prevent sleep') + '</div><div class="dd-desc">' + L('睡前挂任务用；对应 WorkDaddy 的休眠模式', 'Keep machine awake while tasks run') + '</div></div>' +
       sw('pc-prevent', p.prevented || p.preventSleep) + '</div>';
     h += '<div class="dd-stats">' + L('状态：', 'Status: ') + (p.prevented ? L('已阻止休眠', 'sleep prevented') : L('允许休眠', 'sleep allowed')) + (p.mode ? ' · ' + esc(p.mode) : '') + '</div>';
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('所有任务结束后自动恢复允许休眠', 'Auto-restore sleep after tasks') + '</div><div class="dd-desc">' + L('关闭后需手动点上面的开关恢复', 'Otherwise restore manually') + '</div></div>' + sw('pc-auto', !!p.autoRestore) + '</div></div>';
 
-    // 任务完成后自动关机
-    var sd = p.shutdown || {};
+    // 关机增强版：动作 + 多场景
     var delayOpts = [0, 30, 60, 300];
     var curDelay = Number(p.shutdownDelaySec);
-    if (delayOpts.indexOf(curDelay) === -1) curDelay = 60;
+    if (delayOpts.indexOf(curDelay) === -1) { delayOpts.push(curDelay); delayOpts.sort(function (a, b) { return a - b; }); }
+    h += '<div class="dd-sec">' + L('电源动作（关机增强版）', 'Power action (enhanced)') + '</div>';
     h += '<div class="dd-card">';
-    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('任务完成后自动关机', 'Shut down after tasks finish') + '</div><div class="dd-desc">' + L('自动化任务全部跑完后倒计时关机，留出时间可取消', 'Power off after automation tasks finish, with a cancel window') + '</div></div>' + sw('pc-shutdown', !!p.shutdownAfterTasks) + '</div>';
-    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('关机延迟', 'Shutdown delay') + '</div><div class="dd-desc">' + L('开始关机前留给你取消的时间', 'Time to cancel before shutdown') + '</div></div>' +
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('到点执行的动作', 'Action at trigger') + '</div><div class="dd-desc">' + L('任务结束 / 空闲 / 定时到点后执行，支持关机、重启、睡眠、休眠、锁屏', 'Run after tasks finish / idle / scheduled: shutdown, restart, sleep, hibernate or lock') + '</div></div>' +
+      '<select class="dd-inp" data-act="pc-power-action" style="width:118px;margin-top:0;flex:none">' +
+      ACTS.map(function (a) {
+        return '<option value="' + a[0] + '"' + (a[0] === curAct ? ' selected' : '') + '>' + L(a[1], a[2]) + '</option>';
+      }).join('') + '</select></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('倒计时延迟', 'Countdown delay') + '</div><div class="dd-desc">' + L('开始前留给你取消的时间', 'Time to cancel before action') + '</div></div>' +
       '<select class="dd-inp" data-act="pc-shutdown-delay" style="width:112px;margin-top:0;flex:none">' +
       delayOpts.map(function (v) {
         return '<option value="' + v + '"' + (v === curDelay ? ' selected' : '') + '>' + (v === 0 ? L('立即（0 秒）', '0s') : v + ' ' + L('秒', 's')) + '</option>';
       }).join('') + '</select></div>';
-    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="pc-shutdown-now">' + L('立即开始关机倒计时', 'Start shutdown countdown now') + '</button></div>';
     h += '</div>';
+
+    // 场景 1：自动化任务全部结束
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 1 · 自动化任务全部结束后', '1 · After automation tasks finish') + '</div><div class="dd-desc">' + L('所有自动化任务跑完，且没有新任务开始时执行', 'After all automation tasks finish') + '</div></div>' + sw('pc-shutdown', !!p.shutdownAfterTasks) + '</div></div>';
+
+    // 场景 2：豆包页面任务/项目运行结束
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 2 · 豆包页面任务/项目运行结束后', '2 · After Doubao page task/project ends') + '</div><div class="dd-desc">' + L('页面上的生成/任务从运行中变为结束（停止按钮或授权弹窗消失）时执行', 'When page generation/task stops running') + '</div></div>' + sw('pc-shutdown-page', !!p.shutdownAfterPageTasks) + '</div></div>';
+
+    // 场景 3：无任务空闲 N 分钟
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 3 · 无任务空闲 N 分钟后', '3 · After idle for N minutes') + '</div><div class="dd-desc">' + L('0 表示关闭；没有自动化任务、页面也不在生成时开始计时', '0 disables; counts when no tasks are running') + '</div></div>' +
+      '<input type="number" min="0" max="1440" step="1" class="dd-inp" data-act="pc-idle-minutes" value="' + esc(String(Number(p.shutdownWhenIdleMinutes) || 0)) + '" style="width:74px;margin-top:0;flex:none">' +
+      '</div></div>';
+
+    // 场景 4/5：一次性定时 + 每日定时 + waitForIdle
+    h += '<div class="dd-card">';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 4 · 一次性定时', '4 · One-time schedule') + '</div><div class="dd-desc">' + L('到点执行；清空可取消', 'Run at this date & time; clear to cancel') + '</div></div>' +
+      '<input type="datetime-local" class="dd-inp" data-act="pc-schedule-at" value="' + esc(String(p.scheduleAt || '')) + '" style="width:188px;margin-top:0;flex:none"></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 5 · 每日定时', '5 · Daily schedule') + '</div><div class="dd-desc">' + L('每天到这个时间执行；清空可取消', 'Run at this time every day; clear to cancel') + '</div></div>' +
+      '<input type="time" class="dd-inp" data-act="pc-daily-time" value="' + esc(String(p.dailyTime || '')) + '" style="width:112px;margin-top:0;flex:none"></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('到时仍有任务时，等任务结束后再执行', 'Wait for running tasks to finish') + '</div><div class="dd-desc">' + L('关闭则到点立即执行（若已有任务可手动取消）', 'Off: run at scheduled time even if tasks are running') + '</div></div>' + sw('pc-wait-idle', p.waitForIdle !== false) + '</div>';
+    h += '</div>';
+
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="pc-shutdown-now">' + L('立即开始', 'Start now: ') + actLabel(curAct) + L('倒计时', ' countdown') + '</button></div>';
     if (sd.scheduled) {
       var left = Math.max(0, Math.ceil(((sd.at || 0) - Date.now()) / 1000));
-      h += '<div class="dd-update dd-has-update"><div class="dd-update-t">⏻ ' + L('自动关机已进入倒计时', 'Shutdown countdown running') + '</div>' +
-        '<div class="dd-update-d">' + L('剩余约 ', 'about ') + left + L(' 秒', ' s') + (sd.dryRun ? ' · ' + L('演练模式，不会真的关机', 'dry-run, will not really power off') : '') + '</div>' +
-        '<div class="dd-btnrow"><button class="dd-btn dd-danger" data-act="pc-shutdown-cancel">' + L('取消自动关机', 'Cancel shutdown') + '</button></div></div>';
+      var sdAct = sd.action || 'shutdown';
+      var reasonMap = {
+        'tasks-done': ['自动化任务结束', 'automation tasks finished'],
+        'page-tasks-done': ['页面任务结束', 'page task finished'],
+        'idle': ['空闲超时', 'idle timeout'],
+        'schedule-at': ['一次性定时', 'one-time schedule'],
+        'daily': ['每日定时', 'daily schedule'],
+        'manual': ['手动触发', 'manual']
+      };
+      var rn = reasonMap[sd.reason] ? L(reasonMap[sd.reason][0], reasonMap[sd.reason][1]) : (sd.reason || '');
+      h += '<div class="dd-update dd-has-update"><div class="dd-update-t">⏻ ' + L('自动', 'Auto ') + actLabel(sdAct) + L('已进入倒计时', ' countdown running') + '</div>' +
+        '<div class="dd-update-d">' + L('剩余约 ', 'about ') + left + L(' 秒', ' s') + (rn ? ' · ' + L('场景：', 'reason: ') + esc(rn) : '') + (sd.dryRun ? ' · ' + L('演练模式，不会真的执行', 'dry-run, will not really run') : '') + '</div>' +
+        '<div class="dd-btnrow"><button class="dd-btn dd-danger" data-act="pc-shutdown-cancel">' + L('取消倒计时', 'Cancel countdown') + '</button></div></div>';
     }
-    h += '<div class="dd-note">' + L('实现：Windows 用 SetThreadExecutionState 循环，macOS 用 caffeinate，Linux 用 systemd-inhibit；无桌面/容器环境仅记录状态。关机使用系统命令，倒计时期间新任务启动会自动取消。', 'Sleep: SetThreadExecutionState / caffeinate / systemd-inhibit. Shutdown uses the OS command; starting a new task cancels a pending countdown.') + '</div>';
+
+    // 豆包状态监测 + 自动开启豆包
+    var dg = remote.doubao || {};
+    var autoDg = !!(remote.config && remote.config.autoRestartDoubao);
+    h += '<div class="dd-sec">' + L('豆包状态监测', 'Doubao status monitor') + '</div>';
+    h += '<div class="dd-card">';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('检测到豆包关闭时自动开启豆包', 'Auto-launch Doubao when it is closed') + '</div><div class="dd-desc">' + L('豆包自动更新后有时会退出且不再启动；开启后会定期检查豆包进程，关闭时自动用调试端口重新拉起', 'Checks Doubao process periodically; relaunches with debug port if closed') + '</div></div>' + sw('pc-doubao-auto', autoDg) + '</div>';
+    var dgState = (dg.running === null || dg.running === undefined)
+      ? L('尚未检测', 'not checked yet')
+      : (dg.running ? L('运行中', 'running') : L('未运行', 'not running'));
+    h += '<div class="dd-stats">' + L('豆包进程：', 'Doubao process: ') + dgState +
+      (dg.lastCheckAt ? ' · ' + L('最近检测 ', 'checked ') + fmtTime(dg.lastCheckAt) : '') +
+      (dg.launchCount ? ' · ' + L('累计自动开启 ', 'auto-launched ') + dg.launchCount + L(' 次', '×') : '') +
+      (dg.lastLaunchAt ? ' · ' + L('上次拉起 ', 'last launch ') + fmtTime(dg.lastLaunchAt) + (dg.lastLaunchOk === false ? ' ' + L('（失败）', '(failed)') : '') : '') +
+      '</div>';
+    if (dg.lastError) h += '<div class="dd-stats" style="color:#ef4444">' + esc(dg.lastError) + '</div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="pc-doubao-check">' + L('立即检查豆包状态', 'Check Doubao status now') + '</button></div>';
+    h += '</div>';
+
+    h += '<div class="dd-note">' + L('休眠抑制：Windows 用 SetThreadExecutionState 循环，macOS 用 caffeinate，Linux 用 systemd-inhibit。电源动作使用系统命令（关机/重启/睡眠/休眠/锁屏），倒计时期间新任务启动会自动取消；演练模式 DD_POWER_DRY_RUN=1 只记录不执行。豆包自动开启使用普通权限拉起客户端并带调试端口。', 'Sleep prevention uses OS APIs. Power actions use OS commands; starting a new task cancels a pending countdown; DD_POWER_DRY_RUN=1 records only. Auto-launch starts Doubao with the debug port under normal privileges.') + '</div>';
     return h;
   };
 
@@ -1879,6 +1965,20 @@ function pageSide(cfg) {
       api('POST', '/api/power', { shutdownAfterTasks: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-shutdown-delay') {
       api('POST', '/api/power', { shutdownDelaySec: Number(el.value) }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-power-action') {
+      api('POST', '/api/power', { powerAction: el.value }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-shutdown-page') {
+      api('POST', '/api/power', { shutdownAfterPageTasks: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-idle-minutes') {
+      api('POST', '/api/power', { shutdownWhenIdleMinutes: Number(el.value) || 0 }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-schedule-at') {
+      api('POST', '/api/power', { scheduleAt: el.value || '' }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-daily-time') {
+      api('POST', '/api/power', { dailyTime: el.value || '' }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-wait-idle') {
+      api('POST', '/api/power', { waitForIdle: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-doubao-auto') {
+      api('POST', '/api/doubao', { autoRestart: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'auto-toggle') {
       api('POST', '/api/automations', { action: 'toggle', id: el.getAttribute('data-id'), enabled: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'ab-diag' || act === 'set-diag') {
@@ -2088,7 +2188,14 @@ function pageSide(cfg) {
     }
     if (act === 'pc-shutdown-cancel') {
       api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () {
-        toast(L('已取消自动关机', 'Shutdown cancelled'));
+        toast(L('已取消自动电源动作', 'Power action cancelled'));
+        refresh();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'pc-doubao-check') {
+      api('POST', '/api/doubao', { action: 'check' }).then(function (r) {
+        toast(r && r.running ? L('豆包正在运行', 'Doubao is running') : L('豆包未运行', 'Doubao is not running'));
         refresh();
       }).catch(fail);
       return;
@@ -2174,21 +2281,43 @@ function pageSide(cfg) {
   /* ---------- 页面侧增强的副作用（每次刷新/定时调用） ---------- */
 
   function applyEnhanceSideEffects() {
+    if (disposed) return;
     enhanceComposer();
     enhanceForkButtons();
   }
 
-  setInterval(function () {
+  function onWindowResize() { if (!disposed) positionComposerBar(); }
+  function onDocScroll() { if (!disposed) positionComposerBar(); }
+
+  intervals.push(setInterval(function () {
+    if (disposed) return;
     try { enhanceComposer(); positionComposerBar(); enhanceForkButtons(); } catch (e) { /* ignore */ }
-  }, 1200);
-  window.addEventListener('resize', positionComposerBar);
-  document.addEventListener('scroll', positionComposerBar, true);
+  }, 1200));
+  window.addEventListener('resize', onWindowResize);
+  document.addEventListener('scroll', onDocScroll, true);
 
   /* ============ 对外 API ============ */
 
   window.__DOUBAO_DADDY__ = {
     version: VERSION,
     ping: function () { return 'pong'; },
+    teardown: function () {
+      if (disposed) return true;
+      disposed = true;
+      try { clearTimeout(ui.toastTimer); } catch (e) { /* ignore */ }
+      for (var i = 0; i < intervals.length; i++) {
+        try { clearInterval(intervals[i]); } catch (e) { /* ignore */ }
+      }
+      intervals.length = 0;
+      try { window.removeEventListener('resize', onWindowResize); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('scroll', onDocScroll, true); } catch (e) { /* ignore */ }
+      try { if (phraseMenu) { phraseMenu.remove(); phraseMenu = null; } } catch (e) { /* ignore */ }
+      try { if (composerBar) { composerBar.remove(); composerBar = null; } } catch (e) { /* ignore */ }
+      try { var pm = document.getElementById('doubao-daddy-phrase-menu'); if (pm) pm.remove(); } catch (e) { /* ignore */ }
+      try { document.documentElement.classList.remove('dd-resizing'); } catch (e) { /* ignore */ }
+      try { host.remove(); } catch (e) { /* ignore */ }
+      return true;
+    },
     getState: function () {
       return JSON.parse(JSON.stringify({
         version: VERSION, master: state.master, rules: state.rules, stats: state.stats, logs: state.logs.slice(-40),
@@ -2285,13 +2414,15 @@ function pageSide(cfg) {
 
   // 首次自动拉取远程状态（面板未打开也保持 remote 同步，供输入框增强等使用）
   function initialSync() {
+    if (disposed) return;
     loadRemote(true).then(function () {
+      if (disposed) return;
       applyEnhanceSideEffects();
       if (panel.classList.contains('open')) { renderTabs(); renderActive(); }
     }).catch(function () {});
   }
   initialSync();
-  setInterval(initialSync, 5000);
+  intervals.push(setInterval(function () { if (!disposed) initialSync(); }, 5000));
 
   return 'injected';
 }

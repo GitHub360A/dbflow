@@ -39,7 +39,12 @@
 </head>
 <body>
   <aside>
-    <button id="new-chat" class="ci-btn">新对话</button>
+    <div data-testid="create_conversation_button">
+      <div id="new-chat" role="button" tabindex="0" class="ci-btn" style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <span>新对话</span>
+        <span style="font-size:10px;color:#8b95a7">Ctrl Shift K</span>
+      </div>
+    </div>
     <div data-testid="conversation-list-v2-item" data-conversation-id="38459560120780034">
       <div class="conv-title-wrap">
         <span class="conv-title">电话沟通</span>

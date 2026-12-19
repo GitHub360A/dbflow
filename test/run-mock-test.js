@@ -35,6 +35,7 @@ process.env.DD_POWER_DRY_RUN = '1';
 
 const { CDP, listTargets, waitForPort, sleep } = require('../src/cdp');
 const { Daemon } = require('../src/daemon');
+const { buildInjectScript, VERSION } = require('../src/inject');
 const store = require('../src/store');
 
 const PORT = Number(process.env.MOCK_CDP_PORT || 9460);
@@ -162,7 +163,9 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     daemon = new Daemon({
       port: PORT, apiPort: API_PORT, cycleMs: 300,
-      logger: function (m) { logs.push(m); }
+      logger: function (m) { logs.push(m); },
+      // 测试环境不真的去 tasklist 查本机豆包进程
+      doubaoCheckFn: async function () { return true; }
     });
     await daemon.start();
     await waitInjected();
@@ -637,6 +640,154 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await api('POST', '/api/power', { shutdownAfterTasks: false, shutdownDelaySec: 60 });
     ok('自动关机：恢复默认开关');
 
+    /* ---------- 12b. 关机增强版：多动作 + 多场景 ---------- */
+    console.log('\n[12b] 关机增强版（多动作 + 多场景）');
+    await api('POST', '/api/power', {
+      powerAction: 'shutdown', shutdownAfterPageTasks: false, shutdownWhenIdleMinutes: 0,
+      scheduleAt: '', dailyTime: '', waitForIdle: true
+    });
+    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await sleep(350);
+    const shadowSel = function (sel) { return '!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(' + JSON.stringify(sel) + ')'; };
+    assert(await page(shadowSel('[data-act="pc-power-action"]')), '电脑页应有动作选择下拉');
+    assert(await page(shadowSel('[data-act="pc-shutdown-page"]')), '电脑页应有「页面任务结束」开关');
+    assert(await page(shadowSel('[data-act="pc-idle-minutes"]')), '电脑页应有「空闲 N 分钟」输入框');
+    assert(await page(shadowSel('[data-act="pc-schedule-at"]')), '电脑页应有「一次性定时」输入框');
+    assert(await page(shadowSel('[data-act="pc-daily-time"]')), '电脑页应有「每日定时」输入框');
+    assert(await page(shadowSel('[data-act="pc-wait-idle"]')), '电脑页应有「等任务结束再执行」开关');
+    assert(await page(shadowSel('[data-act="pc-doubao-auto"]')), '电脑页应有「豆包关闭时自动开启」开关');
+    ok('电脑页：渲染动作选择、空闲/一次性/每日定时、等待空闲与豆包自动开启开关');
+
+    const powerMod = require('../src/power');
+    assert(powerMod.POWER_ACTIONS.length === 5 && powerMod.POWER_ACTIONS.indexOf('restart') !== -1 && powerMod.POWER_ACTIONS.indexOf('sleep') !== -1 && powerMod.POWER_ACTIONS.indexOf('hibernate') !== -1 && powerMod.POWER_ACTIONS.indexOf('lock') !== -1, '应支持 5 种电源动作');
+    assert(powerMod.normalizePowerAction('RESTART') === 'restart' && powerMod.powerActionLabel('sleep') === '睡眠', '动作规范化与中文标签');
+    const cmdWin = {
+      shutdown: powerMod.buildPowerCommand('shutdown', 'win32'),
+      restart: powerMod.buildPowerCommand('restart', 'win32'),
+      sleep: powerMod.buildPowerCommand('sleep', 'win32'),
+      hibernate: powerMod.buildPowerCommand('hibernate', 'win32'),
+      lock: powerMod.buildPowerCommand('lock', 'win32')
+    };
+    assert(cmdWin.shutdown.cmd === 'shutdown' && cmdWin.shutdown.args.indexOf('/s') !== -1, 'win 关机命令应含 /s: ' + JSON.stringify(cmdWin.shutdown));
+    assert(cmdWin.restart.cmd === 'shutdown' && cmdWin.restart.args.indexOf('/r') !== -1, 'win 重启命令应含 /r: ' + JSON.stringify(cmdWin.restart));
+    assert(/SetSuspendState/.test(cmdWin.sleep.args.join(' ')), 'win 睡眠应调用 SetSuspendState: ' + JSON.stringify(cmdWin.sleep));
+    assert(cmdWin.hibernate.cmd === 'shutdown' && cmdWin.hibernate.args.indexOf('/h') !== -1, 'win 休眠命令应含 /h: ' + JSON.stringify(cmdWin.hibernate));
+    assert(/LockWorkStation/.test(cmdWin.lock.args.join(' ')), 'win 锁屏应调用 LockWorkStation: ' + JSON.stringify(cmdWin.lock));
+    ok('电源动作：关机/重启/睡眠/休眠/锁屏 命令映射正确（Windows）');
+
+    let pc = await api('POST', '/api/power', {
+      powerAction: 'restart', shutdownAfterPageTasks: true, shutdownWhenIdleMinutes: 15,
+      scheduleAt: '2026-12-20T03:30', dailyTime: '23:45', waitForIdle: false, shutdownDelaySec: 120
+    });
+    assert(pc.action === 'restart' && pc.shutdownAfterPageTasks === true && pc.shutdownWhenIdleMinutes === 15 && pc.scheduleAt === '2026-12-20T03:30' && pc.dailyTime === '23:45' && pc.waitForIdle === false && pc.shutdownDelaySec === 120, '新字段应保存: ' + JSON.stringify(pc));
+    ok('关机增强版：动作/页面结束/空闲分钟/一次性定时/每日定时/等待空闲 字段经 API 保存');
+
+    // 直接调用守护进程调度方法（暂停 tick 避免并发干扰）
+    const prevBusy = daemon.tickBusy;
+    daemon.tickBusy = true;
+    try {
+      await api('POST', '/api/power', {
+        powerAction: 'sleep', shutdownAfterTasks: false, shutdownAfterPageTasks: false,
+        shutdownWhenIdleMinutes: 0, scheduleAt: '', dailyTime: '', waitForIdle: true, shutdownDelaySec: 300
+      });
+
+      // 场景：无任务空闲 1 分钟
+      await api('POST', '/api/power', { powerAction: 'sleep', shutdownWhenIdleMinutes: 1 });
+      daemon.pageRunning = false;
+      daemon.idleSince = Date.now() - 61000;
+      daemon.power.cancelShutdown();
+      daemon.pendingPower = null;
+      daemon.checkPowerScenarios(Date.now());
+      pw = (await api('GET', '/api/state')).power;
+      assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'idle' && pw.shutdown.action === 'sleep', '空闲场景应安排睡眠倒计时: ' + JSON.stringify(pw.shutdown));
+      assert(pw.shutdown.delaySec === 300, '延迟应为 300 秒');
+      await api('POST', '/api/power', { action: 'shutdown-cancel' });
+      ok('场景 · 空闲超时：无任务空闲 N 分钟 → 安排「睡眠」倒计时（reason=idle, action=sleep）');
+
+      // 场景：一次性定时（过去时间立即满足；waitForIdle=false 直接执行）
+      await api('POST', '/api/power', { powerAction: 'restart', shutdownWhenIdleMinutes: 0, shutdownDelaySec: 60, scheduleAt: '2020-01-01T00:00', waitForIdle: false });
+      daemon.pageRunning = false;
+      daemon.checkPowerScenarios(Date.now());
+      pw = (await api('GET', '/api/state')).power;
+      assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'schedule-at' && pw.shutdown.action === 'restart', '一次性定时应安排重启: ' + JSON.stringify(pw.shutdown));
+      await api('POST', '/api/power', { action: 'shutdown-cancel' });
+      ok('场景 · 一次性定时：到点触发重启倒计时（reason=schedule-at, action=restart）');
+
+      // 场景：每日定时（当前本地 HH:MM）
+      const nowD = new Date();
+      const hmNow = String(nowD.getHours()).padStart(2, '0') + ':' + String(nowD.getMinutes()).padStart(2, '0');
+      await api('POST', '/api/power', { powerAction: 'lock', scheduleAt: '', dailyTime: hmNow });
+      daemon.pageRunning = false;
+      daemon.checkPowerScenarios(Date.now());
+      pw = (await api('GET', '/api/state')).power;
+      assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'daily' && pw.shutdown.action === 'lock', '每日定时应安排锁屏: ' + JSON.stringify(pw.shutdown));
+      await api('POST', '/api/power', { action: 'shutdown-cancel' });
+      await api('POST', '/api/power', { dailyTime: '' });
+      ok('场景 · 每日定时：到点触发锁屏倒计时（reason=daily, action=lock）');
+
+      // 场景：定时到点但仍有任务 → waitForIdle 延后；任务结束才执行
+      await api('POST', '/api/power', { powerAction: 'hibernate', scheduleAt: '2020-01-02T00:00', dailyTime: '', waitForIdle: true, shutdownDelaySec: 30 });
+      daemon.pageRunning = true;
+      daemon.checkPowerScenarios(Date.now());
+      pw = (await api('GET', '/api/state')).power;
+      assert(pw.shutdown.scheduled === false && daemon.pendingPower && daemon.pendingPower.reason === 'schedule-at', '仍有任务时应延后不立即安排: ' + JSON.stringify({ sd: pw.shutdown, pending: daemon.pendingPower }));
+      daemon.pageRunning = false;
+      daemon.checkPowerScenarios(Date.now());
+      pw = (await api('GET', '/api/state')).power;
+      assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'schedule-at' && pw.shutdown.action === 'hibernate', '任务结束后应执行延后的定时休眠: ' + JSON.stringify(pw.shutdown));
+      await api('POST', '/api/power', { action: 'shutdown-cancel' });
+      await api('POST', '/api/power', { scheduleAt: '', waitForIdle: true, powerAction: 'shutdown', shutdownDelaySec: 300 });
+      ok('waitForIdle：到点仍有任务时延后，任务空闲后才安排「休眠」倒计时');
+
+      // 新任务开始取消已安排倒计时
+      await api('POST', '/api/power', { action: 'shutdown-now', delaySec: 120, powerAction: 'shutdown', reason: 'manual-test' });
+      assert((await api('GET', '/api/state')).power.shutdown.scheduled === true, '前置：应已进入倒计时');
+      daemon.onTaskStart();
+      assert((await api('GET', '/api/state')).power.shutdown.scheduled === false, '新任务开始应取消倒计时');
+      ok('新任务开始：取消已安排的电源倒计时');
+    } finally {
+      daemon.tickBusy = prevBusy;
+      await api('POST', '/api/power', { action: 'shutdown-cancel' });
+      await api('POST', '/api/power', {
+        powerAction: 'shutdown', shutdownAfterTasks: false, shutdownAfterPageTasks: false,
+        shutdownWhenIdleMinutes: 0, scheduleAt: '', dailyTime: '', waitForIdle: true, shutdownDelaySec: 300
+      });
+      daemon.pageRunning = false; daemon.pendingPower = null; daemon.idleSince = null;
+    }
+    ok('关机增强版：场景测试后恢复默认配置');
+
+    // 多动作实际触发（演练模式）记录 action / reason
+    const lockFiredBefore = ((await api('GET', '/api/state')).power.shutdown.lastFiredAt) || 0;
+    await api('POST', '/api/power', { action: 'shutdown-now', delaySec: 0, powerAction: 'lock', reason: 'manual-lock' });
+    await waitFor(async function () {
+      const s = (await api('GET', '/api/state')).power.shutdown;
+      return s.lastFiredAt > lockFiredBefore;
+    }, 5000, '锁屏动作演练触发');
+    pw = (await api('GET', '/api/state')).power;
+    assert(pw.shutdown.lastAction === 'lock' && pw.shutdown.lastReason === 'manual-lock' && pw.shutdown.lastMode === 'dry-run', '应记录锁屏动作与来源: ' + JSON.stringify(pw.shutdown));
+    ok('电源动作触发：锁屏动作 + 来源记录 + 演练模式 dry-run');
+
+    // 场景：豆包页面任务/项目运行结束（真实 tick 边沿）
+    await api('POST', '/api/power', { action: 'shutdown-cancel' });
+    await api('POST', '/api/power', {
+      powerAction: 'sleep', shutdownAfterTasks: false, shutdownAfterPageTasks: true,
+      shutdownWhenIdleMinutes: 0, scheduleAt: '', dailyTime: '', waitForIdle: true, shutdownDelaySec: 300
+    });
+    await page('document.getElementById("running-btn").click()');
+    await waitFor(async function () { return daemon.pageRunning === true; }, 8000, '页面任务开始运行边沿');
+    await sleep(500);
+    await page('document.getElementById("running-btn").click()');
+    await waitFor(async function () {
+      const s = (await api('GET', '/api/state')).power.shutdown;
+      return s.scheduled === true;
+    }, 8000, '页面任务结束触发电源倒计时');
+    pw = (await api('GET', '/api/state')).power;
+    assert(pw.shutdown.reason === 'page-tasks-done' && pw.shutdown.action === 'sleep' && pw.shutdown.delaySec === 300, '页面任务结束应安排睡眠倒计时: ' + JSON.stringify(pw.shutdown));
+    await api('POST', '/api/power', { action: 'shutdown-cancel' });
+    await api('POST', '/api/power', { shutdownAfterPageTasks: false, powerAction: 'shutdown', shutdownDelaySec: 300 });
+    ok('场景 · 页面任务结束：页面运行结束后自动安排「睡眠」倒计时（reason=page-tasks-done）');
+
     /* ---------- 13. 真实豆包 DOM 校准回归（test/mock-real-doubao.html） ---------- */
     console.log('\n[13] 真实豆包 DOM 校准回归');
     await page('localStorage.removeItem("doubao_daddy_state_v1"); localStorage.removeItem("doubao_daddy_update_info"); true');
@@ -746,6 +897,34 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(nativeKeys === '["doubao-authorization-mode"]', '除自身 doubao_daddy_* 外不应写入豆包 key: ' + nativeKeys);
     ok('本地模式回归：注入运行中模式切换生效且保持，未改写豆包原生存储（mode_select_value / doubao-authorization-mode / client_cloud_config）');
 
+    // 13i. 修复：真实「新对话」按钮文案带快捷键（新对话 Ctrl Shift K），优先 create_conversation_button
+    const newBtnInfo = await page(`(function(){
+      var el = document.querySelector('[data-testid="create_conversation_button"] [role="button"]');
+      if (!el) return null;
+      var r = el.getBoundingClientRect();
+      return { text: (el.innerText || '').split(/\\s+/).join(' ').trim(), vis: r.width > 2 && r.height > 2 };
+    })()`);
+    assert(newBtnInfo && /新对话/.test(newBtnInfo.text) && /Ctrl Shift K/.test(newBtnInfo.text) && newBtnInfo.vis, '模拟页应有带快捷键的真实结构新对话按钮: ' + JSON.stringify(newBtnInfo));
+    const beforeChats = await page('window.__newChats');
+    const newRes = await page('window.__DOUBAO_DADDY__.startNewChatWith("真实新对话测试")');
+    assert(newRes && newRes.ok === true, 'startNewChatWith 应成功发送: ' + JSON.stringify(newRes));
+    assert((await page('window.__newChats')) === beforeChats + 1, '应点击真实结构新对话按钮（create_conversation_button）');
+    assert((await page('window.__lastSent')) === '真实新对话测试', '新对话应发送传入内容');
+    ok('校准：真实「新对话 Ctrl Shift K」按钮可被识别并点击（优先 create_conversation_button），新对话发送成功');
+
+    // 13j. 热升级：同版本幂等；旧版带 teardown 时就地清理（定时器/监听器/面板）再注入
+    const injectSrc = buildInjectScript({ apiBase: 'http://127.0.0.1:' + API_PORT, token: token });
+    const sameRes = await page(injectSrc);
+    assert(sameRes === 'already-injected', '同版本重复注入应返回 already-injected: ' + JSON.stringify(sameRes));
+    assert((await page('document.querySelectorAll("#doubao-daddy-host").length')) === 1, '同版本重复注入不应重复挂载面板');
+    await page('window.__DOUBAO_DADDY__.version = "1.6.9"; true');
+    const upRes = await page(injectSrc);
+    assert(upRes === 'injected', '页面旧版带 teardown 时应就地清理并重装新版本: ' + JSON.stringify(upRes));
+    assert((await page('window.__DOUBAO_DADDY__.version')) === VERSION, '重装后应为新版本 ' + VERSION);
+    assert((await page('document.querySelectorAll("#doubao-daddy-host").length')) === 1, '重装后只应保留 1 个面板宿主');
+    assert((await page('window.__DOUBAO_DADDY__.ping()')) === 'pong', '重装后 API 应正常');
+    ok('热注入：同版本幂等不重复挂载；页面旧版带 teardown 时自动清理并就地升级到 v' + VERSION);
+
     const auditFile = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
     assert(fs.existsSync(auditFile), '审计日志应存在');
     const lines = fs.readFileSync(auditFile, 'utf8').trim().split('\n').map(function (l) { return JSON.parse(l); });
@@ -755,6 +934,105 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(lines.some(function (l) { return l.type === 'account-switch'; }), '应有账号切换审计');
     assert(lines.some(function (l) { return l.type === 'session-fork'; }), '应有会话分叉审计');
     ok('审计日志：auto-allow / auto-continue / account-switch / session-fork 均已落盘');
+
+    // 13k. 热升级兜底：页面为旧版且没有 teardown → 注入返回 need-reload，守护进程自动刷新页面后注入新版
+    await page('window.__DOUBAO_DADDY__.version = "1.6.2"; delete window.__DOUBAO_DADDY__.teardown; typeof window.__DOUBAO_DADDY__.teardown !== "function"');
+    assert((await page('typeof window.__DOUBAO_DADDY__.teardown')) === 'undefined', '测试前置：应移除 teardown');
+    const needReloadRes = await page(injectSrc);
+    assert(needReloadRes === 'need-reload', '旧版无 teardown 时注入应返回 need-reload: ' + JSON.stringify(needReloadRes));
+    let connForPage = null;
+    for (const c of daemon.conns.values()) { if (c.injected) { connForPage = c; break; } }
+    assert(connForPage, '应能找到已注入的页面连接');
+    connForPage.injected = false;
+    const logsBeforeReload = logs.length;
+    await waitFor(async function () {
+      try {
+        return await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.version === "' + VERSION + '" && window.__DOUBAO_DADDY__.ping() === "pong"');
+      } catch (e) { return false; }
+    }, 15000, '旧版页面自动刷新并重注入新版');
+    assert(logs.slice(logsBeforeReload).some(function (l) { return /旧版脚本|刷新页面/.test(l); }), '守护进程日志应记录旧版刷新: ' + JSON.stringify(logs.slice(logsBeforeReload)));
+    assert((await page('document.querySelectorAll("#doubao-daddy-host").length')) === 1, '刷新注入后只应有 1 个面板宿主');
+    ok('热升级：页面为旧版且无 teardown 时守护进程自动刷新页面并注入 v' + VERSION);
+
+    /* ---------- 14. 豆包状态检查与自动开启开关 ---------- */
+    console.log('\n[14] 豆包状态检查与自动开启');
+    let dgRes = await api('POST', '/api/doubao', { autoRestart: true });
+    assert(dgRes.ok === true && dgRes.autoRestart === true && dgRes.running === true, '开启开关并检查应返回运行中: ' + JSON.stringify(dgRes));
+    const stDg = await api('GET', '/api/state');
+    assert(stDg.config.autoRestartDoubao === true && stDg.doubao.autoRestart === true && stDg.doubao.running === true, 'state 应反映开关与进程状态: ' + JSON.stringify(stDg.doubao));
+    dgRes = await api('POST', '/api/doubao', { autoRestart: false });
+    assert(dgRes.autoRestart === false && dgRes.running === true, '应可关闭开关: ' + JSON.stringify(dgRes));
+    ok('豆包状态 API：开关保存/读取 + 立即检查返回进程状态（running=true）');
+
+    // 电脑页状态展示 + 立即检查按钮
+    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await sleep(350);
+    const dgText = await page('(function(){var el=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"pc-doubao-auto\\"]");if(!el)return "";var c=el.closest(".dd-card");return c?c.innerText:"";})()');
+    assert(/豆包进程/.test(dgText) && /运行中/.test(dgText), '电脑页应显示豆包进程状态: ' + String(dgText).slice(0, 120));
+    assert(await page(shadowSel('[data-act="pc-doubao-check"]')), '电脑页应有「立即检查豆包状态」按钮');
+    await page('window.__DOUBAO_DADDY__.clickAct("pc-doubao-check")');
+    await sleep(400);
+    ok('电脑页：展示豆包进程状态与「立即检查豆包状态」按钮');
+
+    // DoubaoGuard 单测：注入假检测/假查找/假启动，不真正拉起豆包
+    const { DoubaoGuard } = require('../src/guard');
+    let gNow = 1000000;
+    let gEnabled = true;
+    let gRunning = false;
+    let gFind = { path: 'C:\\Fake\\Doubao.exe', from: 'test' };
+    let gLaunchError = '';
+    const gLaunches = [];
+    const gAudits = [];
+    const guard = new DoubaoGuard({
+      port: 9333, intervalMs: 1000, downThreshold: 2, cooldownMs: 10000,
+      isEnabled: function () { return gEnabled; },
+      checkFn: async function () { return gRunning; },
+      findFn: async function () { return gFind; },
+      launchFn: function (p, a) {
+        if (gLaunchError) throw new Error(gLaunchError);
+        gLaunches.push({ path: p, args: a });
+        return { ok: true, pid: 4321 };
+      },
+      logger: function () {},
+      onAudit: function (e) { gAudits.push(e); },
+      now: function () { return gNow; }
+    });
+    let gs = await guard.tick();
+    assert(gs.running === false && gs.downCount === 1 && gLaunches.length === 0, '第 1 次检测到关闭只累计不拉起: ' + JSON.stringify(gs));
+    gNow += 1000;
+    gs = await guard.tick();
+    assert(gs.launchCount === 1 && gLaunches.length === 1 && gLaunches[0].path === 'C:\\Fake\\Doubao.exe' && gLaunches[0].args[0] === '--remote-debugging-port=9333', '连续 2 次关闭应自动拉起并带调试端口: ' + JSON.stringify(gLaunches));
+    assert(gAudits.some(function (e) { return e.type === 'doubao-auto-restart' && e.port === 9333; }), '应写入 doubao-auto-restart 审计');
+    ok('豆包守护：连续检测到关闭 → 以 --remote-debugging-port 自动拉起并写审计');
+
+    gNow += 500;
+    gs = await guard.tick();
+    assert(gs.downCount === 2, '未到检测间隔不应重复检测: ' + JSON.stringify(gs));
+    gNow += 500;
+    gs = await guard.tick();
+    assert(gLaunches.length === 1 && gs.downCount === 3, '冷却期内不应重复拉起: ' + JSON.stringify(gs));
+    gRunning = true;
+    gNow += 10000;
+    gs = await guard.tick();
+    assert(gs.running === true && gs.downCount === 0 && gs.launchCount === 1 && gs.lastUpAt === gNow, '豆包恢复运行后应清零并记录 lastUpAt: ' + JSON.stringify(gs));
+    ok('豆包守护：检测间隔节流 / 冷却期内不重复拉起 / 运行恢复后状态复位');
+
+    // 开关关闭：即使关闭也不拉起
+    gRunning = false; gEnabled = false; gNow += 20000;
+    gs = await guard.tick(); gNow += 1000; gs = await guard.tick();
+    assert(gs.running === false && gs.downCount === 2 && gLaunches.length === 1 && gs.autoRestart === false, '开关关闭时不应拉起豆包: ' + JSON.stringify(gs));
+    // 找不到客户端路径 → 记录失败，不调用 launchFn
+    gEnabled = true; gFind = null; gNow += 20000;
+    gs = await guard.tick();
+    assert(gs.lastLaunchOk === false && /未找到豆包客户端/.test(gs.lastError) && gLaunches.length === 1, '找不到客户端路径应记录失败: ' + JSON.stringify(gs));
+    assert(gAudits.some(function (e) { return e.type === 'doubao-auto-restart-failed' && e.reason === 'app-not-found'; }), '找不到路径应写失败审计');
+    // 启动抛错 → 记录失败不崩溃
+    gFind = { path: 'C:\\Fake\\Doubao.exe' }; gLaunchError = 'boom'; gNow += 20000;
+    gs = await guard.tick();
+    assert(gs.lastLaunchOk === false && /boom/.test(gs.lastError) && gs.launchCount === 1, '启动异常应被捕获并记录: ' + JSON.stringify(gs));
+    assert(gAudits.some(function (e) { return e.type === 'doubao-auto-restart-failed' && e.reason === 'launch-error'; }), '启动异常应写失败审计');
+    ok('豆包守护：开关关闭不拉起 / 找不到路径与启动异常均记录失败并可恢复');
 
     console.log('\n全部通过 ✓（共 ' + passed + ' 项）');
     process.exit(0);

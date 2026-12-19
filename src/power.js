@@ -1,10 +1,13 @@
 'use strict';
 
 /**
- * 阻止休眠（对应 WorkDaddy 的「电脑」页）：
- *   Windows : 调 PowerShell 的 SetThreadExecutionState（常驻循环，kill 即恢复）
- *   macOS   : caffeinate -d -i
- *   Linux   : systemd-inhibit --what=idle:sleep（没有 systemd-inhibit 时标记为 simulated）
+ * 电源控制（对应 WorkDaddy 的「电脑」页）：
+ *   阻止休眠：
+ *     Windows : 调 PowerShell 的 SetThreadExecutionState（常驻循环，kill 即恢复）
+ *     macOS   : caffeinate -d -i
+ *     Linux   : systemd-inhibit --what=idle:sleep（没有 systemd-inhibit 时标记为 simulated）
+ *   关机增强版：支持多种到点动作（关机 / 重启 / 睡眠 / 休眠 / 锁屏）+ 延时倒计时；
+ *              触发场景由守护进程统一调度（任务结束、空闲、定时），本模块负责执行与状态。
  */
 
 const { spawn, spawnSync } = require('child_process');
@@ -18,6 +21,62 @@ function hasCmd(name) {
   }
 }
 
+const POWER_ACTIONS = ['shutdown', 'restart', 'sleep', 'hibernate', 'lock'];
+
+function normalizePowerAction(action) {
+  const a = String(action || '').toLowerCase();
+  return POWER_ACTIONS.indexOf(a) !== -1 ? a : 'shutdown';
+}
+
+function powerActionLabel(action) {
+  return {
+    shutdown: '关机',
+    restart: '重启',
+    sleep: '睡眠',
+    hibernate: '休眠',
+    lock: '锁屏'
+  }[normalizePowerAction(action)];
+}
+
+/** 按平台生成系统动作命令；找不到可用命令返回 null（由调用方降级为 simulated） */
+function buildPowerCommand(action, platform) {
+  action = normalizePowerAction(action);
+  const plat = platform || process.platform;
+  if (plat === 'win32') {
+    if (action === 'shutdown') return { cmd: 'shutdown', args: ['/s', '/t', '0', '/c', 'DoubaoDaddy: auto power action'] };
+    if (action === 'restart') return { cmd: 'shutdown', args: ['/r', '/t', '0', '/c', 'DoubaoDaddy: auto power action'] };
+    if (action === 'sleep') return { cmd: 'rundll32.exe', args: ['powrprof.dll,SetSuspendState', '0,1,0'] };
+    if (action === 'hibernate') return { cmd: 'shutdown', args: ['/h'] };
+    if (action === 'lock') return { cmd: 'rundll32.exe', args: ['user32.dll,LockWorkStation'] };
+  }
+  if (plat === 'darwin') {
+    if (action === 'shutdown') return { cmd: 'osascript', args: ['-e', 'tell application "System Events" to shut down'] };
+    if (action === 'restart') return { cmd: 'osascript', args: ['-e', 'tell application "System Events" to restart'] };
+    if (action === 'sleep' || action === 'hibernate') return { cmd: 'pmset', args: ['sleepnow'] };
+    if (action === 'lock') return { cmd: 'osascript', args: ['-e', 'tell application "System Events" to keystroke "q" using {control down, command down}'] };
+  }
+  if (action === 'shutdown') {
+    if (hasCmd('systemctl')) return { cmd: 'systemctl', args: ['poweroff'] };
+    if (hasCmd('shutdown')) return { cmd: 'shutdown', args: ['-h', 'now'] };
+  }
+  if (action === 'restart') {
+    if (hasCmd('systemctl')) return { cmd: 'systemctl', args: ['reboot'] };
+    if (hasCmd('shutdown')) return { cmd: 'shutdown', args: ['-r', 'now'] };
+  }
+  if (action === 'sleep') {
+    if (hasCmd('systemctl')) return { cmd: 'systemctl', args: ['suspend'] };
+    if (hasCmd('pm-suspend')) return { cmd: 'pm-suspend', args: [] };
+  }
+  if (action === 'hibernate') {
+    if (hasCmd('systemctl')) return { cmd: 'systemctl', args: ['hibernate'] };
+  }
+  if (action === 'lock') {
+    if (hasCmd('loginctl')) return { cmd: 'loginctl', args: ['lock-session'] };
+    if (hasCmd('xdg-screensaver')) return { cmd: 'xdg-screensaver', args: ['lock'] };
+  }
+  return null;
+}
+
 class Power {
   constructor(opts) {
     opts = opts || {};
@@ -26,12 +85,16 @@ class Power {
     this.child = null;
     this.mode = 'none';
     this.startedAt = 0;
-    // 自动关机（任务完成后倒计时关机）
+    // 自动电源动作（任务结束 / 空闲 / 定时触发的倒计时）
     this.shutdownTimer = null;
     this.shutdownAt = 0;
     this.shutdownDelaySec = 0;
+    this.scheduledAction = 'shutdown';
+    this.scheduledReason = '';
     this.lastShutdownAt = 0;
     this.lastShutdownMode = '';
+    this.lastAction = '';
+    this.lastReason = '';
   }
 
   status() {
@@ -49,19 +112,26 @@ class Power {
       scheduled: !!this.shutdownTimer,
       at: this.shutdownAt,
       delaySec: this.shutdownDelaySec,
+      action: this.scheduledAction || 'shutdown',
+      reason: this.scheduledReason || '',
       dryRun: this.dryRun,
       lastFiredAt: this.lastShutdownAt,
-      lastMode: this.lastShutdownMode
+      lastMode: this.lastShutdownMode,
+      lastAction: this.lastAction,
+      lastReason: this.lastReason
     };
   }
 
-  /** 安排延时关机（0~3600 秒）；重复调用会重置倒计时 */
-  scheduleShutdown(delaySec) {
+  /** 安排延时电源动作（0~3600 秒）；重复调用会重置倒计时。opts: { action, reason } */
+  scheduleShutdown(delaySec, opts) {
+    opts = opts || {};
     this.cancelShutdown();
     let d = Number(delaySec);
     if (!isFinite(d) || d < 0) d = 0;
     if (d > 3600) d = 3600;
     this.shutdownDelaySec = Math.round(d);
+    this.scheduledAction = normalizePowerAction(opts.action);
+    this.scheduledReason = String(opts.reason || '');
     this.shutdownAt = Date.now() + this.shutdownDelaySec * 1000;
     this.shutdownTimer = setTimeout(() => {
       this.shutdownTimer = null;
@@ -69,7 +139,8 @@ class Power {
       this.fireShutdown();
     }, this.shutdownDelaySec * 1000);
     if (this.shutdownTimer && typeof this.shutdownTimer.unref === 'function') this.shutdownTimer.unref();
-    this.logger('[电脑] 已安排自动关机：' + this.shutdownDelaySec + ' 秒后执行（可在「电脑」页取消）');
+    this.logger('[电脑] 已安排自动' + powerActionLabel(this.scheduledAction) + '：' + this.shutdownDelaySec + ' 秒后执行' +
+      (this.scheduledReason ? '（场景：' + this.scheduledReason + '）' : '') + '（可在「电脑」页取消）');
     return this.shutdownStatus();
   }
 
@@ -78,49 +149,44 @@ class Power {
       clearTimeout(this.shutdownTimer);
       this.shutdownTimer = null;
       this.shutdownAt = 0;
-      this.logger('[电脑] 已取消自动关机');
+      this.logger('[电脑] 已取消自动' + powerActionLabel(this.scheduledAction));
       return true;
     }
     this.shutdownAt = 0;
     return false;
   }
 
-  /** 真正执行系统关机（干跑 / 无可用命令时降级为模拟） */
+  /** 真正执行系统动作（干跑 / 无可用命令时降级为模拟） */
   fireShutdown() {
+    const action = normalizePowerAction(this.scheduledAction);
+    const reason = this.scheduledReason || '';
     this.lastShutdownAt = Date.now();
+    this.lastAction = action;
+    this.lastReason = reason;
+    this.scheduledAction = 'shutdown';
+    this.scheduledReason = '';
+    const label = powerActionLabel(action);
     if (this.dryRun) {
       this.lastShutdownMode = 'dry-run';
-      this.logger('[电脑] （演练模式 DD_POWER_DRY_RUN）自动关机已触发，未真正执行');
-      return { ok: true, mode: 'dry-run' };
+      this.logger('[电脑] （演练模式 DD_POWER_DRY_RUN）自动' + label + '已触发，未真正执行');
+      return { ok: true, mode: 'dry-run', action: action, reason: reason };
     }
-    const plat = process.platform;
-    let cmd = '';
-    let args = [];
-    if (plat === 'win32') {
-      cmd = 'shutdown';
-      args = ['/s', '/t', '0', '/c', 'DoubaoDaddy: automation tasks finished'];
-    } else if (plat === 'darwin') {
-      cmd = 'osascript';
-      args = ['-e', 'tell application "System Events" to shut down'];
-    } else {
-      if (hasCmd('systemctl')) { cmd = 'systemctl'; args = ['poweroff']; }
-      else if (hasCmd('shutdown')) { cmd = 'shutdown'; args = ['-h', 'now']; }
-    }
-    if (!cmd) {
+    const built = buildPowerCommand(action);
+    if (!built) {
       this.lastShutdownMode = 'simulated';
-      this.logger('[电脑] 当前环境不支持关机命令，已记录自动关机（模拟）');
-      return { ok: false, mode: 'simulated' };
+      this.logger('[电脑] 当前环境不支持' + label + '命令，已记录自动' + label + '（模拟）');
+      return { ok: false, mode: 'simulated', action: action, reason: reason };
     }
     try {
-      const c = spawn(cmd, args, { stdio: 'ignore', detached: plat !== 'win32' });
+      const c = spawn(built.cmd, built.args, { stdio: 'ignore', detached: process.platform !== 'win32' });
       if (c && typeof c.unref === 'function') c.unref();
-      this.lastShutdownMode = cmd;
-      this.logger('[电脑] 已执行系统关机（' + cmd + '）');
-      return { ok: true, mode: cmd };
+      this.lastShutdownMode = built.cmd;
+      this.logger('[电脑] 已执行系统' + label + '（' + built.cmd + '）');
+      return { ok: true, mode: built.cmd, action: action, reason: reason };
     } catch (e) {
       this.lastShutdownMode = 'error';
-      this.logger('[电脑] 关机命令执行失败：' + e.message);
-      return { ok: false, mode: 'error', error: e.message };
+      this.logger('[电脑] ' + label + '命令执行失败：' + e.message);
+      return { ok: false, mode: 'error', action: action, reason: reason, error: e.message };
     }
   }
 
@@ -179,4 +245,10 @@ class Power {
   }
 }
 
-module.exports = { Power: Power };
+module.exports = {
+  Power: Power,
+  POWER_ACTIONS: POWER_ACTIONS,
+  normalizePowerAction: normalizePowerAction,
+  powerActionLabel: powerActionLabel,
+  buildPowerCommand: buildPowerCommand
+};

@@ -57,7 +57,7 @@ function today() {
 
 function defaults() {
   return {
-    config: { lang: 'zh', diagnostics: true, apiPort: 47832 },
+    config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false },
     enhance: {
       autoContinue: false,
       sessionFork: false,
@@ -71,7 +71,21 @@ function defaults() {
     models: DEFAULT_MODELS.map(function (m) { return Object.assign({}, m); }),
     sessions: [],
     automations: [],
-    power: { preventSleep: false, autoRestore: true, shutdownAfterTasks: false, shutdownDelaySec: 60 },
+    power: {
+      preventSleep: false,
+      autoRestore: true,
+      // 基础开关（v1.7.1 起扩展为「关机增强版」）
+      shutdownAfterTasks: false,
+      shutdownDelaySec: 60,
+      action: 'shutdown',               // shutdown | restart | sleep | hibernate | lock
+      shutdownAfterPageTasks: false,    // 豆包页面任务/项目运行结束后执行
+      shutdownWhenIdleMinutes: 0,       // 无任务空闲 N 分钟后执行；0=关闭
+      scheduleAt: '',                   // 一次性定时：本地时间 YYYY-MM-DDTHH:MM
+      dailyTime: '',                    // 每日定时：HH:MM
+      waitForIdle: true,                // 定时空闲触发：到时若仍有任务则等结束后再执行
+      lastDailyDate: '',                // 每日定时最近触发日期（YYYY-MM-DD）
+      lastScheduleTriggeredAt: 0        // 一次性定时最近触发时间戳
+    },
     usage: { day: today(), messages: 0, autoAllows: 0, autoContinues: 0 },
     about: { version: '' }
   };

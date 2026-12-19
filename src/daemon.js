@@ -12,15 +12,33 @@
 const fs = require('fs');
 const path = require('path');
 const { CDP, listTargets, sleep } = require('./cdp');
-const { buildInjectScript } = require('./inject');
+const { buildInjectScript, VERSION } = require('./inject');
 const store = require('./store');
 const { AutomationEngine } = require('./automation');
 const { ApiServer } = require('./server');
-const { Power } = require('./power');
+const { Power, normalizePowerAction, powerActionLabel } = require('./power');
 const { buildThemeCss, wallpaperPayload } = require('./theme');
+const { DoubaoGuard } = require('./guard');
 
 const DATA_DIR = store.HOME;
 const AUDIT_DIR = store.AUDIT_DIR;
+
+function parseLocalDateTime(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(s || '').trim());
+  if (!m) return 0;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), 0, 0);
+  return isNaN(d.getTime()) ? 0 : d.getTime();
+}
+
+function localHM(now) {
+  const d = new Date(now);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function localDate(now) {
+  const d = new Date(now);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 
 function ensureDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
@@ -58,6 +76,25 @@ class Daemon {
       try { this.power.prevent(); } catch (e) { /* ignore */ }
     }
 
+    // 关机增强版：多场景调度状态
+    this.pageRunning = false;
+    this.idleSince = null;
+    this.pendingPower = null;
+
+    // 豆包状态守护（进程被关闭后自动拉起，受配置开关控制）
+    this.guard = new DoubaoGuard({
+      port: this.port,
+      intervalMs: opts.doubaoCheckIntervalMs !== undefined ? opts.doubaoCheckIntervalMs : 5000,
+      cooldownMs: opts.doubaoRelaunchCooldownMs !== undefined ? opts.doubaoRelaunchCooldownMs : 15000,
+      downThreshold: opts.doubaoDownThreshold,
+      isEnabled: function () { return !!store.load().config.autoRestartDoubao; },
+      checkFn: opts.doubaoCheckFn || undefined,
+      findFn: opts.doubaoFindFn || undefined,
+      launchFn: opts.doubaoLaunchFn || undefined,
+      logger: (m) => this.log(m),
+      onAudit: (entry) => this.audit(entry)
+    });
+
     ensureDir(AUDIT_DIR);
     ensureDir(store.ACCOUNTS_DIR);
   }
@@ -86,6 +123,8 @@ class Daemon {
       }
 
       const enhance = store.load().enhance || {};
+      let pageRunningNow = false;
+      let sawPageState = false;
 
       for (const t of targets) {
         let conn = this.conns.get(t.id);
@@ -112,13 +151,23 @@ class Daemon {
             let pi = null;
             try { pi = JSON.parse(probe); } catch (e) { pi = null; }
             if (!pi || pi.r === 'loading' || !pi.b || /^about:/i.test(pi.h || '')) continue;
-            await conn.cdp.evaluate(buildInjectScript({ apiBase: this.apiBase, token: this.token }));
+            const injRes = await conn.cdp.evaluate(buildInjectScript({ apiBase: this.apiBase, token: this.token }));
+            if (injRes === 'need-reload') {
+              // 页面里是旧版脚本且没有 teardown 清理接口：刷新一次以加载新版（避免旧监听器/定时器与新实例并存）
+              this.log('[注入] 检测到页面旧版脚本（无清理接口），刷新页面后重新注入 v' + VERSION);
+              try { await conn.cdp.send('Page.reload', { ignoreCache: false }); } catch (e) { /* ignore */ }
+              conn.injected = false;
+              continue;
+            }
+            const ver = await conn.cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.version : null');
             const ping = await conn.cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.ping() : null');
-            if (ping === 'pong') {
+            if (ping === 'pong' && ver === VERSION) {
               conn.injected = true;
-              this.log('[注入] ✓ 已为页面装上豆包Daddy面板 → ' + conn.title);
+              this.log('[注入] ✓ 已为页面装上豆包Daddy面板 v' + VERSION + ' → ' + conn.title);
               await this.pushThemeTo(conn);
               this.engine.emitEvent('page-ready').catch(function () {});
+            } else if (ver) {
+              this.log('[注入] 页面脚本版本不匹配（页面 v' + ver + '，期望 v' + VERSION + '），下一轮重试');
             }
             continue;
           }
@@ -132,6 +181,10 @@ class Daemon {
             if (tk && tk.changed) {
               this.audit({ type: 'auto-enhance', running: !!tk.running, master: !!tk.master, page: conn.title });
               this.log(tk.running ? '[增强] 检测到任务/项目运行，自动开启全自动放行' : '[增强] 任务/项目已结束，自动还原为之前的设置');
+            }
+            if (tk) {
+              sawPageState = true;
+              if (tk.running) pageRunningNow = true;
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
@@ -239,8 +292,30 @@ class Daemon {
         }
       }
 
+      // 页面任务运行状态边沿（关机增强版：页面任务结束 / 新页面任务开始）
+      const pageRunningPrev = this.pageRunning;
+      if (sawPageState) this.pageRunning = pageRunningNow;
+      if (!pageRunningPrev && this.pageRunning && this.power.shutdownStatus().scheduled) {
+        this.power.cancelShutdown();
+        this.audit({ type: 'auto-shutdown-cancelled', reason: 'page-task-start' });
+        this.log('[电脑] 检测到页面任务开始运行，已取消自动电源动作倒计时');
+      }
+
       // 自动化调度
       await this.engine.tick();
+
+      if (pageRunningPrev && !this.pageRunning) {
+        const dbPower = store.load().power || {};
+        if (dbPower.shutdownAfterPageTasks && this.engine.running.size === 0) {
+          this.triggerPower(dbPower.action, 'page-tasks-done');
+        }
+      }
+
+      // 关机增强版：一次性定时 / 每日定时 / 空闲计时 / waitForIdle 延后执行
+      this.checkPowerScenarios();
+
+      // 豆包状态守护（按间隔节流；失败不影响主循环）
+      try { await this.guard.tick(); } catch (e) { /* ignore */ }
 
       if (!this.readyAnnounced) {
         this.readyAnnounced = true;
@@ -493,6 +568,29 @@ class Daemon {
     return this.power.status();
   }
 
+  /** 按当前配置安排一次延时电源动作（已存在倒计时时不重复安排） */
+  triggerPower(action, reason, now) {
+    const db = store.load();
+    const p = db.power || {};
+    if (this.power.shutdownStatus().scheduled) return false;
+    let delay = Number(p.shutdownDelaySec);
+    if (!isFinite(delay) || delay < 0) delay = 60;
+    if (delay > 3600) delay = 3600;
+    const act = normalizePowerAction(action || p.action);
+    this.power.scheduleShutdown(delay, { action: act, reason: reason || '' });
+    this.audit({ type: 'auto-shutdown-scheduled', action: act, reason: reason || '', delaySec: Math.round(delay) });
+    this.log('[电脑] 场景「' + (reason || 'manual') + '」已触发：安排 ' + Math.round(delay) + ' 秒后自动' + powerActionLabel(act));
+    return true;
+  }
+
+  /** 取消已安排/延后的电源动作（手动取消或关闭对应开关时调用） */
+  cancelPowerSchedule(reason) {
+    this.pendingPower = null;
+    const fired = this.power.cancelShutdown();
+    if (fired) this.audit({ type: 'shutdown-cancelled', reason: reason || 'manual' });
+    return this.powerStatus();
+  }
+
   afterAutomationRun() {
     const db = store.load();
     if (db.power.preventSleep && db.power.autoRestore && this.engine.running.size === 0) {
@@ -500,22 +598,101 @@ class Daemon {
       this.powerAction('allow');
     }
     if (db.power.shutdownAfterTasks && this.engine.running.size === 0) {
-      let delay = Number(db.power.shutdownDelaySec);
-      if (!isFinite(delay) || delay < 0) delay = 60;
-      if (delay > 3600) delay = 3600;
-      this.power.scheduleShutdown(delay);
-      this.audit({ type: 'auto-shutdown-scheduled', delaySec: Math.round(delay) });
-      this.log('[电脑] 自动化任务全部完成，将在 ' + Math.round(delay) + ' 秒后自动关机（可在「电脑」页取消）');
+      this.triggerPower(db.power.action, 'tasks-done');
     }
   }
 
-  /** 新任务开始运行时调用：取消尚未触发的自动关机倒计时 */
+  /** 新任务开始运行时调用：取消尚未触发的自动电源动作倒计时 */
   onTaskStart() {
     if (this.power.shutdownStatus().scheduled) {
       this.power.cancelShutdown();
       this.audit({ type: 'auto-shutdown-cancelled', reason: 'task-start' });
-      this.log('[电脑] 检测到新任务开始运行，已取消自动关机倒计时');
+      this.log('[电脑] 检测到新任务开始运行，已取消自动电源动作倒计时');
     }
+  }
+
+  /**
+   * 关机增强版多场景调度（每个 tick 调用，也可传 now 单测）：
+   *   - 一次性定时 scheduleAt（到时仍有任务且 waitForIdle → 延后到任务结束）
+   *   - 每日定时 dailyTime（同一分钟只触发一次；同样受 waitForIdle 控制）
+   *   - 无任务空闲 shutdownWhenIdleMinutes 分钟后触发
+   *   - 自动化任务结束 / 页面任务结束分别由 afterAutomationRun / tick 边沿触发
+   */
+  checkPowerScenarios(now) {
+    now = now || Date.now();
+    const db = store.load();
+    const p = db.power || {};
+    const active = this.engine.running.size > 0 || !!this.pageRunning;
+    const waitIdle = p.waitForIdle !== false;
+    const act = normalizePowerAction(p.action);
+
+    // 1) 延后执行的任务
+    if (this.pendingPower) {
+      if (active && waitIdle) return;
+      const job = this.pendingPower;
+      this.pendingPower = null;
+      this.log('[电脑] 延后的「' + job.reason + '」场景：任务已空闲，开始执行');
+      this.triggerPower(job.action, job.reason, now);
+      return;
+    }
+
+    // 2) 一次性定时
+    if (p.scheduleAt) {
+      const target = parseLocalDateTime(p.scheduleAt);
+      if (target && now >= target && Number(p.lastScheduleTriggeredAt || 0) !== target) {
+        store.update(function (db2) { db2.power.lastScheduleTriggeredAt = target; });
+        if (active && waitIdle) {
+          this.pendingPower = { action: act, reason: 'schedule-at' };
+          this.log('[电脑] 定时场景到点（' + p.scheduleAt + '）但仍有任务在运行，等任务结束后再执行');
+        } else {
+          this.triggerPower(act, 'schedule-at', now);
+        }
+        return;
+      }
+    }
+
+    // 3) 每日定时
+    if (p.dailyTime) {
+      const hm = localHM(now);
+      const day = localDate(now);
+      if (hm === p.dailyTime && p.lastDailyDate !== day) {
+        store.update(function (db2) { db2.power.lastDailyDate = day; });
+        if (active && waitIdle) {
+          this.pendingPower = { action: act, reason: 'daily' };
+          this.log('[电脑] 每日定时到点（' + p.dailyTime + '）但仍有任务在运行，等任务结束后再执行');
+        } else {
+          this.triggerPower(act, 'daily', now);
+        }
+        return;
+      }
+    }
+
+    // 4) 无任务空闲 N 分钟
+    const idleMin = Number(p.shutdownWhenIdleMinutes);
+    if (isFinite(idleMin) && idleMin > 0) {
+      if (active) {
+        this.idleSince = null;
+      } else {
+        if (!this.idleSince) this.idleSince = now;
+        if (now - this.idleSince >= idleMin * 60000) {
+          this.idleSince = now; // 重置，避免每个 tick 重复安排
+          this.triggerPower(act, 'idle', now);
+        }
+      }
+    } else {
+      this.idleSince = null;
+    }
+  }
+
+  /* =================== 豆包状态守护 =================== */
+
+  doubaoStatus() {
+    return this.guard ? this.guard.status() : { autoRestart: false, running: null };
+  }
+
+  checkDoubaoStatus(force) {
+    if (!this.guard) return Promise.resolve(this.doubaoStatus());
+    return this.guard.tick(!!force);
   }
 
   /* =================== 审计 =================== */

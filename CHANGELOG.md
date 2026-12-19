@@ -2,6 +2,16 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.7.1 — 2026-12-19 · 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护
+
+- **修复「新对话」按钮匹配**：真实豆包按钮为 `[data-testid="create_conversation_button"] [role="button"]`，innerText 带快捷键后缀（`新对话 Ctrl Shift K`）；`startNewChatWith()` 改为优先点击该专用入口，并用去快捷键规则兜底匹配「新对话 / 新建对话 / 开启新对话 / 新建会话 / New chat」；同步真实 DOM 模拟页。
+- **修复热替换守护进程后页面停留旧版**：注入前比对版本——同版本返回 `already-injected`；版本不一致且有 `teardown()` 时清理定时器 / 监听器 / 输入框增强条 / 面板宿主后就地重装（免刷新）；旧版（≤v1.7.0）没有 `teardown()` 时返回 `need-reload`，守护进程自动刷新页面后重新注入；注入后同时校验版本号与 `ping`。
+- **关机增强版**：电脑页新增到点动作（关机 / 重启 / 睡眠 / 休眠 / 锁屏）与多场景调度——自动化任务结束、豆包页面任务/项目运行结束、无任务空闲 N 分钟、一次性定时、每日定时；定时到点仍有任务时可等结束后执行（waitForIdle），新任务/页面任务开始自动取消倒计时；状态与审计记录 action/reason。
+- **豆包状态守护**：新增 `src/guard.js` 定期检查豆包进程，连续 2 次关闭且开关开启时用 `--remote-debugging-port=<port>` 自动重新拉起（普通权限、带冷却与检测间隔、失败记录审计）；电脑页新增开关、当前状态与「立即检查豆包状态」按钮；新增 `POST /api/doubao` 与 `state.doubao`。
+- **多任务说明**：多窗口 / 多页面各会话目标独立自动放行；同一窗口内后台会话的授权卡片不渲染在 DOM（仅侧边栏「待确认」徽标），当前版本只自动放行当前激活会话，不擅自切换会话。README 已写明。
+- **测试**：新增 19 项回归（3 项新对话/热升级 + 11 项关机增强版 + 5 项豆包状态守护与 API），端到端 **67 → 86 项**全部通过。
+- 版本号三处同步：`package.json`、`src/inject.js`、`scripts/windows-native/main.go`；产物 `release/DoubaoDaddy-Portable-1.7.1.zip`，SHA-256 `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4`。
+
 ## v1.7.0 — 2026-12-19 · 真实豆包 DOM 校准 + 「本地模式不可用」排查与诊断 + 文档清理
 
 - **真实豆包（v2.40.20 / Chromium 147）DOM 校准**：输入框优先 `[data-testid="chat_input_input"]` 内 ProseMirror；发送按钮 `[data-testid="chat_input_send_button"]`（空输入 0×0 disabled，输入后异步 36×36，`sendMessage` 轮询等待再点）；运行信号新增 `[data-testid="chat_input_local_break_button"]`；会话列表改用 `conversation-list-v2-item` + `data-conversation-id` 并清洗标题；模型选择器适配 Radix 下拉（`pointerdown` 展开、`role=menuitem`、名字取 `div.w-max.whitespace-nowrap`、排除「推理强度」子菜单与价格徽标），`scanModels` 临时展开后关闭，`switchModel` 异步匹配与 already 识别。
