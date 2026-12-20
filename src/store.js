@@ -61,6 +61,7 @@ function defaults() {
     enhance: {
       autoContinue: false,
       autoResume: true,
+      crossChatPatrol: true,
       sessionFork: false,
       stagedPrompt: false,
       quickPhrases: false,

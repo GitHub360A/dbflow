@@ -100,6 +100,7 @@ class Daemon {
     this.stopped = false;
     this.timer = null;
     this.tickBusy = false;
+    this.lastPatrolAt = 0;   // v1.8.5 跨会话巡检节流（全局，避免多页面同时切会话）
     this.readyAnnounced = false;
     this.downAnnounced = false;
 
@@ -176,7 +177,7 @@ class Daemon {
         if (!conn) {
           try {
             const cdp = await new CDP(t.webSocketDebuggerUrl).connect();
-            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null };
+            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null, patrolOrigin: '', patrolAt: 0, lastMissSig: '', lastMissAt: 0 };
             this.conns.set(t.id, conn);
           } catch (e) {
             continue;
@@ -233,6 +234,46 @@ class Daemon {
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
+          // v1.8.5 跨会话待确认巡检：豆包桌面端只渲染当前会话，
+          // 侧边栏标了「待确认」的会话里那张授权卡片根本不在 DOM 中，必须主动打开才能放行。
+          if (enhance.crossChatPatrol !== false) {
+            const patNow = Date.now();
+            if (patNow - (this.lastPatrolAt || 0) >= 12000) {
+              const p = await conn.cdp.evaluate(
+                '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats():null;})()'
+              );
+              if (p && p.enabled) {
+                this.lastPatrolAt = patNow;
+                let target = null;
+                if (p.chats && p.chats.length) {
+                  target = p.chats.find(function (c) { return c.href && c.href !== p.current; }) || null;
+                }
+                if (target) {
+                  const opened = await conn.cdp.evaluate(
+                    '(function(){var a=window.__DOUBAO_DADDY__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(target.href) + '));})()'
+                  );
+                  if (opened) {
+                    conn.patrolOrigin = p.current;
+                    conn.patrolAt = patNow;
+                    this.audit({ type: 'chat-patrol', page: conn.title, chat: String(target.title || '').slice(0, 60), href: target.href, current: p.current });
+                    this.log('[跨会话巡检] 发现待确认会话「' + String(target.title || '').slice(0, 40) + '」，已打开以放行授权');
+                    continue;  // 页面切换中，下一轮再识别放行
+                  }
+                } else if (p.expanded) {
+                  this.log('[跨会话巡检] 已展开侧边栏项目列表，下一轮查找待确认会话');
+                } else if (conn.patrolOrigin && patNow - (conn.patrolAt || 0) > 3000) {
+                  const back = await conn.cdp.evaluate(
+                    '(function(){var a=window.__DOUBAO_DADDY__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(conn.patrolOrigin) + '));})()'
+                  );
+                  if (back) {
+                    this.log('[跨会话巡检] 授权处理完毕，已切回原会话');
+                    conn.patrolOrigin = '';
+                  }
+                }
+              }
+            }
+          }
+
           // 免打扰：找候选允许按钮（是否放行由总开关/规则/黑名单决定；Windows UAC 弹窗与本工具无关，不阻断自动放行）
           const cand = await conn.cdp.evaluate(
             '(function(){var a=window.__DOUBAO_DADDY__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
@@ -241,6 +282,23 @@ class Daemon {
           if (cand && cand.gone) {
             conn.injected = false;
             continue;
+          }
+
+          // v1.8.5 漏检可观测：页面有授权等待信号与拒绝按钮、但没识别出候选时留证并告警，
+          // 不再静默跳过（历史上每次都要靠用户截图才发现新样式）。
+          if (!cand) {
+            const snap = await conn.cdp.evaluate(
+              '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'
+            );
+            if (snap && snap.missed) {
+              const msig = String(snap.signal || '').slice(0, 60);
+              if (conn.lastMissSig !== msig || Date.now() - (conn.lastMissAt || 0) > 60000) {
+                conn.lastMissSig = msig;
+                conn.lastMissAt = Date.now();
+                this.audit({ type: 'auto-allow-missed', page: conn.title, signal: msig, buttons: (snap.buttons || []).join(' / ').slice(0, 200) });
+                this.log('[授权漏检] 页面有授权等待但未能定位允许按钮，按钮=' + (snap.buttons || []).join('/').slice(0, 120));
+              }
+            }
           }
 
           if (cand && typeof cand.x === 'number' && typeof cand.y === 'number') {

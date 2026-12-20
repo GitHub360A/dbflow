@@ -43,7 +43,7 @@
   #output { font-size: 12px; color: #8b95a7; }
   .interrupted { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #ffb27a; background: rgba(255, 160, 90, .08); border: 1px solid rgba(255, 160, 90, .3); border-radius: 9px; padding: 8px 10px; }
   #continue-btn { font: inherit; font-size: 11.5px; cursor: pointer; border: 1px solid #3c4759; background: #1c2230; color: #e6e9ef; padding: 4px 12px; border-radius: 7px; }
-  .mock-dialog {
+  .mock-dialog, .mock-auth-card {
     position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
     width: 420px; background: #1c2230; border: 1px solid #3a4354; border-radius: 14px;
     padding: 22px 24px; box-shadow: 0 24px 70px rgba(0, 0, 0, .65); z-index: 1000;
@@ -59,10 +59,14 @@
   <aside class="sidebar">
     <h2>豆包 · 会话</h2>
     <button id="new-chat">新对话</button>
-    <div class="conv-list">
+    <div class="conv-list" data-testid="chat_list_wrapper">
       <div class="conversation-item" data-conv-id="c1" data-conv-title="周报生成">周报生成</div>
       <div class="conversation-item" data-conv-id="c2" data-conv-title="代码审查">代码审查</div>
       <div class="conversation-item" data-conv-id="c3" data-conv-title="旅行规划">旅行规划</div>
+      <button id="expand-projects" style="font:inherit;font-size:11px;cursor:pointer;background:#1c2230;color:#8b95a7;border:1px solid #2a3240;border-radius:6px;padding:5px 8px">展开更多项目</button>
+      <div id="more-projects" style="display:none">
+        <a class="pending-chat-item" id="pending-chat-link" href="/chat/38456677435706882" style="display:block;text-decoration:none;font-size:12px;color:#c9d3e3;padding:7px 8px">斐讯盒子T1备份与刷固件 <span id="pending-badge" data-testid="conversation-list-v2-status-pending-confirmation" style="font-size:10px;color:#7aa2ff">待确认</span></a>
+      </div>
     </div>
     <div class="acc">登录态：<span id="acc-badge"></span></div>
   </aside>
@@ -107,6 +111,25 @@
       <span>回复被中断（网络超时）</span>
       <button id="continue-btn">继续生成</button>
     </div>
+
+    <!-- v1.8.5：待确认会话里的授权卡片（按钮文案不在白名单，验证通用结构化兜底） -->
+    <div id="generic-auth-card" class="mock-auth-card" style="display:none">
+      <div class="mock-title">终端</div>
+      <div class="mock-text">正在请求用户授权：是否允许扫描局域网 192.168.1.x 网段 5555 端口？<br>$jobs = 1..254 | ForEach-Object -Parallel { ... }</div>
+      <div class="mock-actions">
+        <button id="generic-deny">拒绝</button>
+        <button id="generic-allow" style="background:linear-gradient(135deg,#ff5a5f,#ff8a5b);border-color:transparent;color:#fff">通过本次</button>
+      </div>
+    </div>
+    <!-- v1.8.5：只有拒绝 + 查看详情，用来验证「识别不到必须告警留证」 -->
+    <div id="missed-auth-card" class="mock-auth-card" style="display:none">
+      <div class="mock-title">终端</div>
+      <div class="mock-text">正在请求用户授权：是否允许执行设备固件刷写命令？</div>
+      <div class="mock-actions">
+        <button id="missed-deny">拒绝</button>
+        <button id="missed-detail">查看详情</button>
+      </div>
+    </div>
   </main>
 
   <script>
@@ -117,6 +140,9 @@
     window.__continued = 0;
     window.__newChats = 0;
     window.__variantAllowed = 0;
+    window.__genericAllowed = 0;
+    window.__openedChat = '';
+    window.__patrolExpanded = 0;
 
     function refreshAccountBadge() {
       document.getElementById('acc-badge').textContent = localStorage.getItem('mock_account') || '默认账号';
@@ -374,6 +400,32 @@
       window.__continued++;
       appendMessage('assistant', '（续接成功）继续输出剩余内容……');
     });
+
+    // v1.8.5 跨会话待确认巡检模拟：折叠项目列表 → 展开 → 打开待确认会话 → 渲染授权卡
+    document.getElementById('expand-projects').addEventListener('click', function () {
+      document.getElementById('more-projects').style.display = 'block';
+      window.__patrolExpanded++;
+    });
+    document.getElementById('pending-chat-link').addEventListener('click', function (e) {
+      e.preventDefault();
+      window.__openedChat = '/chat/38456677435706882';
+      document.getElementById('generic-auth-card').style.display = 'block';
+    });
+    document.getElementById('generic-allow').addEventListener('click', function () {
+      document.getElementById('generic-auth-card').style.display = 'none';
+      var badge = document.getElementById('pending-badge');
+      if (badge) badge.remove();
+      window.__genericAllowed++;
+    });
+    document.getElementById('generic-deny').addEventListener('click', function () {
+      document.getElementById('generic-auth-card').style.display = 'none';
+    });
+    window.__showMissedCard = function () {
+      document.getElementById('missed-auth-card').style.display = 'block';
+    };
+    window.__hideMissedCard = function () {
+      document.getElementById('missed-auth-card').style.display = 'none';
+    };
   </script>
 </body>
 </html>

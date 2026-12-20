@@ -1,9 +1,9 @@
 {
-  "version": "1.8.4",
-  "note": "超长授权卡片自动放行修复（长脚本/文档确认卡）+ 需真人现场操作硬件时不追问，避免死循环；可配置现场待办关键词；129 项测试全部通过并完成真机复验",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.4.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.5",
+  "note": "彻底解决授权没自动放行：跨会话待确认巡检（自动打开未渲染的待确认会话并放行，随后切回）、通用结构化授权卡片兜底识别、漏检可观测告警；136 项测试全部通过并完成真机复验",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.5.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e",
-  "size": 35459846,
+  "sha256": "c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a",
+  "size": 35463579,
   "releasedAt": "2026-12-20"
 }

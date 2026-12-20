@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.4';
+const VERSION = '1.8.5';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.4';
+  var VERSION = '1.8.5';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -167,6 +167,8 @@ function pageSide(cfg) {
   var AUDIT_TYPES = {
     'auto-allow': ['自动放行', 'Auto-allow'],
     'auto-allow-failed': ['放行失败', 'Allow failed'],
+    'auto-allow-missed': ['授权漏检', 'Authorization missed'],
+    'chat-patrol': ['跨会话巡检', 'Cross-chat patrol'],
     'auto-continue': ['自动续接', 'Auto-continue'],
     'auto-continue-failed': ['续接失败', 'Continue failed'],
     'auto-resume': ['自动追问继续', 'Auto-resume'],
@@ -193,6 +195,8 @@ function pageSide(cfg) {
     { type: '', zh: '全部', en: 'All' },
     { type: 'auto-allow', zh: '放行', en: 'Allowed' },
     { type: 'auto-allow-failed', zh: '放行失败', en: 'Allow failed' },
+    { type: 'auto-allow-missed', zh: '授权漏检', en: 'Missed' },
+    { type: 'chat-patrol', zh: '跨会话巡检', en: 'Chat patrol' },
     { type: 'auto-continue', zh: '续接', en: 'Continue' },
     { type: 'auto-resume', zh: '追问继续', en: 'Resume' },
     { type: 'auto-resume-skipped', zh: '现场待办', en: 'On-site' },
@@ -981,6 +985,157 @@ function pageSide(cfg) {
     return out;
   }
 
+  /* ============ v1.8.5 授权放行根治：跨会话巡检 / 通用兜底 / 漏检可观测 ============ */
+
+  // 豆包桌面端侧边栏给「有待确认授权」的会话挂的徽标（实测 data-testid）
+  var PENDING_BADGE_SEL = '[data-testid="conversation-list-v2-status-pending-confirmation"]';
+  // 授权等待信号：只认真正的授权语义，避免普通确认框/侧边栏文字误报
+  var AUTH_SIGNAL_RE = /(正在请求.{0,10}授权|等待.{0,6}确认|待确认|是否允许|需要.{0,6}授权|请求.{0,6}授权|授权中|(permission|authorize|allow)[^?？]{0,20}[?？])/i;
+  var GENERIC_SKIP_RE = /(拒绝|不同意|不允许|取消|稍后|暂不|关闭|复制|详情|查看|展开|更多|帮助|反馈|deny|reject|cancel|copy|detail|more)/i;
+
+  function currentChatHref() {
+    try {
+      var m = String(location.href).match(/\/chat\/([a-z0-9_-]+)/i);
+      if (m) return '/chat/' + m[1];
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+
+  /**
+   * 扫描侧边栏「待确认」会话。豆包桌面端同一时刻只渲染当前会话，
+   * 其它会话里的授权卡片不会出现在 DOM 里 —— 这是「授权没自动放行」反复出现的根因。
+   * 侧边栏默认折叠项目列表，首次扫描会点「展开更多项目」，下一轮再取徽标。
+   */
+  function findPendingConfirmChats(opts) {
+    opts = opts || {};
+    var out = { chats: [], expanded: false, current: currentChatHref(), enabled: !!state.master };
+    if (!state.master) return out;   // 自动行为统一由免打扰总开关控制
+    var marks = [];
+    try { marks = Array.prototype.slice.call(document.querySelectorAll(PENDING_BADGE_SEL)); } catch (e) { marks = []; }
+    if (!marks.length) {
+      // 版本差异兜底：文本恰为「待确认」且位于会话链接内的小徽标
+      var els = document.querySelectorAll('div, span');
+      for (var i = 0; i < els.length && marks.length < 12; i++) {
+        var d = els[i];
+        if ((d.innerText || '').trim() !== '待确认' || !isVisible(d)) continue;
+        if (d.closest && d.closest('a[href*="/chat/"]')) marks.push(d);
+      }
+    }
+    var seen = {};
+    for (var j = 0; j < marks.length; j++) {
+      var a = marks[j].closest ? marks[j].closest('a[href*="/chat/"]') : null;
+      if (!a) continue;
+      var href = a.getAttribute('href') || '';
+      if (!href || seen[href]) continue;
+      seen[href] = true;
+      out.chats.push({
+        href: href,
+        title: (a.innerText || '').replace(/\s+/g, ' ').replace(/待确认/g, '').trim().slice(0, 80)
+      });
+    }
+    if (!out.chats.length && opts.expand !== false) {
+      var bs = document.querySelectorAll('button');
+      for (var k = 0; k < bs.length; k++) {
+        var t = (bs[k].innerText || '').trim();
+        if (!/展开更多项目|展开更多|显示更多|查看更多项目/.test(t)) continue;
+        try { realPointerClick(bs[k]); out.expanded = true; }
+        catch (e) { try { bs[k].click(); out.expanded = true; } catch (e2) { /* ignore */ } }
+        break;
+      }
+    }
+    return out;
+  }
+
+  /** 真实点击侧边栏里的会话链接（等价用户手动打开），只允许站内会话路径 */
+  function openPendingChat(href) {
+    var h = String(href || '');
+    if (!/^\/chat\/[a-z0-9_-]+$/i.test(h)) return false;
+    var as = document.querySelectorAll('a[href]');
+    for (var i = 0; i < as.length; i++) {
+      if (as[i].getAttribute('href') !== h || !isVisible(as[i])) continue;
+      try { realPointerClick(as[i]); } catch (e) { try { as[i].click(); } catch (e2) { return false; } }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * 通用结构化兜底：不依赖按钮文案白名单、弹窗 role / fixed 定位 / 类名 / 文本长度上限。
+   * 只认「授权等待信号 + 成对按钮（一个拒绝 + 一个非拒绝）的紧凑卡片」，
+   * 兜住豆包换文案、换 DOM、把整篇脚本塞进卡片等各类新样式。
+   */
+  function genericAuthCandidate() {
+    var btns = collectClickables();
+    var deny = null;
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (isOurPanelNode(b) || !isVisible(b)) continue;
+      var lb = labelOf(b);
+      if (!lb || lb.length > 20) continue;
+      if (/^(拒绝|不同意|不允许|取消|稍后|暂不|deny|reject|cancel)/i.test(normLabel(stripShortcutHint(lb)))) { deny = b; break; }
+    }
+    if (!deny) return null;
+    var node = deny.parentElement, ctx = null;
+    for (var d = 0; d < 8 && node && node !== document.body && node !== document.documentElement; d++) {
+      var tx = (node.innerText || node.textContent || '').trim();
+      var cnt = 99;
+      try { cnt = node.querySelectorAll('button, [role="button"]').length; } catch (e) { /* ignore */ }
+      if (tx.length >= 12 && AUTH_SIGNAL_RE.test(tx.slice(0, 3000)) && cnt >= 2 && cnt <= 8) { ctx = { node: node, text: tx }; break; }
+      node = node.parentElement;
+    }
+    if (!ctx || isBlockedText(ctx.text)) return null;
+    var inner = [];
+    try { inner = Array.prototype.slice.call(ctx.node.querySelectorAll('button, [role="button"]')); } catch (e) { /* ignore */ }
+    var best = null, bestScore = 0;
+    for (var j = 0; j < inner.length; j++) {
+      var c = inner[j];
+      if (c === deny || !isVisible(c) || isOurPanelNode(c)) continue;
+      var cl = labelOf(c);
+      if (!cl || cl.length > 26 || GENERIC_SKIP_RE.test(cl)) continue;
+      // 白命中的允许文案优先；否则按「最后一个非拒绝按钮」给兜底分（豆包卡片左拒绝右允许）
+      var sc = allowLabelScore(cl) || (1 + j / 100);
+      if (sc > bestScore) { bestScore = sc; best = c; }
+    }
+    if (!best) return null;
+    var r = best.getBoundingClientRect();
+    return {
+      _el: best, rule: 'autoApprove', label: labelOf(best), generic: true,
+      text: ctx.text.replace(/\s+/g, ' ').slice(0, 120),
+      x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
+    };
+  }
+
+  /** 漏检快照：有一张「授权信号 + 拒绝按钮」的紧凑卡片、但识别不出允许按钮时才算漏检 */
+  function authSignalSnapshot() {
+    var btns = collectClickables(), labels = [], deny = null;
+    for (var i = 0; i < btns.length && labels.length < 24; i++) {
+      var b = btns[i];
+      if (isOurPanelNode(b) || !isVisible(b)) continue;
+      var lb = labelOf(b);
+      if (!lb || lb.length > 20) continue;
+      labels.push(lb);
+      if (!deny && /^(拒绝|不同意|不允许|deny|reject)/i.test(normLabel(stripShortcutHint(lb)))) deny = b;
+    }
+    var out = { signal: '', buttons: labels, hasDeny: !!deny, missed: false, blocked: '', master: !!state.master };
+    if (!deny) return out;
+    // 只认「含拒绝按钮的紧凑卡片」里的授权信号，避免页面历史文本/黑名单/普通确认框误报
+    var node = deny.parentElement, ctx = null;
+    for (var d = 0; d < 8 && node && node !== document.body && node !== document.documentElement; d++) {
+      var tx = (node.innerText || node.textContent || '').trim();
+      var cnt = 99;
+      try { cnt = node.querySelectorAll('button, [role="button"]').length; } catch (e) { /* ignore */ }
+      if (tx.length >= 12 && AUTH_SIGNAL_RE.test(tx.slice(0, 3000)) && cnt >= 2 && cnt <= 8) { ctx = tx; break; }
+      node = node.parentElement;
+    }
+    if (!ctx) return out;
+    var flat = ctx.replace(/\s+/g, ' ');
+    var m = flat.slice(0, 3000).match(AUTH_SIGNAL_RE);
+    out.signal = m ? flat.slice(Math.max(0, m.index - 40), m.index + 160) : '';
+    out.blocked = isBlockedText(ctx);
+    out.missed = !!(m && state.master && !out.blocked);
+    return out;
+  }
+
   function dialogContext(btn) {
     // 下拉菜单项（如授权模式菜单里的「全部允许」、模型菜单）绝不是授权弹窗的确认按钮，
     // 避免用户打开菜单时被误当成 allow 候选自动点击。
@@ -1112,6 +1267,11 @@ function pageSide(cfg) {
       }
     }
     if (best) delete best.score;
+    if (!best) {
+      // 严格识别无结果时走通用结构化兜底（换文案/换 DOM/超长正文仍能识别）
+      var gp = genericAuthCandidate();
+      if (gp) { delete gp._el; best = gp; }
+    }
     return best;
   }
 
@@ -1140,6 +1300,10 @@ function pageSide(cfg) {
           x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)
         };
       }
+    }
+    if (!best) {
+      var g = genericAuthCandidate();
+      if (g) { delete g.generic; best = g; }   // 保留 _el 供 DOM 兜底点击使用
     }
     if (best) {
       lastCandEl = best._el || null;
@@ -1317,6 +1481,8 @@ function pageSide(cfg) {
       rules: JSON.parse(JSON.stringify(state.rules)),
       probe: probeAuthDialog(),
       localMode: localModeHealth(),
+      pendingChats: findPendingConfirmChats({ expand: false }),
+      authSignal: authSignalSnapshot(),
       candStillThere: (function () { try { return allowCandidateStillThere(); } catch (e) { return false; } })(),
       allowStuck: state.stats.allowStuck || 0,
       resume: getResumeState(),
@@ -2248,6 +2414,8 @@ function pageSide(cfg) {
     if (e.background) meta.push('background=true');
     if (e.page) meta.push('page=' + e.page);
     if (e.reason) meta.push('reason=' + e.reason);
+    if (e.buttons) meta.push('buttons=' + String(e.buttons).slice(0, 120));
+    if (e.signal) meta.push('signal=' + String(e.signal).slice(0, 80));
     if (e.version) meta.push('version=' + e.version);
     if (e.durationMs !== undefined) meta.push('durationMs=' + e.durationMs);
     var body = '';
@@ -2288,7 +2456,7 @@ function pageSide(cfg) {
     var recent = (remote.audit && remote.audit.recent) || [];
     var list = remote.automations || [];
     var enabled = list.filter(function (t) { return t && t.enabled; }).length;
-    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0) + (Number(today.autoResumeFailed) || 0);
+    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0) + (Number(today.autoResumeFailed) || 0) + (Number(today.autoAllowMissed) || 0);
     var pw = remote.power || {};
     var sd = pw.shutdown || {};
     var h = '';
@@ -2297,7 +2465,7 @@ function pageSide(cfg) {
     // 1) 自动授权
     h += '<div class="dd-scard" data-home="auto"><div class="dd-scard-t">' + L('自动授权', 'Auto-allow') + '</div>' +
       '<div class="dd-scard-v ' + mode.cls + '" data-k="auto-state">' + L(mode.zh, mode.en) + '</div>' +
-      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + L(' · 现场待办 ', ' · on-site ') + (Number(today.autoResumeSkipped) || 0) + '</div></div>';
+      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + L(' · 现场待办 ', ' · on-site ') + (Number(today.autoResumeSkipped) || 0) + L(' · 漏检 ', ' · missed ') + (Number(today.autoAllowMissed) || 0) + L(' · 巡检 ', ' · patrol ') + (Number(today.chatPatrol) || 0) + '</div></div>';
     // 2) 人工待确认
     var uacVal = uac.pending ? L('UAC · 1 项', 'UAC · 1 item') : L('0 项', '0 items');
     var uacDesc = uac.pending ? L('请手动确认 Windows 管理员弹窗', 'Please confirm the Windows UAC prompt manually')
@@ -2449,6 +2617,7 @@ function pageSide(cfg) {
     var rows = [
       ['autoContinue', L('异常中断自动续接', 'Auto-continue interrupted reply'), L('检测到「继续生成/重试」按钮时自动点击（由守护进程执行）', 'Auto-click Continue/Retry when reply is interrupted')],
       ['autoResume', L('任务停下自动追问继续', 'Auto-resume stopped task'), L('完成一小节就回复、或手机端误碰停止时自动发一句「继续执行」；需真人现场操作硬件时不会追问', 'Send a "keep going" message when a task stops; never when a human on-site action is required')],
+      ['crossChatPatrol', L('跨会话待确认巡检', 'Cross-chat pending patrol'), L('侧边栏有「待确认」会话时自动点开该会话并放行授权卡片，处理完切回；解决卡片藏在未打开会话里导致的漏放行', 'Auto-open sidebar chats flagged pending-confirmation, allow their auth card, then return')],
       ['sessionFork', L('会话分支按钮', 'Fork button on replies'), L('在每条助手回复旁加「从此分叉」，复制到该回复并开新会话', 'Add a Fork button on each assistant reply')],
       ['stagedPrompt', L('暂存提示词', 'Staged prompts'), L('输入框旁加「暂存」按钮，草稿进待发送队列', 'Stage composer drafts into a queue')],
       ['quickPhrases', L('快捷短语', 'Quick phrases'), L('输入框旁加「快捷语」菜单，一键插入常用语', 'Quick-insert saved phrases next to composer')],
@@ -3461,6 +3630,11 @@ function pageSide(cfg) {
     isAllOn: isAllOn,
     findAllowCandidate: findAllowCandidate,
     probeAuthDialog: probeAuthDialog,
+    findPendingConfirmChats: findPendingConfirmChats,
+    openPendingChat: openPendingChat,
+    currentChatHref: currentChatHref,
+    genericAuthCandidate: genericAuthCandidate,
+    authSignalSnapshot: authSignalSnapshot,
     allowCandidateStillThere: allowCandidateStillThere,
     clickAllowCandidateDom: clickAllowCandidateDom,
     markAllowFailed: markAllowFailed,

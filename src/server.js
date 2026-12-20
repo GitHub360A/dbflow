@@ -308,7 +308,7 @@ class ApiServer {
   onEnhance(body) {
     return store.update(function (db) {
       const patch = body.patch && typeof body.patch === 'object' ? body.patch : body;
-      ['autoContinue', 'autoResume', 'sessionFork', 'stagedPrompt', 'quickPhrases', 'autoCopyOnSwitch'].forEach(function (k) {
+      ['autoContinue', 'autoResume', 'crossChatPatrol', 'sessionFork', 'stagedPrompt', 'quickPhrases', 'autoCopyOnSwitch'].forEach(function (k) {
         if (typeof patch[k] === 'boolean') db.enhance[k] = patch[k];
       });
       // v1.8.3 追问参数与开关同走 /api/enhance，避免新增未鉴权端点
@@ -757,9 +757,9 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, uacPending: 0, uacCleared: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, uacPending: 0, uacCleared: 0 };
     const map = {
-      'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed',
+      'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed', 'auto-allow-missed': 'autoAllowMissed', 'chat-patrol': 'chatPatrol',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
       'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed', 'auto-resume-skipped': 'autoResumeSkipped',
       'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared'

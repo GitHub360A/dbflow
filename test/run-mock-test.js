@@ -200,7 +200,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     // 测试隔离：v1.8.3「任务停下自动追问继续」默认开启，会打扰其它用例的消息计数断言；
     // 先关掉，在 17h 专项用例里再开启并验证。
-    await api('POST', '/api/enhance', { patch: { autoResume: false } });
+    await api('POST', '/api/enhance', { patch: { autoResume: false, crossChatPatrol: false } });
 
     /* ---------- 1. 增强自动开启（任务/项目运行 → 自动全开；也可手动开启） ---------- */
     console.log('\n[1] 增强自动开启');
@@ -1344,7 +1344,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("rule=")!==-1,hasLabel:all.indexOf("label=")!==-1,hasMethod:all.indexOf("method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 8 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 10 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -1710,6 +1710,61 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3, resumeSkipWords: '' } });
     await page('window.__DOUBAO_DADDY__.setTab("home")');
+
+    console.log('\n[17j] 跨会话待确认巡检 / 通用兜底 / 漏检可观测（v1.8.5）');
+    // 免打扰总开关与巡检开关都打开（自动行为仍由总开关统一控制）
+    await page('window.__DOUBAO_DADDY__.setAll(true)');
+    await api('POST', '/api/enhance', { patch: { crossChatPatrol: true } });
+    assert((await api('GET', '/api/state')).enhance.crossChatPatrol === true, '巡检开关应可持久化开启');
+
+    // ① 侧边栏「待确认」徽标：真实豆包的 data-testid 形态
+    await page('document.getElementById("expand-projects").click()');
+    const pend = await page('window.__DOUBAO_DADDY__.findPendingConfirmChats({expand:false})');
+    assert(pend.enabled && pend.chats.length === 1 && /斐讯盒子/.test(pend.chats[0].title) && pend.chats[0].href === '/chat/38456677435706882',
+      '应识别侧边栏待确认会话: ' + JSON.stringify(pend));
+    ok('侧边栏「待确认」会话徽标可被结构化识别');
+
+    // ② 守护进程主动打开该会话（卡片原本不在 DOM 里）
+    daemon.lastPatrolAt = 0;
+    await waitFor(async function () { return (await page('window.__openedChat')) === '/chat/38456677435706882'; }, 12000, '巡检自动打开待确认会话');
+    const patrolAudit = await api('GET', '/api/audit?limit=50&type=chat-patrol');
+    assert(patrolAudit.items.length >= 1 && /斐讯盒子/.test(patrolAudit.items[0].chat || ''), '打开会话应写 chat-patrol 审计');
+    ok('跨会话巡检：自动打开未渲染的待确认会话并写审计');
+
+    // ③ 会话里的卡片按钮文案不在白名单（「通过本次」），通用结构化兜底仍应放行
+    //    点击生效与审计写入之间有一轮确认间隔，直接等审计而不是等按钮计数
+    let genericAudit = null;
+    await waitFor(async function () {
+      genericAudit = await api('GET', '/api/audit?limit=200&type=auto-allow');
+      return genericAudit.items.some(function (e) { return e.label === '通过本次'; });
+    }, 12000, '通用兜底自动放行并写入审计');
+    assert((await page('window.__genericAllowed')) >= 1, '通用兜底应真实点击到非白名单按钮');
+    assert((await api('GET', '/api/state')).usage.autoAllows >= 1, '放行应计入今日用量');
+    ok('通用结构化兜底：换文案/换 DOM 的授权卡片仍能自动放行');
+    assert(!(await page('!!document.getElementById("pending-badge")')), '放行后待确认徽标应消失');
+    ok('放行后侧边栏待确认标记同步消失');
+
+    // ④ 识别不到时不再静默：写 auto-allow-missed 审计并附按钮文案快照
+    await page('window.__showMissedCard()');
+    await waitFor(async function () { return (await api('GET', '/api/audit?limit=50&type=auto-allow-missed')).items.length >= 1; }, 12000, '漏检告警审计');
+    const miss = (await api('GET', '/api/audit?limit=50&type=auto-allow-missed')).items[0];
+    assert(/查看详情/.test(miss.buttons || '') && /授权/.test(miss.signal || ''), '漏检审计应带按钮与信号快照: ' + JSON.stringify(miss));
+    assert(logs.some(function (l) { return /授权漏检/.test(l); }), '漏检应写守护日志');
+    ok('漏检可观测：识别不到允许按钮时留证并告警，不再静默跳过');
+    await page('window.__hideMissedCard()');
+
+    // ⑤ 增强页开关与审计筛选项可见；总开关关闭后巡检立即停用
+    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;return !!sr.querySelector("[data-act=enh-toggle][data-key=crossChatPatrol]");})()');
+    }, 6000, '增强页巡检开关渲染');
+    ok('增强页：跨会话待确认巡检开关可见');
+    await page('window.__DOUBAO_DADDY__.setTab("home")');
+    await page('window.__DOUBAO_DADDY__.setAll(false)');
+    const pendOff = await page('window.__DOUBAO_DADDY__.findPendingConfirmChats({expand:false})');
+    assert(pendOff.enabled === false && pendOff.chats.length === 0, '总开关关闭后巡检应立即停用');
+    ok('免打扰总开关关闭后跨会话巡检立即停用（体系一致）');
+    await api('POST', '/api/enhance', { patch: { crossChatPatrol: false } });
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DOUBAO_DADDY__.openPanel(); true');
