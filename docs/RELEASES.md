@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.8.6 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.6.zip` | 35,466,581 | `d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c` | 修复 10 分钟空闲关机不生效：/f 强制参数 + 退出码可观测 + 未生效自检重试 |
 | v1.8.5 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.5.zip` | 35,463,579 | `c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a` | 彻底解决授权没自动放行：跨会话待确认巡检 + 通用结构化兜底 + 漏检可观测 |
 | v1.8.4 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.4.zip` | 35,459,846 | `33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e` | 超长授权卡片自动放行修复 + 需真人现场操作硬件时不追问（避免死循环） |
 | v1.8.3 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.3.zip` | 35,457,029 | `2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c` | 任务停下自动追问「继续执行」（完成一小节就回复 / 手机端误碰停止），可配置短语与护栏 |
@@ -28,6 +29,7 @@
 
 ## 各版本详细说明
 
+- [v1.8.6](releases/v1.8.6.md)
 - [v1.8.5](releases/v1.8.5.md)
 - [v1.8.4](releases/v1.8.4.md)
 - [v1.8.3](releases/v1.8.3.md)
@@ -53,11 +55,11 @@
 ## 线上分发（发布页）
 
 - 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- 当前线上版本：v1.8.5（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
+- 当前线上版本：v1.8.6（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
 - 下载路径：
   - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
   - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
-- 发布页站点保留最近三个版本（v1.8.3 / v1.8.4 / v1.8.5）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
+- 发布页站点保留最近三个版本（v1.8.4 / v1.8.5 / v1.8.6）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
 
 ## 校验方法
 
@@ -65,5 +67,5 @@
 # Linux / macOS
 cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.8.5.zip -Algorithm SHA256
+Get-FileHash .\release\DoubaoDaddy-Portable-1.8.6.zip -Algorithm SHA256
 ```

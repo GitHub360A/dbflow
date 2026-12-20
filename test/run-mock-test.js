@@ -1344,7 +1344,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("rule=")!==-1,hasLabel:all.indexOf("label=")!==-1,hasMethod:all.indexOf("method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 10 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 11 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -1765,6 +1765,107 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(pendOff.enabled === false && pendOff.chats.length === 0, '总开关关闭后巡检应立即停用');
     ok('免打扰总开关关闭后跨会话巡检立即停用（体系一致）');
     await api('POST', '/api/enhance', { patch: { crossChatPatrol: false } });
+
+    /* ---------- 17k. 空闲关机不生效根治（v1.8.6） ---------- */
+    console.log('\n[17k] 空闲关机不生效根治（v1.8.6）');
+    const { EventEmitter } = require('events');
+    const powerMod2 = require('../src/power');
+    const cmdForced = powerMod2.buildPowerCommand('shutdown', 'win32', { force: true });
+    const cmdPlain = powerMod2.buildPowerCommand('shutdown', 'win32', { force: false });
+    assert(cmdForced.args.indexOf('/f') !== -1 && cmdForced.args.indexOf('/s') !== -1 && cmdForced.args.indexOf('/t') !== -1, '强制关机应带 /f: ' + JSON.stringify(cmdForced));
+    assert(cmdPlain.args.indexOf('/f') === -1, '关闭强制时不应带 /f');
+    assert(powerMod2.buildPowerCommand('restart', 'win32', { force: true }).args.indexOf('/f') !== -1, '重启也应带 /f');
+    ok('Windows 关机/重启命令支持 /f 强制关闭阻止关机的应用');
+
+    // 假 spawn：全程不真的执行系统关机，但可注入任意退出码
+    const fakeCalls = [];
+    let fakeCode = 0;
+    let fakeErr = '';
+    function fakeSpawn(cmd, args) {
+      fakeCalls.push({ cmd: cmd, args: args });
+      const c = new EventEmitter();
+      c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.unref = function () {};
+      process.nextTick(function () {
+        if (fakeErr && c.stderr) c.stderr.emit('data', Buffer.from(fakeErr));
+        c.emit('close', fakeCode);
+      });
+      return c;
+    }
+    const pRes = [];
+    const pTest = new powerMod2.Power({ logger: function () {}, dryRun: false, spawnFn: fakeSpawn, onFireResult: function (r) { pRes.push(r); } });
+    fakeCode = 5; fakeErr = '拒绝访问。(5)';
+    fakeCalls.length = 0;
+    pTest.fireShutdown({ force: true, action: 'shutdown', reason: 'idle' });
+    await sleep(80);
+    assert(pTest.shutdownStatus().lastFireCode === 5 && /拒绝访问|退出码 5/.test(pTest.shutdownStatus().lastError), '退出码非 0 应记录 lastError: ' + JSON.stringify(pTest.shutdownStatus()));
+    assert(pRes.length === 1 && pRes[0].ok === false, '失败应通过回调通知守护进程');
+    ok('shutdown.exe 退出码/错误输出可观测，不再把 spawn 成功当成关机成功');
+
+    // 配置可持久化 + 电脑页开关
+    let fp = await api('POST', '/api/power', { forceShutdown: false });
+    assert(fp.forceShutdown === false, '强制开关应能关闭');
+    fp = await api('POST', '/api/power', { forceShutdown: true });
+    assert(fp.forceShutdown === true, '强制开关应能恢复');
+    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await waitFor(async function () { return await page(shadowSel('[data-act="pc-force-shutdown"]')); }, 6000, '电脑页强制开关渲染');
+    ok('强制关机开关经 API 持久化且在「电脑」页可见');
+
+    // 关机发起了但守护仍在运行 → 审计 + 明确日志 + /f 重试一次
+    daemon.tickBusy = true;
+    const origDry = daemon.power.dryRun;
+    const origSpawn = daemon.power.spawnFn;
+    const origVerifyMs = daemon.powerVerifyMs;
+    try {
+      daemon.power.dryRun = false;
+      daemon.power.spawnFn = fakeSpawn;
+      daemon.powerVerifyMs = 90000;
+      fakeCode = 0; fakeErr = '';
+      fakeCalls.length = 0;
+      daemon._powerVerifiedFireAt = 0;
+      daemon._powerRetryCount = 0;
+      const stP = daemon.power;
+      stP.lastShutdownAt = Date.now() - 120000;
+      stP.lastShutdownMode = 'shutdown';
+      stP.lastAction = 'shutdown';
+      stP.lastReason = 'idle';
+      stP.lastError = '';
+      stP.lastFireCode = 0;
+      stP.lastFireForce = false;
+      const failedBefore = (await api('GET', '/api/audit?limit=200&type=auto-shutdown-failed')).items.length;
+      assert(daemon.checkPowerResult(Date.now()) === true, '关机未生效应被自检判定');
+      await sleep(80);
+      const failedAfter = (await api('GET', '/api/audit?limit=200&type=auto-shutdown-failed')).items;
+      const retryAfter = (await api('GET', '/api/audit?limit=200&type=auto-shutdown-retry')).items;
+      assert(failedAfter.length > failedBefore && failedAfter.some(function (e) { return e.reason === 'idle'; }), '应写 auto-shutdown-failed 审计: ' + JSON.stringify(failedAfter.slice(0, 2)));
+      assert(retryAfter.some(function (e) { return e.force === true; }), '应写 auto-shutdown-retry 审计');
+      assert(fakeCalls.length === 1 && fakeCalls[0].args.indexOf('/f') !== -1, '应以 /f 强制重试一次: ' + JSON.stringify(fakeCalls));
+      assert(logs.some(function (l) { return /关机未生效/.test(l); }) && logs.some(function (l) { return /自动重试一次/.test(l); }), '应写明确日志');
+      ok('关机未生效：写审计/日志并自动 /f 重试一次，不再静默每 10 分钟重复');
+
+      assert(daemon.checkPowerResult(Date.now()) === false, '冷却窗口内不应重复自检');
+      daemon._powerVerifiedFireAt = 0;
+      stP.lastShutdownAt = Date.now() - 120000;
+      stP.lastFireForce = true;
+      stP.lastShutdownMode = 'shutdown';
+      const retryBefore2 = (await api('GET', '/api/audit?limit=200&type=auto-shutdown-retry')).items.length;
+      assert(daemon.checkPowerResult(Date.now()) === true, '强制重试后仍未生效应再次判定');
+      assert((await api('GET', '/api/audit?limit=200&type=auto-shutdown-retry')).items.length === retryBefore2, '强制重试后不应无限重试');
+      assert(logs.some(function (l) { return /不再自动重试/.test(l); }), '应提示人工检查');
+      ok('重试上限：强制后仍不生效只提示检查，不无限重试');
+    } finally {
+      daemon.power.dryRun = origDry;
+      daemon.power.spawnFn = origSpawn;
+      daemon.powerVerifyMs = origVerifyMs;
+      daemon._powerVerifiedFireAt = 0;
+      daemon._powerRetryCount = 0;
+      daemon.tickBusy = false;
+    }
+
+    // 审计/首页可观测
+    await page('window.__DOUBAO_DADDY__.setTab("audit")');
+    await waitFor(async function () { return await page(shadowSel('[data-act="audit-filter"][data-type="auto-shutdown-failed"]')); }, 6000, '审计关机未生效筛选项渲染');
+    assert((await api('GET', '/api/state')).audit.today.autoShutdownFailed >= 1, '今日汇总应计入关机未生效');
+    ok('审计中心与首页状态台可观测「关机未生效」');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DOUBAO_DADDY__.openPanel(); true');

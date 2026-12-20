@@ -1,9 +1,9 @@
 {
-  "version": "1.8.5",
-  "note": "彻底解决授权没自动放行：跨会话待确认巡检（自动打开未渲染的待确认会话并放行，随后切回）、通用结构化授权卡片兜底识别、漏检可观测告警；136 项测试全部通过并完成真机复验",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.5.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.6",
+  "note": "修复 10 分钟空闲关机不生效：关机/重启带 /f 强制关闭阻止关机的应用，捕获 shutdown.exe 退出码与错误输出，未生效时写审计/日志并自动强制重试一次；142 项测试全部通过并完成真机只读复验",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.6.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a",
-  "size": 35463579,
+  "sha256": "d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c",
+  "size": 35466581,
   "releasedAt": "2026-12-20"
 }

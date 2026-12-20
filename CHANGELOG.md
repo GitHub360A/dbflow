@@ -2,6 +2,17 @@
 
 豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.8.6 — 2026-12-20 · 修复「10 分钟空闲关机不生效」
+
+- **根因**：真机日志两次出现「已执行系统关机（shutdown）」，但机器连续开机 1 天 12 小时、`shutdown /a` 报 1116（无挂起关机）。`src/power.js` 的 `fireShutdown()` 用 `stdio:'ignore'` 吞掉 `shutdown.exe` 退出码与错误输出、只监听 spawn 的 `error` 并**无条件**打印成功；且关机命令不带 `/f`，Windows 上应用设置「阻止关机」原因时桌面会停在确认界面，`shutdown.exe` 退出码为 0 但机器永不关机。守护进程也没有事后校验，于是每 10 分钟静默重复一次无效动作。
+- **强制参数**：`buildPowerCommand()` 支持 `opts.force`，Windows 关机/重启带 `/f` 强制关闭阻止关机的应用；新增 `power.forceShutdown`（默认开启）与「电脑」页开关，可经 `/api/power` 持久化，不影响睡眠/休眠/锁屏与其他平台。
+- **结果可观测**：`fireShutdown()` 捕获 stdout/stderr 与 `close` 退出码，非 0 时写 `lastError`/`lastFireCode`/`lastFireError`、打日志并回调守护进程写 `auto-shutdown-failed` 审计；只有退出码 0 才打印「已执行系统…（shutdown /f，退出码 0）」。`/api/state` 暴露结果字段，「电脑」页在动作未生效时显示明确告警。
+- **自检 + 一次强制重试**：守护进程 `checkPowerResult()` 在上次动作发起 90 秒后若仍在运行，即判定关机未生效：写 `auto-shutdown-failed` 审计与 `[电脑] 关机未生效` 日志、以 `/f` 自动重试一次并写 `auto-shutdown-retry`；强制后仍不生效则提示检查应用/系统策略并停止重试，避免无限循环。审计中心新增「关机未生效」筛选项（11 个），首页状态台计入今日关机失败次数。
+- **保持不变**：只 CDP 注入与页面真实交互；不提权、不自动点击 UAC；UAC 仍只提醒不阻断自动授权、只暂停自动电源动作；豆包守护自动拉起、跨会话巡检、现场硬件待办不追问、紧急暂停不回归。
+- **测试**：新增 [17k] 组 6 项（假 spawn，绝不真关机），**142 项端到端测试全部通过**。
+- **真机验证**：升级后只读核对 1.8.6 / `forceShutdown` / 结果字段 / 双页面注入 / 审计 11 个筛选项；可撤销探测确认 `/s /f /t 0` 形态命令可被系统接受（`/s /f /t 7200` 后立即 `/a` 取消）；停止零残留、3 账号保留、重启保持运行。未主动触发真实关机以免打断当前会话与任务。
+- 产物：`release/DoubaoDaddy-Portable-1.8.6.zip`，35,466,581 字节，SHA-256 `d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c`。
+
 ## v1.8.5 — 2026-12-20 · 彻底解决「授权没有自动放行」
 
 - **根治跨会话漏放行**：真机定位到豆包桌面端只渲染当前打开的会话，侧边栏标了「待确认」的会话（`conversation-list-v2-status-pending-confirmation`）里的授权卡片根本不在 DOM 中；旧版只扫当前页面按钮，这类授权永远不会自动放行且失败静默。新增 `findPendingConfirmChats()` + 守护进程 12 秒巡检：自动展开侧边栏、真实点击打开待确认会话、写 `chat-patrol` 审计，下一轮放行卡片，处理完切回原会话。增强页可开关（默认开启），受免打扰总开关统一控制。

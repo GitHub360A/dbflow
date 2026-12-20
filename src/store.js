@@ -88,6 +88,7 @@ function defaults() {
       scheduleAt: '',                   // 一次性定时：本地时间 YYYY-MM-DDTHH:MM
       dailyTime: '',                    // 每日定时：HH:MM
       waitForIdle: true,                // 定时空闲触发：到时若仍有任务则等结束后再执行
+      forceShutdown: true,              // 关机/重启带 /f，强制关闭阻止关机的应用（v1.8.6）
       lastDailyDate: '',                // 每日定时最近触发日期（YYYY-MM-DD）
       lastScheduleTriggeredAt: 0        // 一次性定时最近触发时间戳
     },

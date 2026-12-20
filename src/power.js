@@ -38,13 +38,19 @@ function powerActionLabel(action) {
   }[normalizePowerAction(action)];
 }
 
-/** 按平台生成系统动作命令；找不到可用命令返回 null（由调用方降级为 simulated） */
-function buildPowerCommand(action, platform) {
+/**
+ * 按平台生成系统动作命令；找不到可用命令返回 null（由调用方降级为 simulated）
+ * opts.force：Windows 关机/重启带 /f，强制关闭设置了「阻止关机」原因的应用，
+ * 否则桌面端会停在「这些应用阻止了关机」界面，命令退出码为 0 但机器永不关机。
+ */
+function buildPowerCommand(action, platform, opts) {
   action = normalizePowerAction(action);
+  opts = opts || {};
   const plat = platform || process.platform;
+  const forceArgs = opts.force ? ['/f'] : [];
   if (plat === 'win32') {
-    if (action === 'shutdown') return { cmd: 'shutdown', args: ['/s', '/t', '0', '/c', 'DoubaoDaddy: auto power action'] };
-    if (action === 'restart') return { cmd: 'shutdown', args: ['/r', '/t', '0', '/c', 'DoubaoDaddy: auto power action'] };
+    if (action === 'shutdown') return { cmd: 'shutdown', args: ['/s'].concat(forceArgs, ['/t', '0', '/c', 'DoubaoDaddy: auto power action']) };
+    if (action === 'restart') return { cmd: 'shutdown', args: ['/r'].concat(forceArgs, ['/t', '0', '/c', 'DoubaoDaddy: auto power action']) };
     if (action === 'sleep') {
       // 用 PowerShell Application.SetSuspendState('Suspend')：避免 rundll32 powrprof 在开启休眠的机器上变成休眠
       return { cmd: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"] };
@@ -85,6 +91,11 @@ class Power {
     opts = opts || {};
     this.logger = opts.logger || function () {};
     this.dryRun = opts.dryRun !== undefined ? !!opts.dryRun : process.env.DD_POWER_DRY_RUN === '1';
+    // 可注入的 spawn（仅用于端到端测试，避免测试真的执行系统关机）
+    this.spawnFn = typeof opts.spawnFn === 'function' ? opts.spawnFn : spawn;
+    // 异步拿到 shutdown.exe 退出码后回调，供守护进程立即写审计/日志
+    this.onFireResult = typeof opts.onFireResult === 'function' ? opts.onFireResult : null;
+    this.force = opts.force !== false;
     this.child = null;
     this.mode = 'none';
     this.startedAt = 0;
@@ -99,6 +110,10 @@ class Power {
     this.lastAction = '';
     this.lastReason = '';
     this.lastError = '';
+    this.lastFireCode = null;
+    this.lastFireError = '';
+    this.lastFireForce = false;
+    this.scheduledForce = this.force;
   }
 
   status() {
@@ -123,7 +138,12 @@ class Power {
       lastMode: this.lastShutdownMode,
       lastAction: this.lastAction,
       lastReason: this.lastReason,
-      lastError: this.lastError
+      lastError: this.lastError,
+      lastFireCode: this.lastFireCode,
+      lastFireError: this.lastFireError,
+      lastFireForce: this.lastFireForce,
+      force: this.force,
+      forceShutdown: this.scheduledForce
     };
   }
 
@@ -137,6 +157,7 @@ class Power {
     this.shutdownDelaySec = Math.round(d);
     this.scheduledAction = normalizePowerAction(opts.action);
     this.scheduledReason = String(opts.reason || '');
+    this.scheduledForce = opts.force !== undefined ? !!opts.force : this.force;
     this.shutdownAt = Date.now() + this.shutdownDelaySec * 1000;
     this.shutdownTimer = setTimeout(() => {
       this.shutdownTimer = null;
@@ -161,46 +182,88 @@ class Power {
     return false;
   }
 
-  /** 真正执行系统动作（干跑 / 无可用命令时降级为模拟） */
-  fireShutdown() {
-    const action = normalizePowerAction(this.scheduledAction);
-    const reason = this.scheduledReason || '';
+  /**
+   * 真正执行系统动作（干跑 / 无可用命令时降级为模拟）。
+   * v1.8.6：不再把「spawn 成功」当成「关机成功」——捕获 shutdown.exe 的退出码与错误输出，
+   * 失败时写 lastError / lastFireCode 并回调守护进程记审计；成功也只在退出码 0 后打印。
+   */
+  fireShutdown(opts) {
+    opts = opts || {};
+    const action = normalizePowerAction(opts.action || this.scheduledAction);
+    const reason = opts.reason !== undefined ? opts.reason : (this.scheduledReason || '');
+    const force = opts.force !== undefined ? !!opts.force : (this.scheduledForce !== false);
     this.lastShutdownAt = Date.now();
     this.lastAction = action;
     this.lastReason = reason;
-    this.scheduledAction = 'shutdown';
-    this.scheduledReason = '';
+    this.lastFireCode = null;
+    this.lastFireError = '';
+    this.lastFireForce = !!force;
+    if (!opts.keepSchedule) {
+      this.scheduledAction = 'shutdown';
+      this.scheduledReason = '';
+    }
     const label = powerActionLabel(action);
     if (this.dryRun) {
       this.lastShutdownMode = 'dry-run';
       this.logger('[电脑] （演练模式 DD_POWER_DRY_RUN）自动' + label + '已触发，未真正执行');
       return { ok: true, mode: 'dry-run', action: action, reason: reason };
     }
-    const built = buildPowerCommand(action);
+    const built = buildPowerCommand(action, process.platform, { force: force });
     if (!built) {
       this.lastShutdownMode = 'simulated';
       this.logger('[电脑] 当前环境不支持' + label + '命令，已记录自动' + label + '（模拟）');
       return { ok: false, mode: 'simulated', action: action, reason: reason };
     }
     const self = this;
-    const onSpawnError = function (e) {
-      // 命令不存在或无权限时 spawn 会异步触发 error，不监听会成为未捕获异常导致进程退出
-      self.lastShutdownMode = 'error';
-      self.lastError = label + '命令执行失败：' + (e && e.message ? e.message : String(e));
-      self.logger('[电脑] ' + self.lastError);
+    let errout = '';
+    const report = function (ok, code, errMsg) {
+      const base = { ok: ok, mode: ok ? built.cmd : 'error', action: action, reason: reason, code: code, force: force };
+      if (self.onFireResult) {
+        try { self.onFireResult(Object.assign({}, base, { error: errMsg || '' })); } catch (e) { /* ignore */ }
+      }
+      return base;
     };
     try {
-      const c = spawn(built.cmd, built.args, { stdio: 'ignore', detached: process.platform !== 'win32' });
-      if (c && typeof c.on === 'function') c.on('error', onSpawnError);
+      const c = self.spawnFn(built.cmd, built.args, { stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+      const collect = function (d) { if (errout.length < 600) errout += String(d); };
+      if (c && c.stdout && typeof c.stdout.on === 'function') c.stdout.on('data', collect);
+      if (c && c.stderr && typeof c.stderr.on === 'function') c.stderr.on('data', collect);
+      if (c && typeof c.on === 'function') {
+        c.on('error', function (e) {
+          // 命令不存在或无权限时 spawn 会异步触发 error，不监听会成为未捕获异常导致进程退出
+          self.lastShutdownMode = 'error';
+          self.lastFireError = label + '命令启动失败：' + (e && e.message ? e.message : String(e));
+          self.lastError = self.lastFireError;
+          self.logger('[电脑] ' + self.lastError);
+          report(false, null, self.lastFireError);
+        });
+        c.on('close', function (code) {
+          self.lastFireCode = code;
+          if (code !== 0) {
+            const detail = errout.trim().replace(/\s+/g, ' ').slice(0, 220);
+            self.lastShutdownMode = 'error';
+            self.lastFireError = label + '命令执行失败（退出码 ' + code + '）' + (detail ? '：' + detail : '');
+            self.lastError = self.lastFireError;
+            self.logger('[电脑] ' + self.lastError);
+            report(false, code, self.lastFireError);
+          } else {
+            self.lastError = '';
+            self.logger('[电脑] 已执行系统' + label + '（' + built.cmd + (force ? ' /f' : '') + '，退出码 0）');
+            report(true, code, '');
+          }
+        });
+      }
       if (c && typeof c.unref === 'function') c.unref();
       this.lastShutdownMode = built.cmd;
       this.lastError = '';
-      this.logger('[电脑] 已执行系统' + label + '（' + built.cmd + '）');
-      return { ok: true, mode: built.cmd, action: action, reason: reason };
+      // 此处仅表示「已发起」，最终结果以退出码回调/守护进程自检为准
+      return { ok: true, mode: built.cmd, action: action, reason: reason, force: force, pending: true };
     } catch (e) {
       this.lastShutdownMode = 'error';
-      this.lastError = label + '命令执行失败：' + (e && e.message ? e.message : String(e));
+      this.lastFireError = label + '命令执行失败：' + (e && e.message ? e.message : String(e));
+      this.lastError = this.lastFireError;
       this.logger('[电脑] ' + this.lastError);
+      report(false, null, this.lastFireError);
       return { ok: false, mode: 'error', action: action, reason: reason, error: e.message };
     }
   }

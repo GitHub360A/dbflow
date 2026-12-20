@@ -106,7 +106,12 @@ class Daemon {
 
     this.server = null;
     this.engine = new AutomationEngine({ getDaemon: () => this, logger: (m) => this.log(m) });
-    this.power = new Power({ logger: (m) => this.log(m), dryRun: process.env.DD_POWER_DRY_RUN === '1' });
+    this.power = new Power({
+      logger: (m) => this.log(m),
+      dryRun: process.env.DD_POWER_DRY_RUN === '1',
+      force: (store.load().power || {}).forceShutdown !== false,
+      onFireResult: (r) => this.onPowerFireResult(r)
+    });
     if (store.load().power.preventSleep) {
       // 重启后恢复休眠抑制
       try { this.power.prevent(); } catch (e) { /* ignore */ }
@@ -116,6 +121,10 @@ class Daemon {
     this.pageRunning = false;
     this.idleSince = null;
     this.pendingPower = null;
+    // v1.8.6：关机结果自检（触发后守护仍在运行 = 关机未生效，需要可观测 + 一次强制重试）
+    this.powerVerifyMs = opts.powerVerifyMs !== undefined ? Number(opts.powerVerifyMs) : 90000;
+    this._powerVerifiedFireAt = 0;
+    this._powerRetryCount = 0;
 
     // v1.8：Windows UAC 提权弹窗检测（人工介入提醒 + 暂停自动电源动作）
     this.uacPending = false;
@@ -507,6 +516,9 @@ class Daemon {
         }
       }
 
+      // v1.8.6：关机结果自检 —— 能走到这里说明上一次自动关机并没有真的关掉机器
+      try { this.checkPowerResult(); } catch (e) { /* 自检失败不影响主循环 */ }
+
       // 关机增强版：一次性定时 / 每日定时 / 空闲计时 / waitForIdle 延后执行
       this.checkPowerScenarios();
 
@@ -777,7 +789,8 @@ class Daemon {
     if (!isFinite(delay) || delay < 0) delay = 60;
     if (delay > 3600) delay = 3600;
     const act = normalizePowerAction(action || p.action);
-    this.power.scheduleShutdown(delay, { action: act, reason: reason || '' });
+    this._powerRetryCount = 0;
+    this.power.scheduleShutdown(delay, { action: act, reason: reason || '', force: p.forceShutdown !== false });
     this.audit({ type: 'auto-shutdown-scheduled', action: act, reason: reason || '', delaySec: Math.round(delay) });
     this.log('[电脑] 场景「' + (reason || 'manual') + '」已触发：安排 ' + Math.round(delay) + ' 秒后自动' + powerActionLabel(act));
     return true;
@@ -883,6 +896,54 @@ class Daemon {
     } else {
       this.idleSince = null;
     }
+  }
+
+  /** shutdown.exe 退出码非 0 时立即留痕（不再静默把「发起」当成「已关机」） */
+  onPowerFireResult(r) {
+    if (!r || r.ok) return;
+    this.audit({
+      type: 'auto-shutdown-failed', reason: 'command-error', action: r.action || '',
+      mode: r.mode || 'error', code: r.code === undefined ? null : r.code,
+      error: String(r.error || '').slice(0, 160)
+    });
+    this.log('[电脑] 自动电源命令未成功：' + String(r.error || '未知错误').slice(0, 160));
+  }
+
+  /**
+   * v1.8.6 关机结果自检：倒计时到点已发起系统动作，但守护进程仍在跑，就说明关机没生效。
+   * Windows 上最常见是应用设置了「阻止关机」原因，桌面停在确认界面，shutdown.exe 退出码却是 0。
+   * 处理：写审计 + 明确日志（不再静默）→ 以 /f 强制重试一次 → 仍不生效则提示人工检查，避免无限重试。
+   */
+  checkPowerResult(now) {
+    now = now || Date.now();
+    const st = this.power.shutdownStatus();
+    if (!st.lastFiredAt || st.dryRun || st.lastMode === 'dry-run' || st.lastMode === 'simulated') return false;
+    if (this._powerVerifiedFireAt === st.lastFiredAt) return false;
+    if (now - st.lastFiredAt < this.powerVerifyMs) return false;
+    this._powerVerifiedFireAt = st.lastFiredAt;
+    const detail = String(st.lastError || '');
+    // 命令报错已由 onPowerFireResult 立即记过审计，这里只补「未生效」日志，避免重复计数
+    if (!detail) {
+      this.audit({
+        type: 'auto-shutdown-failed', reason: st.lastReason || 'unknown', action: st.lastAction || '',
+        mode: st.lastMode || '', code: st.lastFireCode === undefined ? null : st.lastFireCode,
+        waitedSec: Math.round((now - st.lastFiredAt) / 1000)
+      });
+    }
+    this.log('[电脑] 关机未生效：' + (detail ||
+      ('已执行 ' + (st.lastMode || '') + '，' + Math.round((now - st.lastFiredAt) / 1000) + ' 秒后守护仍在运行')) +
+      '（动作=' + (st.lastAction || '') + '，场景=' + (st.lastReason || '') + '）');
+
+    if (this._powerRetryCount < 1 && !st.lastFireForce) {
+      this._powerRetryCount++;
+      this.audit({ type: 'auto-shutdown-retry', action: st.lastAction || '', reason: st.lastReason || '', force: true });
+      this.log('[电脑] 自动重试一次：改用 /f 强制关闭阻止关机的应用');
+      this.power.fireShutdown({ force: true, action: st.lastAction, reason: st.lastReason, keepSchedule: true });
+      this._powerVerifiedFireAt = 0;  // 让重试产生的 fire 再走一次自检
+    } else {
+      this.log('[电脑] 仍未生效：请检查是否有应用或系统策略阻止关机（本轮不再自动重试）');
+    }
+    return true;
   }
 
   /* =================== 豆包状态守护 =================== */

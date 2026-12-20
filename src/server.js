@@ -638,7 +638,7 @@ class ApiServer {
       if (delay > 3600) delay = 3600;
       const act = normalizePowerAction(body.powerAction || dbp.action);
       const reason = String(body.reason || 'manual');
-      this.daemon.power.scheduleShutdown(delay, { action: act, reason: reason });
+      this.daemon.power.scheduleShutdown(delay, { action: act, reason: reason, force: dbp.forceShutdown !== false });
       this.daemon.audit({ type: 'shutdown-now', delaySec: Math.round(delay), action: act, reason: reason });
       return this.state().power;
     }
@@ -702,6 +702,10 @@ class ApiServer {
     if (typeof body.waitForIdle === 'boolean') {
       store.update(function (db) { db.power.waitForIdle = body.waitForIdle; });
     }
+    if (typeof body.forceShutdown === 'boolean') {
+      store.update(function (db) { db.power.forceShutdown = body.forceShutdown; });
+      if (this.daemon && this.daemon.power) this.daemon.power.force = body.forceShutdown;
+    }
     return this.state().power;
   }
 
@@ -757,11 +761,12 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, uacPending: 0, uacCleared: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, uacPending: 0, uacCleared: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed', 'auto-allow-missed': 'autoAllowMissed', 'chat-patrol': 'chatPatrol',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
       'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed', 'auto-resume-skipped': 'autoResumeSkipped',
+      'auto-shutdown-failed': 'autoShutdownFailed', 'auto-shutdown-retry': 'autoShutdownRetry',
       'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared'
     };
     const all = this._auditTail(512 * 1024);

@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.5';
+const VERSION = '1.8.6';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.5';
+  var VERSION = '1.8.6';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -174,6 +174,8 @@ function pageSide(cfg) {
     'auto-resume': ['自动追问继续', 'Auto-resume'],
     'auto-resume-failed': ['追问失败', 'Resume failed'],
     'auto-resume-skipped': ['等待真人现场操作', 'Waiting on-site action'],
+    'auto-shutdown-failed': ['关机未生效', 'Power failed'],
+    'auto-shutdown-retry': ['强制重试关机', 'Forced retry'],
     'uac-pending': ['UAC 待确认', 'UAC pending'],
     'uac-cleared': ['UAC 已解除', 'UAC cleared'],
     'panic-pause': ['紧急暂停', 'Emergency paused'],
@@ -201,6 +203,7 @@ function pageSide(cfg) {
     { type: 'auto-resume', zh: '追问继续', en: 'Resume' },
     { type: 'auto-resume-skipped', zh: '现场待办', en: 'On-site' },
     { type: 'auto-continue-failed', zh: '续接失败', en: 'Continue failed' },
+    { type: 'auto-shutdown-failed', zh: '关机未生效', en: 'Power failed' },
     { type: 'uac-pending', zh: 'UAC', en: 'UAC' }
   ];
   function auditTypeLabel(t) {
@@ -2456,7 +2459,7 @@ function pageSide(cfg) {
     var recent = (remote.audit && remote.audit.recent) || [];
     var list = remote.automations || [];
     var enabled = list.filter(function (t) { return t && t.enabled; }).length;
-    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0) + (Number(today.autoResumeFailed) || 0) + (Number(today.autoAllowMissed) || 0);
+    var failed = (Number(today.autoAllowFailed) || 0) + (Number(today.autoContinueFailed) || 0) + (Number(today.autoResumeFailed) || 0) + (Number(today.autoAllowMissed) || 0) + (Number(today.autoShutdownFailed) || 0);
     var pw = remote.power || {};
     var sd = pw.shutdown || {};
     var h = '';
@@ -2465,7 +2468,7 @@ function pageSide(cfg) {
     // 1) 自动授权
     h += '<div class="dd-scard" data-home="auto"><div class="dd-scard-t">' + L('自动授权', 'Auto-allow') + '</div>' +
       '<div class="dd-scard-v ' + mode.cls + '" data-k="auto-state">' + L(mode.zh, mode.en) + '</div>' +
-      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + L(' · 现场待办 ', ' · on-site ') + (Number(today.autoResumeSkipped) || 0) + L(' · 漏检 ', ' · missed ') + (Number(today.autoAllowMissed) || 0) + L(' · 巡检 ', ' · patrol ') + (Number(today.chatPatrol) || 0) + '</div></div>';
+      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + L(' · 现场待办 ', ' · on-site ') + (Number(today.autoResumeSkipped) || 0) + L(' · 漏检 ', ' · missed ') + (Number(today.autoAllowMissed) || 0) + L(' · 巡检 ', ' · patrol ') + (Number(today.chatPatrol) || 0) + L(' · 关机未生效 ', ' · power failed ') + (Number(today.autoShutdownFailed) || 0) + '</div></div>';
     // 2) 人工待确认
     var uacVal = uac.pending ? L('UAC · 1 项', 'UAC · 1 item') : L('0 项', '0 items');
     var uacDesc = uac.pending ? L('请手动确认 Windows 管理员弹窗', 'Please confirm the Windows UAC prompt manually')
@@ -2810,6 +2813,7 @@ function pageSide(cfg) {
       delayOpts.map(function (v) {
         return '<option value="' + v + '"' + (v === curDelay ? ' selected' : '') + '>' + (v === 0 ? L('立即（0 秒）', '0s') : v + ' ' + L('秒', 's')) + '</option>';
       }).join('') + '</select></div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('强制关闭阻止关机的应用', 'Force-close apps blocking shutdown') + '</div><div class="dd-desc">' + L('关机/重启命令带 /f；关闭后若有应用阻止关机，桌面会停在确认界面而不关机（不生效时会自动强制重试一次并留痕）', 'Adds /f to shutdown/restart; off may leave Windows waiting for confirmation. Failed actions are retried once and logged.') + '</div></div>' + sw('pc-force-shutdown', p.forceShutdown !== false) + '</div>';
     h += '</div>';
 
     // 场景 1：自动化任务全部结束
@@ -2848,6 +2852,16 @@ function pageSide(cfg) {
       h += '<div class="dd-update dd-has-update"><div class="dd-update-t">⏻ ' + L('自动', 'Auto ') + actLabel(sdAct) + L('已进入倒计时', ' countdown running') + '</div>' +
         '<div class="dd-update-d">' + L('剩余约 ', 'about ') + left + L(' 秒', ' s') + (rn ? ' · ' + L('场景：', 'reason: ') + esc(rn) : '') + (sd.dryRun ? ' · ' + L('演练模式，不会真的执行', 'dry-run, will not really run') : '') + '</div>' +
         '<div class="dd-btnrow"><button class="dd-btn dd-danger" data-act="pc-shutdown-cancel">' + L('取消倒计时', 'Cancel countdown') + '</button></div></div>';
+    }
+
+    // v1.8.6：最近一次电源动作结果（守护仍在运行 = 上次关机没生效，明确告警而非静默）
+    if (sd.lastFiredAt && !sd.scheduled && !sd.dryRun && sd.lastMode !== 'dry-run' && sd.lastMode !== 'simulated') {
+      var fireAgo = Math.max(0, Math.round((Date.now() - sd.lastFiredAt) / 1000));
+      h += '<div class="dd-update dd-has-update"><div class="dd-update-t">⚠ ' +
+        (sd.lastError ? L('上次电源命令报错', 'Last power command failed') : L('上次电源动作未关机', 'Last power action did not shut down')) + '</div>' +
+        '<div class="dd-update-d">' + esc(String(sd.lastError || L('已执行系统动作，但守护仍在运行：可能被应用或系统策略阻止；已尝试一次 /f 强制重试', 'System action fired but daemon still runs: likely blocked by an app or policy; one /f retry was attempted')).slice(0, 220)) +
+        ' · ' + fireAgo + L(' 秒前', 's ago') + (sd.lastFireForce ? ' · /f' : '') +
+        (sd.lastFireCode !== null && sd.lastFireCode !== undefined ? ' · ' + L('退出码 ', 'exit ') + esc(String(sd.lastFireCode)) : '') + '</div></div>';
     }
 
     // 豆包状态监测 + 自动开启豆包
@@ -3041,6 +3055,8 @@ function pageSide(cfg) {
       api('POST', '/api/power', { dailyTime: el.value || '' }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-wait-idle') {
       api('POST', '/api/power', { waitForIdle: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-force-shutdown') {
+      api('POST', '/api/power', { forceShutdown: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-doubao-auto') {
       api('POST', '/api/doubao', { autoRestart: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'auto-toggle') {
