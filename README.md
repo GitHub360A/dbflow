@@ -1,6 +1,6 @@
-# 豆包Daddy（doubao-daddy）v1.8.3
+# 豆包Daddy（doubao-daddy）v1.8.4
 
-[![version](https://img.shields.io/badge/version-v1.8.3-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-120%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.8.4-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-129%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆包桌面端外挂 · CDP 注入 · 不改官方安装包  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
@@ -63,7 +63,7 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
 - **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 / v1.8.0 / v1.8.1 / v1.8.2 / v1.8.3 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 / v1.8.0 / v1.8.1 / v1.8.2 / v1.8.3 / v1.8.4 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
@@ -102,10 +102,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.8.3.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DoubaoDaddy-Portable-1.8.4.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.8.3.zip 解压后：
+DoubaoDaddy-Portable-1.8.4.zip 解压后：
 ├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
 ├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DoubaoDaddy.portable       便携标记
@@ -193,7 +193,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：120 项
+### 1) 本机端到端（模拟豆包客户端）：129 项
 
 ```bash
 node test/run-mock-test.js
@@ -254,6 +254,7 @@ node bin/doubao-daddy.js doctor
 | 运行信号判断 `detectRunning()` | ✅ 已实测（空闲 false） / ⚠️ 真机运行中 true 未现场捕获 | 空闲会话 false；待确认会话曾观察到 `chat_input_local_break_button`（36×36）；`true → 自动全开 → 结束还原` 链路由模拟页回归与真机 18:47/19:04 自动放行审计佐证 |
 | 真实内联终端卡片自动放行 | ✅ 已实测 | 审计日志 19:04:14 真实记录：`auto-allow` 规则 autoApprove、按钮「允许一次 Ctrl+Enter」、method=mouse（终端 adb 命令确认卡片） |
 | 本地模式切换（注入运行中） | ✅ 已实测 | 对话 ↔ 工作本地电脑 ↔ 工作云电脑 DOM 合成点击切换成功，等待后保持；注入不改写豆包原生 localStorage |
+| v1.8.4 超长卡片放行修复 + 现场待办不追问（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.4，真实豆包双页面注入成功；真机页面内同步造 5136 字符授权卡片只读探测，候选与弹窗探测均正确识别（v1.8.3 会返回 null）；增强页「现场待办关键词」输入框与说明可见、审计筛选项 8 个含「现场待办」；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行 |
 | v1.8.3 任务停下自动追问继续（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.3，真实豆包双页面注入成功；增强页可见追问开关与「自动追问继续 · 设置」，`/api/state` 返回 `resume` 配置，审计筛选项 7 个；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行 |
 | v1.8.2 移除紧急暂停（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.2，两个真实页面注入成功；面板头部只剩 `✕`、首页快捷操作无「紧急暂停」、增强页保留「任务/项目运行时自动开启」与「免打扰模式」总开关、页面无「紧急暂停」字样；`getState()` 无 `paused`，`/api/state` 的 `runtime` 无 `paused`，`POST /api/emergency-pause` 返回 4xx；审计筛选项 6 个、128 条真实审计正常展示；旧 `db.json` 的 `config.emergencyPaused` 已清理；`Stop-DoubaoDaddy.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留 |
 | v1.8.1 UAC 修复（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.1，两个真实页面注入成功；无 UAC 时 `uac.pending=false`、`lastError=""`（修复无 UAC 时每 5 秒回退命令行检测误报不可用）；`Stop-DoubaoDaddy.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留。「UAC 待确认期间照常自动放行 / 续接」由本地 mock 测试覆盖（真机 UAC 窗口在升级前已由用户手动关闭，未在真机复现该场景） |
@@ -338,7 +339,7 @@ doubao-daddy/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（120 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理与安全回归）
+│   ├── run-mock-test.js        本机全功能端到端（129 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理与安全回归）
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
@@ -351,7 +352,7 @@ doubao-daddy/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.8.3.zip   绿色版成品（每个版本均保留，不覆盖不删除）
+│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.8.4.zip   绿色版成品（每个版本均保留，不覆盖不删除）
 │   └── SHA256SUMS                                   全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

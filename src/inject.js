@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.3';
+const VERSION = '1.8.4';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.3';
+  var VERSION = '1.8.4';
   if (window.__DOUBAO_DADDY__) {
     if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
     if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
@@ -100,6 +100,8 @@ function pageSide(cfg) {
   var DIALOG_HINT = /(授权|权限|允许|访问|同意|确认|是否|运行|执行|工具|命令|写入|读取|删除|继续|本次|始终|危险|风险|批准|准许|信任|需要|申请|请求|调用|使用|敏感|操作|安全|剪贴板|麦克风|摄像头|位置|通知|文件|文件夹|桌面|下载|permission|allow|authorize|confirm|access|clipboard|microphone|camera|location)/i;
   // 强授权语义：只有命中这些词才把弹窗视为「需要放行」，避免把「选择登录方式/是否确定」之类普通确认框误触发
   var AUTH_INTENT_RE = /(授权|权限|允许|访问|同意|批准|准许|写入|读取|删除|执行|运行|调用|使用|敏感|危险|风险|剪贴板|麦克风|摄像头|位置|通知|permission|allow|authorize|grant|access|clipboard|microphone|camera|location)/i;
+  // 授权问句：卡片头部的「是否允许…？」。用于确认这个容器确实是一张待确认卡，而不是普通页面文本
+  var AUTH_QUESTION_RE = /(是否|请|需要|确认|同意|授权|允许|权限|permission|allow|authorize)[^。！!\n]{0,180}[?？]/i;
   var KEYWORDS = {
     outsideWrite: ['文件', '文件夹', '目录', '磁盘', '写入', '保存', '下载', '桌面', '文档', '读取', '上传', 'file', 'path'],
     commands: ['命令', '终端', '执行', '运行', '脚本', '程序', 'shell', 'bash', 'powershell', 'cmd'],
@@ -169,6 +171,7 @@ function pageSide(cfg) {
     'auto-continue-failed': ['续接失败', 'Continue failed'],
     'auto-resume': ['自动追问继续', 'Auto-resume'],
     'auto-resume-failed': ['追问失败', 'Resume failed'],
+    'auto-resume-skipped': ['等待真人现场操作', 'Waiting on-site action'],
     'uac-pending': ['UAC 待确认', 'UAC pending'],
     'uac-cleared': ['UAC 已解除', 'UAC cleared'],
     'panic-pause': ['紧急暂停', 'Emergency paused'],
@@ -192,6 +195,7 @@ function pageSide(cfg) {
     { type: 'auto-allow-failed', zh: '放行失败', en: 'Allow failed' },
     { type: 'auto-continue', zh: '续接', en: 'Continue' },
     { type: 'auto-resume', zh: '追问继续', en: 'Resume' },
+    { type: 'auto-resume-skipped', zh: '现场待办', en: 'On-site' },
     { type: 'auto-continue-failed', zh: '续接失败', en: 'Continue failed' },
     { type: 'uac-pending', zh: 'UAC', en: 'UAC' }
   ];
@@ -936,6 +940,7 @@ function pageSide(cfg) {
 
   // 当前候选按钮的 DOM 引用（不参与跨进程序列化，仅供点击后确认弹窗是否真的消失）
   var lastCandEl = null;
+  var lastCandSig = '';
   var lastContEl = null;
 
   function isOurPanelNode(el) {
@@ -986,7 +991,10 @@ function pageSide(cfg) {
     var inlineCtx = null;
     for (var i = 0; i < 12 && node && node !== document.body && node !== document.documentElement; i++) {
       var text = (node.innerText || node.textContent || '').trim();
-      if (text.length > 0 && text.length <= 4000 && DIALOG_HINT.test(text)) {
+      // 上限放宽到 20000：豆包会把整篇脚本/Markdown 文档塞进确认卡（实测 4576 字符，
+      // 旧上限 4000 会让整张卡片被跳过，找不到「允许一次」按钮的上下文 → 不自动放行）。
+      // 安全性由「紧凑卡片」约束保证：授权问句必须在容器文本开头、且容器内按钮数 1..8。
+      if (text.length > 0 && text.length <= 20000 && DIALOG_HINT.test(text)) {
         var role = (node.getAttribute && node.getAttribute('role')) || '';
         var ariaModal = node.getAttribute && node.getAttribute('aria-modal') === 'true';
         var cls = typeof node.className === 'string' ? node.className : '';
@@ -1001,9 +1009,11 @@ function pageSide(cfg) {
         }
         // 内联确认卡片（豆包桌面版把「终端」确认卡直接嵌在对话流里：无 dialog role、
         // 不是 fixed 弹层、类名是 CSS Modules 哈希）——取最靠近按钮的、带授权语义的祖先作为上下文。
-        // 约束：必须是「问句 + 紧凑卡片」（少量按钮），避免把整页布局容器里的普通按钮误当弹窗按钮。
-        if (!inlineCtx && text.length >= 16 && text.length <= 1200 && AUTH_INTENT_RE.test(text) &&
-            /(是否|请|需要|确认|同意|授权|允许|权限|permission|allow|authorize)[^。！!\n]{0,180}[?？]/i.test(text)) {
+        // 约束：必须是「问句在卡片头部 + 紧凑卡片」（少量按钮），避免把整页布局容器里的
+        // 普通按钮误当弹窗按钮。超长卡片（整篇脚本/文档，可达数千至上万字符）不再因长度被排除：
+        // 只取开头 1200 字符判断问句，上下文文本仍保留全文，便于黑名单命中正文里的关键词。
+        if (!inlineCtx && text.length >= 16 && AUTH_INTENT_RE.test(text) &&
+            AUTH_QUESTION_RE.test(text.slice(0, 1200))) {
           var innerBtn = 0;
           try { innerBtn = node.querySelectorAll('button, [role="button"]').length; } catch (e) { innerBtn = 99; }
           if (innerBtn >= 1 && innerBtn <= 8) inlineCtx = { node: node, text: text };
@@ -1133,6 +1143,7 @@ function pageSide(cfg) {
     }
     if (best) {
       lastCandEl = best._el || null;
+      lastCandSig = best.rule + '|' + best.label + '|' + String(best.text || '').slice(0, 60);
       delete best._el;
       delete best.score;
       // 页面处于后台标签 / 窗口最小化（hidden）时，CDP 坐标鼠标点击可能被浏览器丢弃，
@@ -1143,20 +1154,34 @@ function pageSide(cfg) {
   }
 
   /** 上一次找到的候选允许按钮是否还在页面上（用于验证某次点击是否真的生效） */
-  function allowCandidateStillThere() {
+  function allowCandidateStillThere(sig) {
+    // sig 是守护进程本轮候选的签名。页面侧任何一次 findAllowCandidate()（诊断、探测、下一轮轮询）
+    // 都会刷新 lastCandEl；传入 sig 后先按签名重新定位，避免点到另一张卡片。
+    if (sig && lastCandSig !== sig) findAllowCandidate();
     var el = lastCandEl;
-    if (el && el.isConnected) {
+    if (el && el.isConnected && (!sig || lastCandSig === sig)) {
       try { if (isVisible(el)) return true; } catch (e) { /* ignore */ }
     }
-    // 点击可能触发框架重渲染换了节点：重新探测一次，仍能匹配到候选即视为弹窗还在
-    return !!findAllowCandidate();
+    // 点击可能触发框架重渲染换了节点：重新探测一次，只有「同一张卡片的同一候选」才算还在。
+    // 否则连续出现两张授权卡片时，重扫会把 lastCandEl 换成新卡片的按钮，
+    // 让本次点击流程的 DOM 兜底误点新卡片、且新卡片不会被记审计。
+    var wantSig = sig || lastCandSig;
+    var again = findAllowCandidate();
+    if (!again || lastCandSig !== wantSig) {
+      lastCandEl = el;
+      lastCandSig = wantSig;
+      return false;
+    }
+    return true;
   }
 
   /**
    * 直接对按钮派发完整 DOM 点击事件（不依赖坐标/命中测试）。
    * 用于桌面端「鼠标点不动」或存在透明遮挡层、CDP 坐标点击落空的情况。
    */
-  function clickAllowCandidateDom() {
+  function clickAllowCandidateDom(sig) {
+    if (sig && lastCandSig !== sig) findAllowCandidate();
+    if (sig && lastCandSig !== sig) return false;
     var el = lastCandEl;
     if (!el || !el.isConnected) return false;
     try { if (el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) { /* ignore */ }
@@ -1422,10 +1447,27 @@ function pageSide(cfg) {
   var RESUME_STOP_RE = /(已停止|停止生成|生成已停止|任务已停止|用户中止|已中断|中断了|取消生成|stopped|interrupted|cancelled|canceled)/i;
   var RESUME_PENDING_RE = /(接下来|下一步|下面继续|我继续|继续完成|稍后继续|未完待续|需要我继续|是否继续|要我继续|第一部分|这一节|本节|先做|我将继续|继续处理|继续执行|continue)/i;
   var RESUME_DONE_RE = /(全部完成|已完成全部|已全部完成|任务完成|完成啦|以上就是|总结如下|到此结束|已经全部|all done|completed)/i;
+  // 需真人到现场操作硬件/设备的回复：这类回复发「继续执行」只会让豆包再问一遍，形成死循环。
+  // 覆盖：断电上电、锁屏解锁、WiFi/网络关闭、设备离线/连不上、现场人工干预等。
+  var RESUME_MANUAL_RE = /(断电|上电|拔(掉|下|出)?\s*(电源|数据线|充电线|USB)|插(上|回|入)?\s*(电源|数据线|充电线|USB)|长按\s*(电源|开机|复位|音量)\s*键|按(一下|下)?\s*(电源|开机|复位)\s*键|手动\s*(开机|关机|重启|断电|上电|解锁|插|拔|操作)|(屏幕|手机)\s*(锁|已锁|锁定|锁屏)|锁屏|屏锁|解(开|除)?\s*(屏幕锁|锁屏|手机)|(WiFi|Wi-Fi|无线网|WLAN|网络)\s*(已)?\s*(关闭|断开|未开启|不可用|掉线)|(关闭|打开|开启|连上|连接)\s*(WiFi|Wi-Fi|无线网|WLAN)|(无法|不能|连不上|连接不上|连接不到)\s*(连接)?\s*(设备|手机|ADB|网络)|设备\s*(离线|掉线|未连接|断开|无响应|不可达)|(ADB|设备)\s*(断开|离线|未连接)|到\s*现场|真人|现场\s*(操作|处理|确认)|人工\s*(现场)?\s*(操作|干预|处理|确认)|请\s*(你|先|手动)?\s*(到|去|插|拔|按|解锁|开机|上电|断电|重启|检查)|等你|我等你|再告诉我|好了(之后|以后|再)|完成后\s*(再|告诉)|物理\s*(操作|按键|开关|断电))/i;
+  var RESUME_MANUAL_EN_RE = /(power (off|on|cycle)|unplug|replug|unlock (the )?(phone|screen|device)|screen (is )?locked|wifi (is )?(off|disabled|turned off)|device (offline|disconnected|unreachable)|cannot (connect|reach)|on[- ]?site|manual(ly)? (power|restart|unplug|unlock|intervention))/i;
+
+  /** 是否属于「等真人现场操作」的回复；custom 为增强页里用户补充的逗号分隔关键词 */
+  function isManualHardwareReply(text, custom) {
+    var t = String(text || '');
+    if (RESUME_MANUAL_RE.test(t) || RESUME_MANUAL_EN_RE.test(t)) return true;
+    var words = String(custom || '').split(/[,，;；\n]/);
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i].trim();
+      if (w && t.toLowerCase().indexOf(w.toLowerCase()) !== -1) return true;
+    }
+    return false;
+  }
   var resumeState = {
     lastRunning: false, activeUntil: 0, fellAt: 0,
     sends: 0, sig: '', sigSince: 0, sentSig: '', lastSendAt: 0,
-    pendingPhrase: '', pendingAt: 0
+    pendingPhrase: '', pendingAt: 0,
+    manualBlocked: false, manualSig: ''
   };
 
   function lastTranscriptMessage() {
@@ -1464,6 +1506,8 @@ function pageSide(cfg) {
       resumeState.lastRunning = true;
       resumeState.activeUntil = now + TASK_WINDOW_MS;
       resumeState.sigSince = 0;
+      resumeState.manualBlocked = false;   // 新一轮任务开始，解除上一轮的现场等待锁定
+      resumeState.manualSig = '';
       return null;
     }
     if (resumeState.lastRunning) { resumeState.fellAt = now; resumeState.lastRunning = false; }
@@ -1472,6 +1516,25 @@ function pageSide(cfg) {
     var maxPerTask = Math.min(10, Math.max(1, Number(cfg.maxPerTask) || 3));
     if (!cfg.enabled || !resumeAllowed()) return null;
     if (now > resumeState.activeUntil) return null;           // 不在任务窗口
+
+    // ★ 需真人到现场操作硬件：立即锁定本轮任务，绝不追问「继续执行」，避免无限循环。
+    //   返回一次 skip 供守护进程写「等待真人现场操作」审计；之后静默，直到用户发新消息
+    //   或新一轮任务运行信号出现才解除锁定。
+    var mLatest = lastTranscriptMessage();
+    if (mLatest && mLatest.role === 'user') {
+      resumeState.manualBlocked = false;   // 用户自己回复了（例如现场操作完成）
+      resumeState.manualSig = '';
+    } else if (mLatest && mLatest.role === 'assistant' && isManualHardwareReply(mLatest.text, cfg.skipWords)) {
+      var mSig = messageSig(mLatest);
+      if (!resumeState.manualBlocked || resumeState.manualSig !== mSig) {
+        resumeState.manualBlocked = true;
+        resumeState.manualSig = mSig;
+        return { skip: true, reason: 'manual-hardware', text: mLatest.text.slice(0, 160), sig: mSig, sends: resumeState.sends };
+      }
+      return null;
+    }
+    if (resumeState.manualBlocked) return null;              // 等待真人现场处理期间不追问
+
     if (getComposerText().trim()) return null;                // 用户正在输入
     if (probeAuthDialog()) return null;                       // 有弹窗先交给自动放行
     if (findContinueCandidate()) return null;                 // 交给「异常中断自动续接」
@@ -1538,6 +1601,7 @@ function pageSide(cfg) {
       lastRunning: resumeState.lastRunning, activeUntil: resumeState.activeUntil,
       fellAt: resumeState.fellAt, sends: resumeState.sends, sig: resumeState.sig,
       sentSig: resumeState.sentSig, lastSendAt: resumeState.lastSendAt,
+      manualBlocked: resumeState.manualBlocked, manualSig: resumeState.manualSig,
       allowed: resumeAllowed(), taskWindow: Date.now() <= resumeState.activeUntil
     };
   }
@@ -2233,7 +2297,7 @@ function pageSide(cfg) {
     // 1) 自动授权
     h += '<div class="dd-scard" data-home="auto"><div class="dd-scard-t">' + L('自动授权', 'Auto-allow') + '</div>' +
       '<div class="dd-scard-v ' + mode.cls + '" data-k="auto-state">' + L(mode.zh, mode.en) + '</div>' +
-      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + '</div></div>';
+      '<div class="dd-scard-d" data-k="auto-today">' + L('今日放行 ', 'Allowed today ') + (Number(usage.autoAllows) || 0) + L(' · 续接 ', ' · continued ') + (Number(usage.autoContinues) || 0) + L(' · 追问 ', ' · resumed ') + (Number(usage.autoResumes) || 0) + L(' · 现场待办 ', ' · on-site ') + (Number(today.autoResumeSkipped) || 0) + '</div></div>';
     // 2) 人工待确认
     var uacVal = uac.pending ? L('UAC · 1 项', 'UAC · 1 item') : L('0 项', '0 items');
     var uacDesc = uac.pending ? L('请手动确认 Windows 管理员弹窗', 'Please confirm the Windows UAC prompt manually')
@@ -2384,7 +2448,7 @@ function pageSide(cfg) {
     h += '<div class="dd-card">';
     var rows = [
       ['autoContinue', L('异常中断自动续接', 'Auto-continue interrupted reply'), L('检测到「继续生成/重试」按钮时自动点击（由守护进程执行）', 'Auto-click Continue/Retry when reply is interrupted')],
-      ['autoResume', L('任务停下自动追问继续', 'Auto-resume stopped task'), L('完成一小节就回复、或手机端误碰停止时，自动发一句「继续执行」把任务接起来', 'Send a "keep going" message when a task stops after a partial reply or an accidental stop')],
+      ['autoResume', L('任务停下自动追问继续', 'Auto-resume stopped task'), L('完成一小节就回复、或手机端误碰停止时自动发一句「继续执行」；需真人现场操作硬件时不会追问', 'Send a "keep going" message when a task stops; never when a human on-site action is required')],
       ['sessionFork', L('会话分支按钮', 'Fork button on replies'), L('在每条助手回复旁加「从此分叉」，复制到该回复并开新会话', 'Add a Fork button on each assistant reply')],
       ['stagedPrompt', L('暂存提示词', 'Staged prompts'), L('输入框旁加「暂存」按钮，草稿进待发送队列', 'Stage composer drafts into a queue')],
       ['quickPhrases', L('快捷短语', 'Quick phrases'), L('输入框旁加「快捷语」菜单，一键插入常用语', 'Quick-insert saved phrases next to composer')],
@@ -2397,14 +2461,16 @@ function pageSide(cfg) {
     h += '</div>';
 
     // v1.8.3 自动追问继续的参数（与开关同走 /api/enhance，本地保存）
-    var rs = remote.resume || { phrase: '继续执行', idleSec: 8, maxPerTask: 3 };
+    var rs = remote.resume || { phrase: '继续执行', idleSec: 8, maxPerTask: 3, skipWords: '' };
     h += '<div class="dd-sec">' + L('自动追问继续 · 设置', 'Auto-resume · settings') + '</div>';
     h += '<div class="dd-card" data-el="resume-config">';
     h += '<div class="dd-desc">' + L('豆包一回复就停、或被手机端误碰停止时，等回复静止后由守护进程代发下面这句话；仅在本轮任务窗口内、且免打扰总开关允许时生效，单轮最多追问指定次数，同一条回复只追问一次。', 'When a reply stops a task, the daemon sends the phrase below after the reply goes idle; only inside the current task window and while the master switch allows it, with a per-task cap and one send per reply.') + '</div>';
+    h += '<div class="dd-desc" style="margin-top:6px">' + L('⛔ 回复要求真人到现场断电/上电、解锁屏锁、开 WiFi、连上离线设备等时不追问，本轮任务暂停追问直到你发新消息，避免无限循环；可在下方补充关键词。', '⛔ No auto-resume when a reply asks for on-site hardware work (power cycle, unlock screen, enable WiFi, reconnect an offline device). Paused until you send a new message; add custom keywords below.') + '</div>';
     h += '<div class="dd-inline"><input class="dd-inp" id="dd-resume-phrase" value="' + esc(rs.phrase) + '" placeholder="' + L('继续执行的短语', 'Resume phrase') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="resume-save">' + L('保存', 'Save') + '</button></div>';
     h += '<div class="dd-inline" style="margin-top:6px"><span class="dd-desc" style="flex:1">' + L('静止秒数 / 单轮上限', 'Idle seconds / cap') + '</span>' +
       '<input class="dd-inp" id="dd-resume-idle" type="number" min="2" max="60" value="' + Number(rs.idleSec || 8) + '" style="width:62px;margin-top:0">' +
       '<input class="dd-inp" id="dd-resume-max" type="number" min="1" max="10" value="' + Number(rs.maxPerTask || 3) + '" style="width:62px;margin-top:0"></div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-resume-skip" value="' + esc(String(rs.skipWords || '')) + '" placeholder="' + L('现场待办关键词（逗号分隔，可留空）', 'On-site action keywords (comma separated)') + '" style="margin-top:0"></div>';
     h += '<div class="dd-stats" data-el="resume-state">' + L('本轮已追问 ', 'Sent this task ') + (Number((remote.usage || {}).autoResumes) || 0) + L(' 次（今日）', ' times (today)') + '</div>';
     h += '</div>';
 
@@ -2956,7 +3022,8 @@ function pageSide(cfg) {
       var rp = String((body.querySelector('#dd-resume-phrase') || {}).value || '').trim().slice(0, 200) || '继续执行';
       var ri = Number((body.querySelector('#dd-resume-idle') || {}).value || 0);
       var rm = Number((body.querySelector('#dd-resume-max') || {}).value || 0);
-      var patchR = { resumePhrase: rp };
+      var rSkip = body.querySelector('#dd-resume-skip');
+      var patchR = { resumePhrase: rp, resumeSkipWords: rSkip ? String(rSkip.value || '').trim().slice(0, 500) : '' };
       if (ri >= 2) patchR.resumeIdle = ri;
       if (rm >= 1) patchR.resumeMax = rm;
       api('POST', '/api/enhance', { patch: patchR }).then(function () { done('已保存追问设置'); }).catch(fail);

@@ -6,10 +6,11 @@
 - 主页 / 在线发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
 - 仓库简介：豆包Daddy —— 豆包桌面端 CDP 注入外挂（免打扰授权 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑），Windows 绿色便携版
 - Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
-- 发布页（当前线上 v1.8.3）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
+- 发布页（当前线上 v1.8.4）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
+| v1.8.4 | DoubaoDaddy-Portable-1.8.4.zip | 35,459,846 |
 | v1.8.3 | DoubaoDaddy-Portable-1.8.3.zip | 35,457,029 |
 | v1.8.2 | DoubaoDaddy-Portable-1.8.2.zip | 35,452,520 |
 | v1.8.1 | DoubaoDaddy-Portable-1.8.1.zip | 35,453,872 |

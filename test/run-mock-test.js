@@ -358,6 +358,37 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('document.getElementById("mock-stuck-dlg").remove()');
     ok('完全点不动：记录告警（allowStuck），提示可能需手机端确认');
 
+    // 1q. 超长授权卡片（真实豆包把整篇脚本/Markdown 塞进确认卡，实测 4576 字符）：
+    //     旧版上下文识别有 4000 字符上限，整张卡片被跳过 → 找不到「允许一次」 → 不自动放行
+    await sleep(400);
+    const longInfo = await page('(function(){document.getElementById("long-btn").click();var c=document.getElementById("mock-long-card");var a=window.__DOUBAO_DADDY__;return {len:c.innerText.length,probe:a.probeAuthDialog(),cand:a.findAllowCandidate()};})()');
+    assert(longInfo.len > 4000, '超长卡片正文应超过 4000 字符，实际：' + longInfo.len);
+    assert(longInfo.probe && /是否允许/.test(longInfo.probe.text || ''), '超长卡片应被探测为待放行授权弹窗: ' + JSON.stringify(longInfo.probe));
+    assert(longInfo.cand && /允许一次/.test(longInfo.cand.label || ''), '超长卡片应识别到「允许一次」按钮: ' + JSON.stringify(longInfo.cand));
+    await waitFor(async function () { return (await page('window.__longAllowed')) === 1; }, 8000, '超长授权卡片自动允许');
+    assert(!(await page('!!document.getElementById("mock-long-card")')), '超长授权卡片应被自动放行并关闭');
+    ok('超长授权卡片（>4000 字符，role=dialog）：仍识别「允许一次」并自动放行');
+
+    // 1r. 超长内联卡片（无 dialog role / 无 fixed 定位）走「问句窗口 + 紧凑卡片」兜底
+    // 等上一张卡片的守护流程（点击 → 确认 → 审计）完全收敛，避免测试自身并发干扰
+    await sleep(1600);
+    const longInlineInfo = await page('(function(){document.getElementById("long-inline-btn").click();var c=document.getElementById("mock-long-inline-card");var a=window.__DOUBAO_DADDY__;return {len:c.innerText.length,probe:a.probeAuthDialog(),cand:a.findAllowCandidate()};})()');
+    assert(longInlineInfo.len > 4000, '超长内联卡片正文应超过 4000 字符，实际：' + longInlineInfo.len);
+    assert(longInlineInfo.cand && /允许一次/.test(longInlineInfo.cand.label || ''), '超长内联卡片应识别到「允许一次」按钮: ' + JSON.stringify(longInlineInfo.cand));
+    await waitFor(async function () { return (await page('window.__longInlineAllowed')) === 1; }, 8000, '超长内联卡片自动允许');
+    assert(!(await page('!!document.getElementById("mock-long-inline-card")')), '超长内联卡片应被自动放行并关闭');
+    ok('超长内联卡片（无 dialog role）：问句窗口兜底识别并自动放行');
+
+    // 审计由守护进程在确认弹窗消失后落盘，可能略晚于页面被点击，等它写入再断言
+    const longAudit = await waitFor(async function () {
+      const r = await api('GET', '/api/audit?limit=200&type=auto-allow');
+      return r.items.some(function (e) { return /目录下创建包含/.test(e.text || ''); }) &&
+             r.items.some(function (e) { return /目录下生成第 163 章/.test(e.text || ''); }) ? r : null;
+    }, 8000, '两种超长卡片放行审计落盘');
+    assert(longAudit.items.some(function (e) { return /目录下创建包含/.test(e.text || ''); }), 'role=dialog 超长卡片应写入 auto-allow 审计');
+    assert(longAudit.items.some(function (e) { return /目录下生成第 163 章/.test(e.text || ''); }), '超长内联卡片应写入 auto-allow 审计');
+    ok('两种超长卡片放行均写入 auto-allow 审计（不伪造成功）');
+
     /* ---------- 2. 面板五组导航与首页状态台 ---------- */
     console.log('\n[2] 面板五组导航与首页状态台');
     await page('window.__DOUBAO_DADDY__.openPanel()');
@@ -1313,7 +1344,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("rule=")!==-1,hasLabel:all.indexOf("label=")!==-1,hasMethod:all.indexOf("method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 7 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 8 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -1603,6 +1634,81 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     // 恢复默认，避免影响退出清理
     await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3 } });
+    await page('window.__DOUBAO_DADDY__.setTab("home")');
+
+    /* ---------- 17i. v1.8.4 需真人现场操作硬件时不追问（避免死循环） ----------
+     * 豆包要求人工断电上电 / 解锁屏锁 / 开 WiFi / 连上离线设备时，
+     * 发「继续执行」只会让它再问一遍，必须跳过并在审计里能看到原因。 */
+    console.log('\n[17i] 现场硬件待办不追问（v1.8.4）');
+    await api('POST', '/api/enhance', { patch: { autoResume: true, resumePhrase: '继续执行', resumeIdle: 2, resumeMax: 3, resumeSkipWords: '工装板拨到 DFU 档' } });
+    await page('window.__DOUBAO_DADDY__.setAll(true); window.__DOUBAO_DADDY__.clearComposer(); true');
+    const stSkipCfg = await api('GET', '/api/state');
+    assert(stSkipCfg.resume.skipWords === '工装板拨到 DFU 档', '现场待办关键词应可通过 /api/enhance 保存: ' + JSON.stringify(stSkipCfg.resume));
+    ok('现场待办关键词：可配置并出现在 /api/state');
+
+    const resetTranscript = '(function(){var t=document.getElementById("transcript");t.innerHTML="";var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="帮我把整个项目做完";t.appendChild(u);return true;})()';
+    const appendUser = function (text) {
+      return '(function(){var t=document.getElementById("transcript");var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","user");d.textContent=' + JSON.stringify(text) + ';t.appendChild(d);return true;})()';
+    };
+
+    // ① 内置语义：真人现场断电 / 重新上电
+    const sentPreM1 = await page('window.__sentCount');
+    await page(resetTranscript);
+    await page(addAssistant('需要人工现场对设备硬件断电，重新上电后告诉我，我才能继续连上设备。'));
+    await page(addRunningBtn);
+    await resumeRunning();
+    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === true; }, 8000, '识别现场断电上电并锁定本轮追问');
+    await sleep(4200);
+    assert((await page('window.__sentCount')) === sentPreM1, '需真人现场断电/上电时不应发「继续执行」');
+    const skipAudit = await waitFor(async function () {
+      const a = await api('GET', '/api/audit?limit=200&type=auto-resume-skipped');
+      return a.items.some(function (e) { return e.reason === 'manual-hardware' && String(e.text || '').indexOf('断电') !== -1; }) ? a : null;
+    }, 8000, '现场待办审计落盘');
+    assert(skipAudit.items.some(function (e) { return e.reason === 'manual-hardware'; }), '应写入「等待真人现场操作」审计');
+    assert((await api('GET', '/api/state')).audit.today.autoResumeSkipped >= 1, '今日汇总应计入现场待办跳过次数');
+    ok('断电上电 / 设备离线：不追问、写入 auto-resume-skipped 审计与今日汇总');
+
+    // ② 用户发新消息（现场处理完）后解除锁定，后续不会永久停用
+    await page(appendUser('已经断电重新上电，设备连上了。'));
+    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === false; }, 8000, '用户新消息解除现场等待锁定');
+    ok('现场处理完：用户发新消息立即解除锁定，不会永久停用追问');
+
+    // ③ 屏锁 / WiFi 关闭 / 无法连接设备等同类回复同样不追问
+    const manualCases = [
+      '手机屏锁了，麻烦你到现场解锁屏幕后我再继续。',
+      'WiFi 关闭了，设备离线，无法连接设备，请先打开无线网。'
+    ];
+    for (let mi = 0; mi < manualCases.length; mi++) {
+      const sentPreMx = await page('window.__sentCount');
+      await page(appendUser('继续这个任务'));
+      await page(addAssistant(manualCases[mi]));
+      await page(addRunningBtn);
+      await resumeRunning();
+      await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === true; }, 8000, '识别现场待办回复 ' + mi);
+      await sleep(2600);
+      assert((await page('window.__sentCount')) === sentPreMx, '屏锁/WiFi/设备离线类回复不应追问: ' + manualCases[mi]);
+    }
+    ok('屏锁 / WiFi 关闭 / 无法连接设备：同样跳过追问，不进入死循环');
+
+    // ④ 自定义关键词兜底：用户补充新的现场操作措辞
+    const sentPreM4 = await page('window.__sentCount');
+    await page(appendUser('继续这个任务'));
+    await page(addAssistant('工装板拨到 DFU 档，麻烦处理一下，我这边等着。'));
+    await page(addRunningBtn);
+    await resumeRunning();
+    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === true; }, 8000, '自定义现场关键词命中');
+    await sleep(2600);
+    assert((await page('window.__sentCount')) === sentPreM4, '自定义现场待办关键词命中时不应追问');
+    ok('自定义关键词：新增的现场操作措辞也能拦住追问');
+
+    // ⑤ 增强页可见该配置与说明
+    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var i=sr.querySelector("#dd-resume-skip");return !!i && i.value.indexOf("工装板")!==-1;})()');
+    }, 6000, '增强页现场关键词输入框渲染');
+    ok('增强页：现场待办关键词输入框与规避说明可见');
+
+    await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3, resumeSkipWords: '' } });
     await page('window.__DOUBAO_DADDY__.setTab("home")');
 
     console.log('\n[18] 优雅退出清理（无残留）');

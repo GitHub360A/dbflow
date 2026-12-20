@@ -254,7 +254,7 @@ class Daemon {
               const stillThere = async function () {
                 try {
                   return !!(await conn.cdp.evaluate(
-                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.allowCandidateStillThere && window.__DOUBAO_DADDY__.allowCandidateStillThere()'
+                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.allowCandidateStillThere && window.__DOUBAO_DADDY__.allowCandidateStillThere(' + JSON.stringify(sig) + ')'
                   ));
                 } catch (e) { return false; }
               };
@@ -273,7 +273,7 @@ class Daemon {
                     await conn.cdp.clickAt(cand.x, cand.y);
                   } else if (method === 'dom') {
                     await conn.cdp.evaluate(
-                      'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickAllowCandidateDom && window.__DOUBAO_DADDY__.clickAllowCandidateDom()'
+                      'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickAllowCandidateDom && window.__DOUBAO_DADDY__.clickAllowCandidateDom(' + JSON.stringify(sig) + ')'
                     );
                   } else {
                     await conn.cdp.pressCtrlEnter();
@@ -393,9 +393,13 @@ class Daemon {
             if (!conn.pendingResume) {
               const rc = await conn.cdp.evaluate(
                 '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findResumeCandidate?a.findResumeCandidate(' +
-                  JSON.stringify({ enabled: true, idleSec: rcfg.idleSec || 8, maxPerTask: rcfg.maxPerTask || 3 }) + '):null;})()'
+                  JSON.stringify({ enabled: true, idleSec: rcfg.idleSec || 8, maxPerTask: rcfg.maxPerTask || 3, skipWords: rcfg.skipWords || '' }) + '):null;})()'
               );
-              if (rc && rc.reason) {
+              if (rc && rc.skip) {
+                // 需真人到现场操作硬件：只记审计与日志，绝不发「继续执行」（否则无限循环）
+                this.audit({ type: 'auto-resume-skipped', reason: rc.reason, text: String(rc.text || '').slice(0, 80), page: conn.title });
+                this.log('[自动追问继续] 检测到需真人现场操作，本轮跳过追问：' + String(rc.text || '').slice(0, 60));
+              } else if (rc && rc.reason) {
                 const coolingR = conn.lastResumeSig === rc.sig && Date.now() - conn.lastResumeAt < 20000;
                 if (!coolingR) {
                   conn.lastResumeSig = rc.sig;

@@ -67,7 +67,8 @@ function defaults() {
       autoCopyOnSwitch: false
     },
     // v1.8.3「任务停下自动追问继续执行」：由守护进程在页面里发一句短语把停下的任务接起来
-    resume: { phrase: '继续执行', idleSec: 8, maxPerTask: 3 },
+    // skipWords：额外的「需真人现场操作」关键词（逗号分隔），命中后本轮任务不再追问，避免死循环
+    resume: { phrase: '继续执行', idleSec: 8, maxPerTask: 3, skipWords: '' },
     theme: { takeOver: false, mode: 'system', wallpaper: { type: 'none', value: '' } },
     phrases: [],
     staged: [],
@@ -110,6 +111,7 @@ function mergeDefaults(db) {
   out.resume.phrase = String(out.resume.phrase || '继续执行').trim().slice(0, 200) || '继续执行';
   out.resume.idleSec = Math.min(60, Math.max(2, Number(out.resume.idleSec) || 8));
   out.resume.maxPerTask = Math.min(10, Math.max(1, Math.floor(Number(out.resume.maxPerTask) || 3)));
+  out.resume.skipWords = String(out.resume.skipWords || '').trim().slice(0, 500);
   ['phrases', 'staged', 'models', 'sessions', 'automations'].forEach(function (k) {
     if (!Array.isArray(out[k])) out[k] = d[k];
   });

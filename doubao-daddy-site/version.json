@@ -1,9 +1,9 @@
 {
-  "version": "1.8.3",
-  "note": "任务停下自动追问「继续执行」（完成一小节就回复 / 手机端误碰停止），可配置短语/静止秒数/单轮上限，带多重护栏与审计；120 项测试全部通过并完成真机复验",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.3.zip?sharecode=EUEJPZPSTN",
+  "version": "1.8.4",
+  "note": "超长授权卡片自动放行修复（长脚本/文档确认卡）+ 需真人现场操作硬件时不追问，避免死循环；可配置现场待办关键词；129 项测试全部通过并完成真机复验",
+  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.4.zip?sharecode=EUEJPZPSTN",
   "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c",
-  "size": 35457029,
+  "sha256": "33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e",
+  "size": 35459846,
   "releasedAt": "2026-12-20"
 }

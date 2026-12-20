@@ -98,6 +98,8 @@
       <button id="covered-btn">被遮挡弹窗</button>
       <button id="shortcut-btn">仅快捷键弹窗</button>
       <button id="stuck-btn">点不动弹窗</button>
+      <button id="long-btn">超长授权卡片（role=dialog）</button>
+      <button id="long-inline-btn">超长内联卡片</button>
       <span id="output">等待任务…</span>
     </div>
 
@@ -261,6 +263,47 @@
         '<button id="stuck-allow" style="background:#4a90ff;color:#fff;border:none;border-radius:8px;padding:5px 12px">允许一次</button>';
       document.body.appendChild(card);
       card.querySelector('#stuck-allow').addEventListener('click', function () { /* 故意无响应：模拟需手机端确认 */ });
+    });
+
+    // 超长授权卡片：豆包会把整篇脚本 / Markdown 文档塞进确认卡（真实样本 4576 字符）。
+    // 旧版 dialogContext 的 4000 字符上限会把整张卡片跳过 → 找不到「允许一次」按钮的上下文 → 不放行。
+    window.__longAllowed = 0;
+    window.__longInlineAllowed = 0;
+    function buildLongCard(withRole) {
+      var card = document.createElement('div');
+      card.id = withRole ? 'mock-long-card' : 'mock-long-inline-card';
+      card.className = withRole ? 'mock-long-dialog' : 'index_deadbee';
+      if (withRole) card.setAttribute('role', 'dialog');
+      card.style.cssText = 'width:480px;background:#161b24;border:1px solid #2a3240;border-radius:12px;padding:12px 14px;margin-top:8px;font-size:12px';
+      var title = document.createElement('div'); title.textContent = '终端';
+      var q = document.createElement('div');
+      q.textContent = withRole
+        ? '是否允许在 E:\\workbuddy\\电话\\docs 目录下创建包含 UI 改版规格与真机证据的文档脚本？'
+        : '是否允许在 E:\\workbuddy\\电话\\docs 目录下生成第 163 章真机证据汇总脚本？';
+      var pre = document.createElement('pre');
+      pre.style.cssText = 'margin:0 0 8px;font-size:11px;color:#8b95a7;white-space:pre-wrap;max-height:120px;overflow:auto';
+      var filler = '';
+      for (var i = 0; i < 110; i++) filler += '## 第 ' + i + ' 节 · 规格与真机证据（PowerShell 脚本正文，用于撑长确认卡片）\n';
+      pre.textContent = "$enc=New-Object System.Text.UTF8Encoding($false)\n" + filler;
+      var acts = document.createElement('div');
+      acts.style.cssText = 'display:flex;justify-content:flex-end;gap:8px';
+      var deny = document.createElement('button'); deny.textContent = '拒绝 esc';
+      var allow = document.createElement('button'); allow.textContent = '允许一次 Ctrl+Enter';
+      acts.appendChild(deny); acts.appendChild(allow);
+      card.appendChild(title); card.appendChild(q); card.appendChild(pre); card.appendChild(acts);
+      document.body.appendChild(card);
+      deny.addEventListener('click', function () { card.remove(); });
+      allow.addEventListener('click', function () {
+        card.remove();
+        if (withRole) window.__longAllowed++; else window.__longInlineAllowed++;
+      });
+      return card;
+    }
+    document.getElementById('long-btn').addEventListener('click', function () {
+      if (!document.getElementById('mock-long-card')) buildLongCard(true);
+    });
+    document.getElementById('long-inline-btn').addEventListener('click', function () {
+      if (!document.getElementById('mock-long-inline-card')) buildLongCard(false);
     });
 
     // Shadow DOM 弹窗：授权按钮「允许一次」藏在 shadow root 里

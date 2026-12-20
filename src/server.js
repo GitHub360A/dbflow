@@ -322,6 +322,9 @@ class ApiServer {
       if (patch.resumeIdle !== undefined && Number.isFinite(Number(patch.resumeIdle))) {
         db.resume.idleSec = Math.min(60, Math.max(2, Math.floor(Number(patch.resumeIdle))));
       }
+      if (typeof patch.resumeSkipWords === 'string') {
+        db.resume.skipWords = patch.resumeSkipWords.trim().slice(0, 500);
+      }
       return db.enhance;
     });
   }
@@ -754,11 +757,11 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, uacPending: 0, uacCleared: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, uacPending: 0, uacCleared: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
-      'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed',
+      'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed', 'auto-resume-skipped': 'autoResumeSkipped',
       'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared'
     };
     const all = this._auditTail(512 * 1024);
