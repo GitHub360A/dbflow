@@ -14,7 +14,8 @@ const store = require('../src/store');
 const {
   ApiServer, VERSION,
   normalizeModelTag, parseModelTags, modelTagList, filterModelsByTag,
-  normModelName, matchAvailable, fallbackDecision
+  normModelName, matchAvailable, fallbackDecision,
+  renderPhraseText, builtinPhraseVars
 } = require('../src/server');
 
 let pass = 0;
@@ -132,6 +133,25 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   assert(Array.isArray(decided.chain), 'decide 返回决策链');
   assert.strictEqual(decided.chosen, null, '页面扫描结果无清单模型时不伪造可用');
   ok('onModels decide：基于页面扫描结果决策、不伪造');
+
+  // v1.9.10：未设置备用顺序时的降级措辞（真机实测发现）与内置短语变量兜底
+  var d6 = fallbackDecision([
+    { id: 'p', name: '主模型', primary: true, enabled: true },
+    { id: 'o', name: '可选模型', primary: false, enabled: true }
+  ], ['可选模型']);
+  assert.strictEqual(d6.chosen.id, 'o');
+  assert(d6.degraded === true);
+  assert(d6.reason.indexOf('未设置备用顺序') >= 0, '无备用序号时不应声称按备用顺序: ' + d6.reason);
+  ok('fallbackDecision：无备用顺序时如实说明暂用页面可用模型');
+
+  var bv = builtinPhraseVars(new Date(2026, 11, 21, 9, 5, 0), '账号 2');
+  assert.strictEqual(bv.date, '2026-12-21');
+  assert.strictEqual(bv.time, '09:05');
+  assert.strictEqual(bv.weekday, '周一');
+  assert.strictEqual(bv.account, '账号 2');
+  var merged = Object.assign({}, bv, { extra: 'X' });
+  assert.strictEqual(renderPhraseText('{{date}} {{time}} {{weekday}} {{account}} {{extra}} {{nope}}', merged), '2026-12-21 09:05 周一 账号 2 X {{nope}}');
+  ok('builtinPhraseVars + renderPhraseText：内置变量自动填充、调用方覆盖、未知保留');
 
   console.log('\n通过 ' + pass + ' 项 v1.9.9 针对性测试');
 })().catch(function (e) {

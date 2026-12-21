@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.9';
+const VERSION = '1.9.10';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.9';
+  var VERSION = '1.9.10';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -2219,7 +2219,7 @@ function pageSide(cfg) {
   }
 
   /* ============ v1.9.9 模型标签：页面侧标签解析/汇总/筛选（等价 server.js）============ */
-  var modelUI = { tag: '', decision: null };
+  var modelUI = { tag: '', decision: null, editId: '' };
 
   function pgNormalizeModelTag(t) {
     return String(t == null ? '' : t).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 12);
@@ -3426,18 +3426,24 @@ function pageSide(cfg) {
     h += '<div class="dd-btnrow"><button class="dd-btn" data-act="mdl-scan">' + L('从页面读取模型', 'Scan page models') + '</button>' +
       '<button class="dd-btn dd-primary" data-act="mdl-decide">' + L('降级检查', 'Check fallback') + '</button></div>';
 
-    // v1.9.9 降级决策结果面板（仅依据页面扫描，不调官方 API）
+    // v1.9.9 降级决策结果面板（仅依据页面扫描，不调官方 API）；v1.9.10 只展开主用/备用/最终选中，其余折叠计数
     if (modelUI.decision) {
       var d = modelUI.decision;
+      var keyChain = (d.chain || []).filter(function (x) {
+        return x.role === 'primary' || /^backup-/.test(String(x.role || '')) || (d.chosen && x.id === d.chosen.id);
+      });
+      var restCnt = (d.chain || []).length - keyChain.length;
       h += '<div class="dd-note" style="border-left:3px solid var(--dd-accent);padding-left:8px">' +
         '<b>' + L('降级检查', 'Fallback check') + '</b> · ' + esc(d.reason || '') +
-        '<div style="margin-top:4px">' + (d.chain || []).map(function (x) {
+        '<div style="margin-top:4px">' + keyChain.map(function (x) {
           var mark = x.available ? '✓' : '✗';
           return '<span class="dd-tag ' + (x.available ? 'on' : 'warn') + '" style="margin-right:4px">' + mark + ' ' + esc(x.name) + '（' + esc(x.role) + '）</span>';
-        }).join('') + '</div></div>';
+        }).join('') + '</div>' +
+        (restCnt > 0 ? '<div class="dd-item-sub" style="margin-top:4px">' + esc(L('另有 ' + restCnt + ' 个未设主用/备用的模型未展开', restCnt + ' other models (no primary/backup) not shown')) + '</div>' : '') +
+        '</div>';
     }
 
-    // 标签筛选 chips（全部 + 各标签带计数）
+    // 标签筛选 chips（全部 + 各标签带计数）；v1.9.10 无标签时也显示入口提示，避免功能不可见
     var tagList = pgModelTagList(all);
     if (tagList.length) {
       h += '<div class="dd-inline" style="margin-top:8px"><button class="dd-btn dd-sm' + (modelUI.tag === '' ? ' dd-primary' : '') + '" data-act="mdl-tag" data-tag="">' + L('全部', 'All') + '</button>';
@@ -3445,6 +3451,8 @@ function pageSide(cfg) {
         h += '<button class="dd-btn dd-sm' + (modelUI.tag === t.name ? ' dd-primary' : '') + '" data-act="mdl-tag" data-tag="' + esc(t.name) + '">' + esc(t.name) + ' (' + t.count + ')</button>';
       });
       h += '</div>';
+    } else {
+      h += '<div class="dd-item-sub" style="margin-top:6px">' + esc(L('标签筛选：暂无标签（在模型条目点「标签」添加）', 'Tag filter: no tags yet (click "Tags" on a model to add)')) + '</div>';
     }
 
     h += '<div class="dd-inline"><input class="dd-inp" id="dd-mdl-name" placeholder="' + L('添加模型名…', 'Add model name…') + '" style="margin-top:0;flex:1">' +
@@ -3465,10 +3473,14 @@ function pageSide(cfg) {
         '<div class="dd-item-sub">' + tagHtml + ' ' + esc(m.note || m.id) + '</div></div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="mdl-primary" data-id="' + esc(m.id) + '">' + L('主用', 'Primary') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-backup" data-id="' + esc(m.id) + '">' + L('设备用', 'Set backup') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="mdl-tags" data-id="' + esc(m.id) + '">' + L('标签', 'Tags') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-test" data-id="' + esc(m.id) + '">' + L('测试', 'Test') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-toggle" data-id="' + esc(m.id) + '">' + (m.enabled ? L('停用', 'Disable') : L('启用', 'Enable')) + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-copy" data-id="' + esc(m.id) + '">' + L('复制', 'Copy') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="mdl-del" data-id="' + esc(m.id) + '">✕</button></div></div>';
+      if (modelUI.editId === m.id) {
+        h += '<div class="dd-inline" style="margin-top:-2px;margin-bottom:6px"><input class="dd-inp" id="dd-mdl-tags-edit" value="' + esc((Array.isArray(m.tags) ? m.tags : pgParseModelTags(m.tags || '')).join(', ')) + '" placeholder="' + L('标签（逗号分隔，最多 6 个）', 'Tags (comma sep, max 6)') + '" style="margin-top:0;flex:1"><button class="dd-btn dd-sm dd-primary" data-act="mdl-tags-save" data-id="' + esc(m.id) + '">' + L('保存标签', 'Save tags') + '</button><button class="dd-btn dd-sm" data-act="mdl-tags-cancel">' + L('取消', 'Cancel') + '</button></div>';
+      }
     });
     h += '<div class="dd-note">' + L('「标签」逗号分隔、最多 6 个；「设备用」按顺序编号（重复序号自动交换）。「降级检查」只依据「从页面读取模型」扫描到的名称判断可用性，不调用官方 API、不伪造探测；匹配不到会如实提示。', 'Tags are comma-separated (max 6); "Set backup" assigns an order (duplicate orders swap). "Check fallback" judges availability only from names scanned via "Scan page models"; it never calls an official API or fakes detection, and reports honestly when nothing matches.') + '</div>';
     return h;
@@ -4363,6 +4375,14 @@ function pageSide(cfg) {
       return;
     }
     if (act === 'mdl-tag') { modelUI.tag = el.getAttribute('data-tag') || ''; renderActive(); return; }
+    if (act === 'mdl-tags') { modelUI.editId = (modelUI.editId === id ? '' : id); renderActive(); return; }
+    if (act === 'mdl-tags-save') {
+      var te = body.querySelector('#dd-mdl-tags-edit');
+      var tagsVal = te ? te.value : '';
+      api('POST', '/api/models', { action: 'update', id: id, tags: tagsVal }).then(function () { modelUI.editId = ''; done('已保存标签'); }).catch(fail);
+      return;
+    }
+    if (act === 'mdl-tags-cancel') { modelUI.editId = ''; renderActive(); return; }
     if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done('已设为主用模型'); }).catch(fail); return; }
     if (act === 'mdl-backup') {
       var maxOrder = (remote.models || []).reduce(function (mx, m) { return Math.max(mx, Number(m && m.backupOrder) || 0); }, 0);
