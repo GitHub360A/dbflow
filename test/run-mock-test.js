@@ -889,8 +889,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === false && daemon.pendingPower && daemon.pendingPower.reason === 'schedule-at', '仍有任务时应延后不立即安排: ' + JSON.stringify({ sd: pw.shutdown, pending: daemon.pendingPower }));
       daemon.pageRunning = false;
+      // v1.9.6：清掉可能在飞 tick 回写的页面计数（暂停 tick 期间的并发干扰），仅测延后场景本身
+      daemon.pageRunningCount = 0;
+      daemon.pendingConfirmCount = 0;
       // 先等后台自动化任务（如定时任务）收尾，避免 engine.running 占用导致判定仍忙
       await waitFor(function () { return daemon.engine.running.size === 0; }, 3000, '后台自动化任务收尾');
+      daemon.pageRunningCount = 0;
+      daemon.pendingConfirmCount = 0;
       daemon.checkPowerScenarios(Date.now() + 3 * 60 * 1000);
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'schedule-at' && pw.shutdown.action === 'hibernate', '任务结束后应执行延后的定时休眠: ' + JSON.stringify(pw.shutdown));
@@ -2154,6 +2159,71 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await api('POST', '/api/accounts', { action: 'delete', id: swAccA.account.id });
     await api('POST', '/api/accounts', { action: 'delete', id: swAccB.account.id });
     ok('切换前自动快照：切换时被切走账号的快照自动刷新（autoSnapshotAt）+ 审计 + 日志');
+
+    /* ---------- [21] v1.9.6 运行态误判修复 + 自动追问分诊 ---------- */
+    console.log('\n[21] 运行态误判修复 + 自动追问分诊（v1.9.6）');
+    await page('window.__DBFLOW__.clearComposer(); true');
+    const runInit = JSON.parse(await page('JSON.stringify({detect:window.__DBFLOW__.detectRunning(),count:window.__DBFLOW__.countRunningTasks()})'));
+    assert(runInit.detect === false && runInit.count.current === 0, '初始应无运行任务: ' + JSON.stringify(runInit));
+
+    // 21a. 真机长任务段停止按钮会隐藏：侧边栏 loading 指示器可见即视为运行中
+    await page('(function(){var it=document.createElement("div");it.id="e2e-load-item";it.setAttribute("data-testid","conversation-list-v2-item");it.setAttribute("data-conversation-id","e2eload1");it.style.cssText="display:flex;align-items:center;width:120px;height:24px";var sp=document.createElement("span");sp.setAttribute("data-testid","conversation-list-v2-status-loading");sp.style.cssText="display:inline-block;width:16px;height:16px";it.appendChild(sp);(document.querySelector("aside.sidebar")||document.querySelector("aside")||document.body).appendChild(it);return true;})()');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.detectRunning()')) === true; }, 5000, '侧边栏 loading 指示器应识别为运行中');
+    const runLoad = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.countRunningTasks())'));
+    assert(runLoad.current >= 1 && runLoad.loading >= 1 && runLoad.count >= 1, 'countRunningTasks 应计入侧边栏 loading 会话: ' + JSON.stringify(runLoad));
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      return st.runtime.pageRunning === true && st.runtime.pageRunningCount >= 1;
+    }, 6000, '守护进程上报运行中');
+    ok('运行态检测：停止按钮隐藏时按侧边栏 loading 指示器识别为运行中（含守护进程 runtime）');
+
+    // 21b. 「已处理 X 分 Y 秒」计时递增兜底（侧边栏收起 / 无 loading 指示器时）
+    await page('(function(){var it=document.getElementById("e2e-load-item");if(it)it.remove();var t=document.getElementById("transcript");t.innerHTML="";var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="开始任务";t.appendChild(u);var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.id="e2e-timer-msg";d.textContent="已处理 1 分 10 秒 正在执行";t.appendChild(d);return true;})()');
+    await sleep(1700);
+    await page('(function(){var d=document.getElementById("e2e-timer-msg");d.textContent="已处理 1 分 11 秒 正在执行";return true;})()');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.detectRunning()')) === true; }, 5000, '已处理计时递增应识别为运行中');
+    ok('运行态检测：「已处理 X 分 Y 秒」每秒递增作为兜底，侧边栏收起也能识别运行中');
+    await page('(function(){var d=document.getElementById("e2e-timer-msg");if(d)d.remove();return true;})()');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.detectRunning()')) === false; }, 5000, '移除计时后应恢复待命');
+
+    // 21c. 自动追问分诊：完成型 / 反问型不再自动发「继续执行」，明显半截的才发
+    await api('POST', '/api/enhance', { patch: { autoResume: true, resumePhrase: '继续执行', resumeIdle: 2, resumeMax: 10, resumeSkipWords: '' } });
+    await page('window.__DBFLOW__.setAll(true); window.__DBFLOW__.clearComposer(); true');
+    const addStop2 = '(function(){var b=document.getElementById("mock-stop");if(b)return true;b=document.createElement("button");b.id="mock-stop";b.textContent="停止生成";b.style.cssText="position:fixed;right:16px;top:90px;z-index:60";document.body.appendChild(b);return true;})()';
+    const rmStop2 = '(function(){var b=document.getElementById("mock-stop");if(b)b.remove();return true;})()';
+    const cycleReply = async function (text) {
+      await page('(function(){var t=document.getElementById("transcript");t.innerHTML="";var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="继续做任务";t.appendChild(u);var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.textContent=' + JSON.stringify(text) + ';t.appendChild(d);return true;})()');
+      await page(addStop2);
+      await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).lastRunning === true; }, 5000, '识别任务运行中');
+      await page(rmStop2);
+    };
+    const logsBeforeCls = logs.length;
+    const sentPreDone2 = await page('window.__sentCount');
+    await cycleReply('我已经把三个文件都改好了，测试也全部通过，结果稳定。');
+    await sleep(5200);
+    assert((await page('window.__sentCount')) === sentPreDone2, '已答完的回复不应自动发「继续执行」');
+    assert(logs.slice(logsBeforeCls).some(function (l) { return /回复看起来已答完（complete）/.test(l); }), '完成型回复应记录跳过日志（complete）');
+    ok('追问分诊：完整答复（普通长答）不再自动发「继续执行」，只记跳过日志');
+
+    const sentPreAsk2 = await page('window.__sentCount');
+    await cycleReply('需要我继续处理剩下的部分吗？');
+    await sleep(5200);
+    assert((await page('window.__sentCount')) === sentPreAsk2, '反问用户的回复不应自动发「继续执行」');
+    assert(logs.some(function (l) { return /回复看起来已答完（ask-user）/.test(l); }), '反问型回复应记录跳过日志（ask-user）');
+    ok('追问分诊：反问用户（需要我继续…吗？）不再自动发「继续执行」');
+
+    const sentPreCut2 = await page('window.__sentCount');
+    await cycleReply('接下来我会修改以下配置文件：');
+    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreCut2; }, 14000, '半截回复应自动追问继续');
+    const auditCut2 = await waitFor(async function () {
+      const a = await api('GET', '/api/audit?limit=100&type=auto-resume');
+      return a.items.some(function (e) { return e.reason === 'cut' && String(e.text || '').indexOf('接下来我会修改') !== -1; }) ? a : null;
+    }, 8000, 'cut 追问审计落盘');
+    assert(auditCut2.items.some(function (e) { return e.reason === 'cut'; }), '应写 reason=cut 的 auto-resume 审计');
+    ok('追问分诊：明显半截（以冒号/逗号等结尾）仍自动发「继续执行」，审计 reason=cut');
+
+    await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3, resumeSkipWords: '' } });
+    await page('window.__DBFLOW__.setAll(false); window.__DBFLOW__.clearComposer(); true');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
