@@ -1,11 +1,12 @@
-# DBFlow v1.9.10 · 豆Flow
+# DBFlow v1.10.0 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.9.10-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-195%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.10.0-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-203%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.10.0 新增**：可靠自愈与工程化——停更自愈防误触发（真机长任务静默段「已处理 X 分 Y 秒」仍在递增但聊天气泡不变时不再被误判停更重载：新增 liveTicking / currentBusy 守卫；跑的是别的会话时也不重载当前页）、事件驱动页面增强（1200ms 固定轮询改为 MutationObserver 去抖 220ms + visibilitychange + 2000ms 兜底心跳）、自适应轮询（忙碌 400ms / 空闲 1600→2000ms；模拟页空闲 15 秒基准：tick 84→32 次/分、Node 进程 CPU 188→47ms）、优雅退出日志、悬浮球可拖动（按住拖动 ≥5px、位置记忆在 localStorage、松手不误触发展开、面板越界自动避让并夹紧在视口内、设置页「悬浮球位置 → 还原位置」）、版本单一来源（scripts/version.js check [--release] | sync | set）与一条命令发版构建（scripts/release-build.sh）。详见 [docs/releases/v1.10.0.md](docs/releases/v1.10.0.md)。
 > **v1.9.10 新增**：真机实测驱动的体验优化——模型条目「标签」内联编辑、无标签时标签筛选入口提示、降级说明区分是否设置备用顺序（未设置时不再误称按备用顺序）与降级结果面板精简、`POST /api/phrases/render` 未传 vars 自动注入内置变量、新增 `GET /api/config` 只读查询。详见 [docs/releases/v1.9.10.md](docs/releases/v1.9.10.md)。
 
 > **v1.9.9 新增**：模型标签与主备降级——模型多标签分类/筛选、备用顺序（`backupOrder`）与「降级检查」（只依据页面扫描到的模型名判断可用性并按需建议降级，不调官方 API、不伪造探测）。详见 [docs/releases/v1.9.9.md](docs/releases/v1.9.9.md)。
@@ -20,7 +21,7 @@
 
 豆包桌面端是 Chromium 内核，可用 `--remote-debugging-port` 启动。**豆Flow** 不修改豆包安装包一个字节：从外部通过 CDP（Chrome DevTools Protocol）连上豆包页面，在右下角注入一个机器人按钮 + **五组导航控制台面板**（首页 / 运行 / 资产 / 自动化 / 系统，可在设置里切换回经典九标签），并承担：
 
-- **首页状态台**：自动授权、人工待确认（含 Windows UAC）、今日防护计数、自动化 4 张状态卡，头部状态胶囊与顶部提示条；悬浮球分状态样式与徽标；自动行为统一由「增强 → 免打扰总开关 + 任务/项目运行时自动开启」控制（对齐 WorkDaddy，不设单独的紧急暂停）
+- **首页状态台**：自动授权、人工待确认（含 Windows UAC）、今日防护计数、自动化 4 张状态卡，头部状态胶囊与顶部提示条；悬浮球分状态样式与徽标，可按住拖动到任意位置（位置记住、面板自动避让不越界，设置页可一键还原）；自动行为统一由「增强 → 免打扰总开关 + 任务/项目运行时自动开启」控制（对齐 WorkDaddy，不设单独的紧急暂停）
 - **授权免打扰**：识别授权确认弹窗，按规则自动点「允许」，写审计日志；支持**关键词黑名单**拦截不想自动放行的弹窗；页面在后台（被其它窗口遮挡 / 切到后台标签 / 最小化，`visibilityState=hidden`）时优先 DOM 直点，不依赖前台焦点
 - **Windows UAC 人工介入提醒**：后台检测 `consent.exe`，只提醒不点击、不提权；期间提示条 / 胶囊 / 徽标提示，取消关机倒计时并暂停新的自动电源动作，**不阻断页面自动放行与自动续接**（UAC 是系统级弹窗，可能来自其它任务）
 - **审计中心**：自动放行、失败、续接、UAC、更新事件可筛选、刷新与导出；**DOM 校准中心**：12 项选择器逐项命中自检，豆包升级改版时快速定位
@@ -72,8 +73,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.9.10（`release/DBFlow-Portable-1.9.10.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.9.10 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.10.0（`release/DBFlow-Portable-1.10.0.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -112,10 +113,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-1.9.10.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-1.10.0.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.9.10.zip 解压后：
+DBFlow-Portable-1.10.0.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -203,7 +204,7 @@ node bin/dbflow.js doctor             # 环境体检（客户端 / 端口 / 本�
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：195 项
+### 1) 本机端到端（模拟豆包客户端）：203 项
 
 ```bash
 node test/run-mock-test.js
@@ -236,10 +237,13 @@ node test/run-mock-test.js
 22. **v1.9.7 通知中心与免打扰时段（15 项）**：`/api/state` 默认通知配置与 notifications 状态 → 配置更新持久化、非法 HH:MM 与未知操作 400 且不改动已保存配置 → 页面通知可用时弹桌面并记入面板与日志 → 页面通知不可用时降级面板 → 免打扰时段普通通知不弹桌面、紧急通知穿透 → 事件开关与总开关关闭不记录 → 首页通知中心卡片 / 悬浮球未读角标 / 顶部未读提示条 → 设置页通知与免打扰时段渲染 → 单条已读 → 桌面通知开关切换 → 修改保存免打扰时段 → 界面发送测试通知 → 全部已读后角标与提示条消失 → 清空通知 → 自动化 notify 步骤走统一通知中心
 23. **v1.9.8 输入辅助（8 项）**：短语分组持久化与旧数据补齐 → 界面分组 chips + 搜索 + 导入导出 + 变量提示齐全 → 点分组 chip 过滤 → 变量渲染 API（已知替换 / 未知保留）→ 导出 dbflow-phrases/v1 且不含内部 id → 导入去重与分组追加 → 界面暂存排序下拉切换 → 界面暂存搜索回车过滤
 24. **v1.9.9 模型标签与主备降级（7 项）**：add 带标签与备用序号持久化 → 设备用序号唯一交换且取消主用 → 降级检查 API 返回决策链与说明 → 界面标签 chips + 设备用 + 降级检查 + 标签输入 + 备用标识齐全 → 界面降级检查结果面板 → 界面点标签 chip 过滤 → 界面模型条目标签内联编辑保存后持久化
+25. **v1.10.0 停更自愈防误触发信号 + 事件驱动页面增强（4 项）**：空闲时 `liveTicking=false currentBusy=false` → 侧边栏 loading 属于别的会话时 `running=true` 但 `currentBusy=false`（不重载当前页）→ 当前会话「已处理 X 分 Y 秒」递增时 `liveTicking=true currentBusy=true`（长任务静默段不重载）→ 输入框增强条被移除后经 MutationObserver 去抖迅速恢复（不等 2000ms 兜底心跳）；优雅退出新增「收到停止请求」日志断言
+26. **v1.10.0 悬浮球可拖动（4 项）**：拖动到页面中部后球停在目标处并写入 localStorage → 拖动后打开面板完整在视口内且球不跳动 → 拖到左上角面板自动改 `fixed` 定位避让并夹紧在视口内 → 还原位置后清除记忆回到右下角 18px
 
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v110.js             # v1.10.0 版本单一来源 / 停更自愈防误触发 / 自适应轮询 / 事件驱动增强 / 悬浮球拖动 / 关闭日志（6 项）
 node test/test-v199.js             # v1.9.9 模型标签与主备降级（18 项，含 v1.9.10 降级措辞与内置变量）
 node test/test-v198.js             # v1.9.8 输入辅助：短语分组/搜索/变量/导入导出 + 暂存排序/搜索（11 项）
 node test/test-v197.js             # v1.9.7 通知中心与免打扰时段（13 项）
@@ -373,7 +377,8 @@ dbflow/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（195 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── run-mock-test.js        本机全功能端到端（203 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── test-v110.js            版本单一来源 / 停更自愈防误触发 / 自适应轮询 / 事件驱动增强 / 悬浮球拖动与位置记忆回归
 │   ├── test-v199.js            模型标签与主备降级（标签/备用顺序/降级检查）回归
 │   ├── test-v198.js            输入辅助（短语分组/搜索/变量/导入导出 + 暂存排序/搜索）回归
 │   ├── test-v197.js            通知中心与免打扰时段回归
@@ -393,9 +398,12 @@ dbflow/
 │   ├── Stop-DBFlow.cmd    绿色版停止入口
 │   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗）
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
+│   ├── release-build.sh    一条命令发版构建（版本校验 → 打包 → 包内版本核对 → SHA-256 → 追加 SHA256SUMS）
+│   ├── version.js          版本单一来源工具（check [--release] / sync / set）
+│   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.9.10.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.10.0.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

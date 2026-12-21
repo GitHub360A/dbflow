@@ -54,7 +54,7 @@ DoubaoGuard.selfTest().then(function (r) {
 
   console.log('\n[版本] 一致性');
   const pkg = JSON.parse(read('package.json'));
-  assert(/^1\.9\.\d+$/.test(pkg.version), 'package.json 应为 1.9.x: ' + pkg.version);
+  assert(/^1\.(9|1\d)\.\d+$/.test(pkg.version), 'package.json 应为 1.9.x 及以上（1.major.minor）: ' + pkg.version);
   assert(inject.includes("const VERSION = '" + pkg.version + "'"), 'inject 顶部 VERSION 应与 package.json 一致: ' + pkg.version);
   assert(inject.includes("var VERSION = '" + pkg.version + "'"), '页面脚本 VERSION 应与 package.json 一致: ' + pkg.version);
   ok('版本号三处一致（含页面脚本）');
