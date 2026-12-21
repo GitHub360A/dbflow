@@ -2,9 +2,9 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
-## v1.9.3 — 2026-12-21 · 品牌统一为 DBFlow / 豆Flow / dbflow
+## v1.9.3 — 2026-12-21 · 对外命名统一为 DBFlow / 豆Flow / dbflow
 
-- **对外命名统一**：产品名 **DBFlow**，中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 **dbflow**；不再混用其他旧称、代号或缩写。README / 文档标题统一 `DBFlow`，中文介绍首句统一写「豆Flow（DBFlow）」，历史文档与站点中的旧品牌词一并清理（历史安装包以归档文件名原样保留，不删除、不改名）。
+- **对外命名统一**：产品名 **DBFlow**，中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 **dbflow**；不再混用其他旧称、代号或缩写。README / 文档标题统一 `DBFlow`，中文介绍首句统一写「豆Flow（DBFlow）」，历史文档与站点中的旧称字样一并清理；历史安装包全部归档保留（不删除），文件名统一为 `DBFlow-Portable-<版本>.zip`。
 - **包与入口**：`package.json` 名称改为 `dbflow`、`bin.dbflow → bin/dbflow.js`；CLI 帮助首行「豆Flow（DBFlow）v1.9.3 …」，命令统一 `dbflow start|stop|attach|status|set|doctor`；环境变量统一 `DBFLOW_*`（`DBFLOW_HOME` / `DBFLOW_CDP_PORT` / `DBFLOW_API_PORT` / `DBFLOW_API_HOST` / `DBFLOW_CDP_HOST` / `DBFLOW_API_BASE` / `DBFLOW_TARGET` / `DBFLOW_LAUNCHER`），不再保留旧前缀。
 - **健康检查**：`/api/health` 返回 `{ ok, app: 'dbflow', product: 'DBFlow', name: '豆Flow', version }`；守护与启动器只认 `app === 'dbflow'`。
 - **启动器与脚本**：Go 原生启动器改名 `DBFlowLauncher.exe`（本版用 Go 1.23.4 重新编译，版本号 1.9.3，数据目录 `%APPDATA%\DBFlow`、健康探测 `dbflow`、脚本路径 `scripts/bin/dbflow.js`）；便携包入口 `Start-DBFlow.cmd` / `Stop-DBFlow.cmd`、标记 `DBFlow.portable`；产物 `DBFlow-Portable-1.9.3.zip`。

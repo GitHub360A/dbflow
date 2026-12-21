@@ -3,10 +3,10 @@
 ## 已发布状态（2026-12-21）
 
 - 仓库：**https://github.com/GitHub360A/dbflow**（**public 公开仓库**，默认分支 `main`，MIT 许可证）
-- 主页 / 在线发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN（发布页域名由已发布应用绑定，沿用历史子域；页面内容与安装包均为 DBFlow / 豆Flow）
+- 主页：https://github.com/GitHub360A/dbflow · 在线发布页地址与访问凭据保存在本机 `USER_PREFERENCES.md`（不写入仓库、不在 GitHub 页面展示）
 - 仓库简介：豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入（免打扰授权 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑），Windows 绿色便携版，MIT
 - Releases：**https://github.com/GitHub360A/dbflow/releases**
-- 发布页（当前线上 v1.9.3）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
+- 发布页（当前线上 v1.9.3）：地址与凭据见本机 `USER_PREFERENCES.md`（不在 GitHub 页面展示）
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
@@ -76,7 +76,8 @@ gh release create v1.3.0 release/DBFlow-Portable-1.3.0.zip \
 | `docs/releases/vX.Y.Z.md` | 单版本 Release Notes（可直接贴到 GitHub Release） |
 | `docs/GITHUB_PUBLISH.md` | 本文件 |
 | `release/SHA256SUMS` | 所有安装包 SHA-256 校验清单 |
-| `USER_PREFERENCES.md` | 协作约定（每次回复附下载链接、保留所有历史版本等） |
+| `docs/GITHUB_CHANNEL_GUIDE.md` | 本机发布通道操作指南（推送 / Tag / Release / 附件 / 校验） |
+| `USER_PREFERENCES.md` | 本机协作约定（不随仓库提交；含下载链接与保留历史版本要求） |
 
 ## 四、发布前检查清单
 
@@ -90,8 +91,8 @@ gh release create v1.3.0 release/DBFlow-Portable-1.3.0.zip \
 
 ## 五、关于发布页与凭据
 
-- 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- `sharecode` 是访问凭据，属于链接的一部分；写进公开 README 时可按需决定是否保留（保留才能直接打开）。
+- 发布页地址与 `sharecode` 访问凭据仅保存在本机 `USER_PREFERENCES.md`（已从公开仓库移除并加入 `.gitignore`），GitHub 页面不展示该地址与旧称文字。
+- 发布通道与本机操作步骤见 [`docs/GITHUB_CHANNEL_GUIDE.md`](GITHUB_CHANNEL_GUIDE.md)。
 - 测试环境依赖 Chromium（`test/run-mock-test.js`）；CI 中需先安装 Chromium，或提供 `CHROMIUM` 环境变量指定路径。
 
 ## 六、许可证

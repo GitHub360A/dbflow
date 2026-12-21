@@ -27,7 +27,7 @@
 | 16 | 模型切换更便捷（同名多模型配置、连通性测试） | ✅ 对应实现（页面级） | 模型页清单管理（添加 / 主用 / 启停 / 复制 / 删除）；「从页面读取模型」调用 `scanModels()`（真实豆包会临时展开 Radix 下拉读取后关闭）；「测试」调用 `switchModel()` 在页面模型选择器匹配并切换；豆包无第三方模型 API，不做网络连通性探测 |
 | 17 | 防止电脑休眠（任务结束后自动恢复允许休眠） | ✅ 对应实现 | 电脑页：阻止休眠 / 恢复允许休眠（Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`）；自动化任务全部结束后自动恢复并通知 |
 | 18 | 异常中断自动续接 | ✅ 对应实现 | 增强页：检测「继续生成 / 重试 / 重新生成 / Continue」按钮（带中断上下文）由守护进程自动点击；记录 `auto-continue` 审计 |
-| 19 | 客户端安装包与平台：Windows Setup.exe / 便携 ZIP、macOS DMG、Linux DEB、多品牌（WorkDaddy / WorkDaddy AI / CodeDaddy CN / CodeDaddy） | 🟡 部分对应 | 豆Flow 只面向豆包桌面端：提供 **Windows 普通权限绿色便携 ZIP**（`Start-DBFlow.cmd` + Go 原生启动器 + 内置 Node 22，无管理员模式/UAC）；未做 Setup.exe、macOS DMG、Linux DEB、多品牌与开机自启 |
+| 19 | 客户端安装包与平台：Windows Setup.exe / 便携 ZIP、macOS DMG、Linux DEB、多个发行版本（WorkDaddy / WorkDaddy AI / CodeDaddy CN / CodeDaddy） | 🟡 部分对应 | 豆Flow 只面向豆包桌面端：提供 **Windows 普通权限绿色便携 ZIP**（`Start-DBFlow.cmd` + Go 原生启动器 + 内置 Node 22，无管理员模式/UAC）；未做 Setup.exe、macOS DMG、Linux DEB、多个发行版本与开机自启 |
 | 20 | 其他：设置/语言、诊断与遥测、自动更新 | 🟡 部分对应 | 设置页中/英切换；`diagnose()` 本地诊断；关于页检查更新为真实联网读取 `version.json`（8 秒超时，失败明确告警，发现新版提示手动下载，不做静默自动更新）；不接入 Sentry 等外发遥测，数据只落本机 |
 
 ## 二、4 项仅 WorkBuddy 专属、豆Flow 明确「不适用」的功能

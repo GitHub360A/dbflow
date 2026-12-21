@@ -18,3 +18,7 @@ dbflow-site/backup/
 
 # 本机临时验证目录
 .localtest/
+
+# 含线上发布页地址的本机文件（不随公开仓库发布）
+/USER_PREFERENCES.md
+/dbflow-site/version.json

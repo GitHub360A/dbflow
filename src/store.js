@@ -34,7 +34,7 @@ function defaultHome() {
 
 /**
  * 改名前的历史数据目录名（仅用于首次启动时只读复制迁移，旧目录永不删除）。
- * 以编码形式保存，避免旧品牌词出现在源码与检索结果中。
+ * 以编码形式保存，避免旧称字样出现在源码与检索结果中。
  */
 const LEGACY_DIR_NAME = Buffer.from('RG91YmFvRGFkZHk=', 'base64').toString('utf8');
 const LEGACY_DOT_NAME = Buffer.from('LmRvdWJhby1kYWRkeQ==', 'base64').toString('utf8');

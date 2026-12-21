@@ -5,7 +5,7 @@
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
-> **v1.9.3 品牌统一**：本版本起对外名称统一为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.9.3 对外命名统一**：本版本起对外名称统一为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
 
 ---
 
@@ -64,12 +64,12 @@
 
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
-- **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
+- **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
 - **当前版本**：v1.9.3（`release/DBFlow-Portable-1.9.3.zip`）
 - **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.9.3 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
-- **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
+- **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
 - **校验**：`release/SHA256SUMS`
 - **开源许可**：[MIT License](LICENSE)
 
@@ -227,7 +227,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
-node test/test-v193.js             # v1.9.3 品牌统一：命名/入口/版本/健康字段/旧数据只读迁移/可发布内容零旧称（5 项）
+node test/test-v193.js             # v1.9.3 对外命名统一：命名/入口/版本/健康字段/旧数据只读迁移/可发布内容零旧称（5 项）
 node test/test-v192.js             # v1.9.2 自动化 2.0 引擎（11 项）
 node test/test-v191.js             # v1.9.1 可靠性加固（6 项）
 node test/test-v19.js              # v1.9.0 首页/审计/关机提醒（7 项）
@@ -318,7 +318,7 @@ node bin/dbflow.js doctor
 5. **自动化内「让 AI 创建任务」**：未接（需要模型生成协议），保留手动表单与仓库发现导入。
 6. **真机实测范围**：2026-12-19 已在真实豆包 v2.40.20 上完成 DOM 校准与只读/可还原功能实测（见上「在真实豆包上验证」），并实测到真实内联终端卡片自动放行；真实账号上的账号切换、自动关机、发送真实消息等破坏性/打扰性场景未实测（标注「未实测」），由模拟页端到端覆盖。真实豆包后续版本若改 DOM，请按「校准」表更新选择器。
 7. **自动更新**：做到检查更新（真实联网读取发布页 `version.json`，8 秒超时，失败明确告警）、下载并校验（https、≤300MB、SHA-256 与大小）、解压到 `updates/staged-<版本>` 暂存区；**不做**自动替换正在运行的目录或静默安装，切换版本仍需手动解压新包。
-8. **绿色版范围**：按 WorkDaddy Portable 的结构做了 **Windows 普通权限** 免安装 ZIP（原生 GUI 启动器 + 内置 Node 22 + Start/Stop）；不提供任何管理员模式 / UAC 提权逻辑；WorkDaddy 的 `Setup.exe` 安装包、macOS DMG、Linux DEB、多品牌支持与安装器自动更新未做。
+8. **绿色版范围**：按 WorkDaddy Portable 的结构做了 **Windows 普通权限** 免安装 ZIP（原生 GUI 启动器 + 内置 Node 22 + Start/Stop）；不提供任何管理员模式 / UAC 提权逻辑；WorkDaddy 的 `Setup.exe` 安装包、macOS DMG、Linux DEB、多个发行版本支持与安装器自动更新未做。
 
 ---
 
@@ -355,7 +355,7 @@ dbflow/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
 │   ├── run-mock-test.js        本机全功能端到端（144 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
-│   ├── test-v193.js            品牌统一回归（命名 / 版本 / 健康字段 / 旧数据只读迁移 / 零旧称）
+│   ├── test-v193.js            对外命名统一回归（命名 / 版本 / 健康字段 / 旧数据只读迁移 / 零旧称）
 │   ├── test-v192.js            自动化 2.0 引擎回归
 │   ├── test-v191.js / test-v19.js / test-guard-selfheal.js   分版本回归
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
@@ -370,7 +370,7 @@ dbflow/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.9.3.zip   当前版本绿色版成品（更早版本 ZIP 以归档文件名原样保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.9.3.zip   当前版本绿色版成品（历史版本 ZIP 均已统一为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
@@ -380,7 +380,7 @@ dbflow/
 ├── LICENSE                     MIT 开源许可证
 ├── .gitattributes              文本换行与二进制属性
 ├── CHANGELOG.md                全版本更新日志
-├── USER_PREFERENCES.md         协作约定（回复附下载链接、保留历史版本）
+├── USER_PREFERENCES.md         本机协作约定（含发布页链接，已 gitignore 不随仓库公开）
 ├── package.json
 └── README.md
 ```

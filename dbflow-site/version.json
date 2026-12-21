@@ -1,9 +1,0 @@
-{
-  "version": "1.9.3",
-  "note": "品牌统一为 DBFlow（豆Flow / dbflow）：启动器、脚本、环境变量与数据目录同步更名，旧数据目录首次启动只读复制迁移；含自动化 2.0",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DBFlow-Portable-1.9.3.zip?sharecode=EUEJPZPSTN",
-  "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "c11f420780f980431731b37842f5228caeb79520f634b29dc574b8d54435d187",
-  "size": 35583714,
-  "releasedAt": "2026-12-21"
-}

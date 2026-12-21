@@ -1,4 +1,4 @@
-// v1.9.3 品牌统一（DBFlow / 豆Flow / dbflow）针对性测试：
+// v1.9.3 对外命名统一（DBFlow / 豆Flow / dbflow）针对性测试：
 // 包名与入口、版本一致性、健康检查字段、旧数据目录只读复制迁移、可发布内容零旧称。
 const assert = require('assert');
 const fs = require('fs');
@@ -12,7 +12,7 @@ let pass = 0;
 function ok(name) { pass++; console.log('  ✓ ' + name); }
 function read(rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); }
 
-// 旧品牌词 / 旧代号（以编码保存，仅用于检查可发布内容与源码是否清理干净；迁移函数里的历史目录名单独放行）
+// 旧称字样 / 旧代号（以编码保存，仅用于检查可发布内容与源码是否清理干净；迁移函数里的历史目录名单独放行）
 const dec = (b) => Buffer.from(b, 'base64').toString('utf8');
 const BANNED = [
   '6LGG5YyF54i454i4', '6LGG5YyFRGFkZHk=', '6LGG5YyFZGFkZHk=', 'RG91YmFvRGFkZHk=',
@@ -123,9 +123,9 @@ function walk(dir, exts, out) {
   const storeOcc = storeText.split(/\r?\n/).filter(l => BANNED.some(w => l.includes(w)) || l.includes(BAD_CODE));
   assert.strictEqual(storeOcc.length, 0, 'store.js 不应再出现旧称明文：\n' + storeOcc.join('\n'));
   assert(read('README.md').split(/\r?\n/)[0].includes('DBFlow'), 'README 标题应使用 DBFlow');
-  ok('README/CHANGELOG/docs/站点/配置/源码 均无旧品牌词与旧代号（store.js 历史目录名仅以编码常量保存）');
+  ok('README/CHANGELOG/docs/站点/配置/源码 均无旧称字样与旧代号（store.js 历史目录名仅以编码常量保存）');
 
-  console.log('\n通过 ' + pass + ' 项 v1.9.3 品牌统一检查');
+  console.log('\n通过 ' + pass + ' 项 v1.9.3 对外命名统一检查');
 })().catch(function (e) {
   console.error('失败：' + (e && e.message ? e.message : e));
   process.exit(1);
