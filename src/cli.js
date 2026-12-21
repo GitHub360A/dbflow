@@ -18,6 +18,12 @@ const VALID_RULES = ['outsideWrite', 'commands', 'bulkDelete', 'systemTools', 'a
  * 通过环境变量 DBFLOW_LOG_FILE 把本进程 stdout/stderr 同步旁路追加到启动日志（launcher.log），重启后的日志不断档。
  */
 function installLogTee(file) {
+  // v1.10.2：stdout/stderr 一旦被关闭或管道读端退出，再写就会抛 EPIPE 未捕获异常（曾导致守护进程连环崩溃退出）。
+  // 无论是否启用日志旁路，都先挂 error 监听吞掉写管道错误——写日志失败绝不能让守护进程掉线。
+  ['stdout', 'stderr'].forEach(function (name) {
+    const stream = process[name];
+    if (stream && typeof stream.on === 'function') stream.on('error', function () { /* 忽略 EPIPE / 管道关闭 */ });
+  });
   if (!file) return;
   const append = function (chunk) {
     try {
@@ -153,7 +159,19 @@ function runDaemon(port, flags) {
   console.log('      在豆包右下角点击机器人按钮可打开面板手动开启或调整；关闭用 dbflow set all off。');
   console.log('审计日志：' + path.join(AUDIT_DIR, 'no-disturb.jsonl'));
   console.log('');
-  // v1.10.1：独立看门狗（detached，隐藏窗口）——守护进程意外消失且非正常停止时自动拉起并记日志
+  // v1.10.1 / v1.10.2：独立看门狗（detached，隐藏窗口）——守护进程意外消失且非正常停止时自动拉起并记日志；
+  // v1.10.2 增加「看门狗保活」：守护进程每 20 秒检查看门狗锁里的 PID 是否存活，不在（被杀 / 启动交接空档）就立即补拉。
+  function watchdogPidAlive(pid) {
+    const n = Number(pid);
+    if (!n || n <= 0) return false;
+    try { process.kill(n, 0); return true; } catch (e) { return !!(e && e.code === 'EPERM'); }
+  }
+  function watchdogPid() {
+    try {
+      const cur = JSON.parse(fs.readFileSync(path.join(store.HOME, 'logs', 'watchdog.json'), 'utf8'));
+      return cur && cur.pid ? cur.pid : 0;
+    } catch (e) { return 0; }
+  }
   const spawnWatchdog = function () {
     try {
       const wd = path.join(__dirname, 'watchdog.js');
@@ -165,13 +183,27 @@ function runDaemon(port, flags) {
         stdio: 'ignore',
         env: Object.assign({}, process.env, { DBFLOW_HOME: store.HOME })
       });
+      child.on('error', function (e) { console.log('[看门狗] 拉起失败: ' + String((e && e.message) || e)); });
       child.unref();
-    } catch (e) { /* 看门狗拉起失败不影响守护进程本身 */ }
+    } catch (e) { console.log('[看门狗] 拉起异常: ' + String((e && e.message) || e)); }
   };
-  daemon.start().then(spawnWatchdog).catch(function (e) { console.log('[启动] 异常: ' + e.message); });
+  let watchdogTimer = null;
+  const ensureWatchdog = function () {
+    try {
+      const pid = watchdogPid();
+      if (pid && watchdogPidAlive(pid)) return;
+      spawnWatchdog();
+    } catch (e) { /* ignore */ }
+  };
+  daemon.start().then(function () {
+    spawnWatchdog();
+    watchdogTimer = setInterval(ensureWatchdog, 20000);
+    if (watchdogTimer.unref) watchdogTimer.unref();
+  }).catch(function (e) { console.log('[启动] 异常: ' + e.message); });
 
   const bye = function () {
     console.log('\n[退出] 守护进程已停止（豆包客户端保持运行）');
+    if (watchdogTimer) { try { clearInterval(watchdogTimer); } catch (e) { /* ignore */ } }
     const fallback = setTimeout(function () { process.exit(0); }, 1200);
     if (fallback.unref) fallback.unref();
     Promise.resolve()
@@ -182,13 +214,24 @@ function runDaemon(port, flags) {
   process.on('SIGINT', bye);
   process.on('SIGTERM', bye);
   // v1.10.1：守护进程异常/崩溃时把栈写进日志（launcher.log），方便事后定位「本地服务未连接」原因；不再静默退出
+  // v1.10.2：崩溃日志改为直接同步追加到 launcher.log（不依赖可能已断开的 stdout），并加一次性守卫，杜绝 EPIPE 连环崩溃。
+  let crashHandled = false;
+  const safeCrashLog = function (line) {
+    try {
+      const dir = path.join(store.HOME, 'logs');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, 'launcher.log'), '[' + stamp() + '] ' + line + '\r\n');
+    } catch (x) { /* 写日志再失败也不能再抛出 */ }
+  };
   process.on('uncaughtException', function (e) {
-    try { console.log('[崩溃] 守护进程未捕获异常: ' + (e && e.stack ? e.stack : e)); } catch (x) { /* ignore */ }
+    if (crashHandled) return;
+    crashHandled = true;
+    safeCrashLog('[崩溃] 守护进程未捕获异常: ' + String((e && e.stack ? e.stack : e)).replace(/\r?\n/g, ' | '));
     try { if (daemon && daemon.audit) daemon.audit({ type: 'daemon-crash', error: String((e && e.message) || e).slice(0, 200) }); } catch (x) { /* ignore */ }
     setTimeout(function () { process.exit(1); }, 80);
   });
   process.on('unhandledRejection', function (e) {
-    try { console.log('[异常] 守护进程未处理的 Promise 拒绝: ' + (e && e.stack ? e.stack : e)); } catch (x) { /* ignore */ }
+    safeCrashLog('[异常] 守护进程未处理的 Promise 拒绝: ' + String((e && e.stack ? e.stack : e)).replace(/\r?\n/g, ' | '));
   });
   return daemon;
 }

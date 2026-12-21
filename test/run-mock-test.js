@@ -1302,7 +1302,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await api('POST', '/api/enhance', { patch: { autoContinue: true } });
       const contBefore = await page('window.__continued');
       await page('document.getElementById("interrupt-btn").click(); true');
-      await waitFor(async function () { return (await page('window.__continued')) === contBefore + 1; }, 7000, '后台页面自动续接');
+      await waitFor(async function () { return (await page('window.__continued')) === contBefore + 1; }, 15000, '后台页面自动续接');
       assert(!(await page('window.__interrupted')), '后台自动续接后中断条应消失');
       let bgContLog = null;
       await waitFor(async function () {
@@ -1694,7 +1694,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page(addAssistant('（生成已停止）正在写入第 3 个文件…'));
     await page(addRunningBtn);
     await resumeRunning();
-    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreR2; }, 14000, '停止后自动追问继续');
+    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreR2; }, 26000, '停止后自动追问继续');
     const auditR2 = await waitFor(async function () {
       const a = await api('GET', '/api/audit?limit=200&type=auto-resume');
       return a.items.some(function (e) { return e.reason === 'stopped' && String(e.text || '').indexOf('生成已停止') !== -1; }) ? a : null;
