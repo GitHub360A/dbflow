@@ -151,6 +151,39 @@ function classifyLoginProbe(probe) {
   return { status: 'unknown', reason: reason || 'no-signal', evidence: evidence };
 }
 
+/* ============ v1.9.6 自动追问分诊：哪些回复值得自动发「继续执行」 ============ */
+
+const RESUME_STOP_RE = /(已停止|停止生成|生成已停止|任务已停止|用户中止|已中断|中断了|取消生成|stopped|interrupted|cancelled|canceled)/i;
+const RESUME_DONE_RE = /(全部完成|已完成全部|已全部完成|任务完成|完成啦|以上就是|总结如下|到此结束|已经全部|all done|completed)/i;
+const RESUME_ASK_RE = /(需要我继续|是否需要我|是否继续|要我继续|要不要我|需不需要我|要不要继续|需要继续吗|是否需要继续|你希望我|你可以选择|请告诉我|告诉我你的|确认后我|等你(确认|回复|指示)|你想先|要我先)/;
+const RESUME_CLOSURE_RE = /(如需(要)?(我)?|如果需要(我)?|有问题(随时)?|随时(告诉我|联系我|叫我)|欢迎随时|希望(这|以上|对你)|还有什么(可以|需要)|祝你|祝您)/;
+const RESUME_STRONG_NEXT_RE = /(接下来我(?:还|将|会|要)?(?:继续|再来|接着)|接下来继续|接下来(?:我)?(?:将|会)?继续|下一步(?:我)?(?:将|会)?继续|下面继续|我继续(?:处理|写|做|完成|执行|生成|分析|排查|修复)|继续完成|稍后继续|未完待续|我将继续|继续处理|继续执行|接着做|continue\b)/i;
+const RESUME_WEAK_NEXT_RE = /(接下来|下一步|下面(?:我)?|第一部分|这一节|本节|先做|先处理|首先)/;
+const RESUME_CUT_TAIL_RE = /(?:[，,、：:（(]|…|\.{3,})\s*$/;
+
+/**
+ * 判断一条助手回复是否该自动发「继续执行」（v1.9.6：只优化识别，仍自动发送）。
+ * 返回 { action: 'send' | 'skip', reason: 'stopped' | 'partial' | 'cut' | '', why }。
+ * 原则：明确被停止 / 明确说接下来还要继续 / 明显写到一半才发；已答完、在反问用户、
+ * 收尾客套（如需…/有问题随时…）一律不发。
+ */
+function classifyResumeReply(text, ctx) {
+  const t = String(text == null ? '' : text);
+  if (!t.trim()) return { action: 'skip', reason: '', why: 'empty' };
+  if (RESUME_STOP_RE.test(t)) return { action: 'send', reason: 'stopped', why: 'stopped' };
+  if (RESUME_DONE_RE.test(t)) return { action: 'skip', reason: '', why: 'done' };
+  if (RESUME_ASK_RE.test(t)) return { action: 'skip', reason: '', why: 'ask-user' };
+  const trimmed = t.trim();
+  if (/[?？]\s*$/.test(trimmed)) return { action: 'skip', reason: '', why: 'ask-user' };
+  if (RESUME_STRONG_NEXT_RE.test(t)) return { action: 'send', reason: 'partial', why: 'next-step' };
+  if (RESUME_CLOSURE_RE.test(t)) return { action: 'skip', reason: '', why: 'closure' };
+  const openCode = ((t.match(/```/g) || []).length % 2) === 1;
+  const openParen = (t.match(/（/g) || []).length > (t.match(/）/g) || []).length;
+  if (RESUME_CUT_TAIL_RE.test(trimmed) || openCode || openParen) return { action: 'send', reason: 'cut', why: 'cut-off' };
+  if (ctx && ctx.runEnded && trimmed.length <= 200 && RESUME_WEAK_NEXT_RE.test(t)) return { action: 'send', reason: 'partial', why: 'weak-next-step' };
+  return { action: 'skip', reason: '', why: 'complete' };
+}
+
 function ensureDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
 }
@@ -468,7 +501,8 @@ class Daemon {
             const snap = await conn.cdp.evaluate(
               '(function(){var a=window.__DBFLOW__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'
             );
-            if (snap && snap.missed) {
+            // v1.9.6：暂停期间（总开关关闭 / 待命还原后）找不到候选属正常，不记「漏检」告警
+            if (snap && snap.missed && snap.master !== false) {
               const msig = String(snap.signal || '').slice(0, 60);
               if (conn.lastMissSig !== msig || Date.now() - (conn.lastMissAt || 0) > 60000) {
                 conn.lastMissSig = msig;
@@ -658,22 +692,35 @@ class Daemon {
                 this.audit({ type: 'auto-resume-skipped', reason: rc.reason, text: String(rc.text || '').slice(0, 80), page: conn.title });
                 this.log('[自动追问继续] 检测到需真人现场操作，本轮跳过追问：' + String(rc.text || '').slice(0, 60));
               } else if (rc && rc.reason) {
-                const coolingR = conn.lastResumeSig === rc.sig && Date.now() - conn.lastResumeAt < 20000;
-                if (!coolingR) {
-                  conn.lastResumeSig = rc.sig;
-                  conn.lastResumeAt = Date.now();
-                  const phrase = String(rcfg.phrase || '继续执行');
-                  let sr = null;
-                  try {
-                    sr = await conn.cdp.evaluate(
-                      'window.__DBFLOW__.sendResumeMessage(' + JSON.stringify(phrase) + ')'
-                    );
-                  } catch (e) { /* 页面跳转中，下一轮重试 */ }
-                  if (sr && sr.ok) conn.pendingResume = rc;
-                  else {
-                    this.audit({ type: 'auto-resume-failed', reason: rc.reason, text: String(rc.text || '').slice(0, 60), page: conn.title, error: (sr && sr.error) || '页面发送异常' });
-                    this.log('[自动追问继续] 发送未生效：' + ((sr && sr.error) || '页面异常'));
-                    conn.lastResumeAt = Date.now() + 12000;
+                // v1.9.6 追问分诊：已答完 / 在反问用户 / 收尾客套的回复不再自动发「继续执行」
+                const rsample = (rc.tail && rc.text && rc.tail !== rc.text)
+                  ? (String(rc.text) + ' … ' + String(rc.tail))
+                  : String(rc.tail || rc.text || '');
+                const cls = classifyResumeReply(rsample, { runEnded: rc.reason !== 'stopped' });
+                if (cls.action !== 'send') {
+                  if (conn._resumeSkipSig !== rc.sig) {
+                    conn._resumeSkipSig = rc.sig;
+                    this.log('[自动追问继续] 回复看起来已答完（' + cls.why + '），不发「继续执行」：' + String(rc.text || '').slice(0, 50));
+                  }
+                } else {
+                  const sendReason = cls.reason || rc.reason;
+                  const coolingR = conn.lastResumeSig === rc.sig && Date.now() - conn.lastResumeAt < 20000;
+                  if (!coolingR) {
+                    conn.lastResumeSig = rc.sig;
+                    conn.lastResumeAt = Date.now();
+                    const phrase = String(rcfg.phrase || '继续执行');
+                    let sr = null;
+                    try {
+                      sr = await conn.cdp.evaluate(
+                        'window.__DBFLOW__.sendResumeMessage(' + JSON.stringify(phrase) + ')'
+                      );
+                    } catch (e) { /* 页面跳转中，下一轮重试 */ }
+                    if (sr && sr.ok) conn.pendingResume = Object.assign({}, rc, { reason: sendReason });
+                    else {
+                      this.audit({ type: 'auto-resume-failed', reason: sendReason, text: String(rc.text || '').slice(0, 60), page: conn.title, error: (sr && sr.error) || '页面发送异常' });
+                      this.log('[自动追问继续] 发送未生效：' + ((sr && sr.error) || '页面异常'));
+                      conn.lastResumeAt = Date.now() + 12000;
+                    }
                   }
                 }
               }
@@ -1591,5 +1638,5 @@ module.exports = {
   Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR,
   queuePolicyOf: queuePolicyOf, pickQueueSwitchCandidate: pickQueueSwitchCandidate,
   resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage,
-  classifyLoginProbe: classifyLoginProbe
+  classifyLoginProbe: classifyLoginProbe, classifyResumeReply: classifyResumeReply
 };

@@ -2,6 +2,14 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.9.6 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **运行态检测加固**：真机长任务 / 工具执行等待段停止按钮（`chat_input_local_break_button`）会被豆包隐藏，导致顶部胶囊在「待命」与「任务×1」之间跳动、误报待命；`pageRunSignal()` 新增侧边栏旋转指示器 `[data-testid="conversation-list-v2-status-loading"]` 与「已处理 X 分 Y 秒」计时每秒递增兜底（停住/消失 6 秒后失效）；`countRunningTasks()` 新增 `loading` 字段并以 `current=max(页面信号, loading 会话数)`、`count=current+pending` 上报，守护进程 `runtime.pageRunningCount` 同步准确。
+- **自动追问「继续执行」分诊**（仍自动发送，无确认步骤）：守护进程新增纯函数 `classifyResumeReply`，只对明确停止/中断（`stopped`）、明确续写（`partial`）、明显半截（`cut`：逗号/冒号/顿号/省略号/左括号结尾或代码块/括号未闭合）及任务刚停且 ≤200 字的弱提示词回复发「继续执行」；已答完（`done`）、反问/等用户选择（`ask-user`，含以问号结尾）、收尾客套（`closure`）与普通完整答复一律跳过并只记一条跳过日志；读取回复文本时剔除注入的分叉按钮文案「⑂ 从此分叉」。
+- **漏检告警降噪**：总开关关闭 / 任务结束自动还原的暂停期间不再写 `auto-allow-missed` 审计与「授权漏检」日志。
+- **测试**：新增 `test/test-v196.js` 7 项全部通过；全量端到端 **165 项全部通过**（新增第 21 组 5 项）；分版本回归 55 项全部通过。
+- **包**：`DBFlow-Portable-1.9.6.zip`，35,637,730 字节，SHA-256 `12044abafd35a26949eabc826a0102025f6657961c166c3721dea8839656d6cb`。
+
 ## v1.9.5 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **账号登录态健康检查**：注入页新增 `probeLoginState()`（登录失效弹窗 → `expired/login-lost-dialog`；有聊天输入框 → `ok/composer-visible`，近 3 分钟有 401 时标 `composer-visible-401`；无输入框时按登录页路径 `login-page-url`、登录表单文案 `login-page-form`、401 迹象 `http-401` 判失效，其余 `unknown`；`uid` 从 `localStorage` 读取）与 fetch/XHR 401 观察器（只记最近 6 条 `{at, url}`，不改请求）；守护进程约每 10 秒检查一次（`classifyLoginProbe` + `checkLoginHealth` / `applyLoginHealth`），边沿处理：首次失效写 `login-expired` 审计、触发 `login-expired` 事件与日志，持续不重复，`unknown` 不解除也不误报，恢复写 `login-restored` 审计与日志；`/api/state` 新增 `accountHealth`（状态/原因/证据/uid/时间戳），`/api/accounts` 新增 `health` 立即检查动作。

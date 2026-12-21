@@ -16,7 +16,7 @@ console.log('\n[1] 任务计数：布尔 → 数量');
 assert(inject.includes('function countRunningTasks()'), '页面侧应有 countRunningTasks');
 assert(inject.includes('function pageRunSignal()'), '应抽出 pageRunSignal 避免重复计数');
 assert(inject.includes('countRunningTasks: countRunningTasks'), '应导出 countRunningTasks');
-assert(/pageRunningCount[^\n]*pending|pending[^\n]*pageRunningCount|current \+ pending/.test(inject), '计数应含当前会话+待确认');
+assert(/pageRunningCount[^\n]*pending|pending[^\n]*pageRunningCount|current \+ pending|active \+ pending/.test(inject), '计数应含当前会话+待确认');
 ok('页面侧多任务计数函数与导出');
 
 assert(/pageRunningCount/.test(daemon), 'daemon 应维护 pageRunningCount');

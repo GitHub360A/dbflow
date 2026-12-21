@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.5';
+const VERSION = '1.9.6';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.5';
+  var VERSION = '1.9.6';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -1460,6 +1460,43 @@ function pageSide(cfg) {
    * 停止/取消按钮、生成标记、授权待确认弹窗任一出现即视为当前会话有任务在跑。
    * v1.9：从 detectRunning 抽出，供 countRunningTasks 复用，避免与引擎任务数重复计数。
    */
+  /**
+   * 真机任务运行中（v1.9.6）：最后一条助手消息里的「已处理 X 分 Y 秒」每秒递增；
+   * 长任务 / 工具执行等待段停止按钮可能被豆包隐藏，计时递增即说明任务仍在跑。
+   * 只在“递增”时刷新时间戳，任务结束后计时停住，6 秒后自动失效。
+   */
+  var _liveTimerSec = -1;
+  var _liveTimerAt = 0;
+  function liveElapsedTicking() {
+    var now = Date.now();
+    var sec = -1;
+    try {
+      var nodes = document.querySelectorAll('[data-message-role], .message-item');
+      for (var i = nodes.length - 1; i >= 0; i--) {
+        var n = nodes[i];
+        if (n.closest && n.closest('#dbflow-host')) continue;
+        var role = n.getAttribute('data-message-role') || (n.classList && n.classList.contains('assistant') ? 'assistant' : 'user');
+        if (role !== 'assistant') continue;
+        var t = String(n.innerText || n.textContent || '');
+        var m = t.match(/已处理\s*(\d+)\s*分\s*(\d+)\s*秒/);
+        if (m) sec = Number(m[1]) * 60 + Number(m[2]);
+        else {
+          var s2 = t.match(/已处理\s*(\d+)\s*秒/);
+          if (s2) sec = Number(s2[1]);
+        }
+        break;
+      }
+    } catch (e) { sec = -1; }
+    if (sec >= 0) {
+      if (_liveTimerSec >= 0 && sec > _liveTimerSec) _liveTimerAt = now;
+      _liveTimerSec = sec;
+    } else {
+      _liveTimerSec = -1;
+      _liveTimerAt = 0;
+    }
+    return _liveTimerAt > 0 && now - _liveTimerAt < 6000;
+  }
+
   function pageRunSignal() {
     var btns = document.querySelectorAll('button, [role="button"], [aria-label]');
     for (var i = 0; i < btns.length; i++) {
@@ -1469,11 +1506,13 @@ function pageSide(cfg) {
       var label = labelOf(b) || String(b.getAttribute('aria-label') || '').replace(/\s+/g, '');
       if (label && label.length <= 14 && (STOP_RUN_RE.test(label) || STOP_WITH_RUN_RE.test(label))) return 1;
     }
-    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [data-testid="chat_input_local_break_button"], [class*="generating"], [class*="streaming"]');
+    // v1.9.6：侧边栏会话项的「生成中/执行中」旋转指示器（真机长任务段停止按钮会隐藏）
+    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [data-testid="chat_input_local_break_button"], [data-testid="conversation-list-v2-status-loading"], [class*="generating"], [class*="streaming"]');
     for (var j = 0; j < marks.length; j++) {
       if (marks[j].closest && marks[j].closest('#dbflow-host')) continue;
       if (isVisible(marks[j])) return 1;
     }
+    if (liveElapsedTicking()) return 1;
     if (probeAuthDialog()) return 1;
     return 0;
   }
@@ -1492,8 +1531,28 @@ function pageSide(cfg) {
    * 计数 = 当前会话运行信号(0/1) + 侧边栏其它会话的待确认任务数（挂起等待授权的任务）。
    * 引擎任务数由守护进程单独累加，这里不计入，避免重复。
    */
+  /** 侧边栏里正在生成/执行的会话数（v1.9.6：真机长任务段停止按钮隐藏，以 loading 指示器为准） */
+  function sidebarLoadingCount() {
+    var n = 0, seen = {};
+    try {
+      var marks = document.querySelectorAll('[data-testid="conversation-list-v2-status-loading"]');
+      for (var i = 0; i < marks.length; i++) {
+        var el = marks[i];
+        if (el.closest && el.closest('#dbflow-host')) continue;
+        if (!isVisible(el)) continue;
+        var item = el.closest ? (el.closest('[data-testid="conversation-list-v2-item"]') || el.closest('[data-conversation-id]')) : null;
+        var id = item ? (item.getAttribute('data-conversation-id') || '') : '';
+        if (id) { if (seen[id]) continue; seen[id] = 1; }
+        n++;
+      }
+    } catch (e) { /* ignore */ }
+    return n;
+  }
+
   function countRunningTasks() {
     var current = pageRunSignal();
+    var loading = sidebarLoadingCount();
+    var active = Math.max(current, loading);
     var pending = 0;
     try {
       var marks = document.querySelectorAll(PENDING_BADGE_SEL);
@@ -1506,7 +1565,7 @@ function pageSide(cfg) {
         hrefs[href] = 1; pending++;
       }
     } catch (e) { /* ignore */ }
-    return { count: current + pending, current: current, pending: pending };
+    return { count: active + pending, current: active, pending: pending, loading: loading };
   }
 
   /** 用户手动改动总开关/规则时调用：此后不再由自动逻辑接管 */
@@ -1902,7 +1961,8 @@ function pageSide(cfg) {
       var n = nodes[i];
       if (n.closest && n.closest('#dbflow-host')) continue;
       var role = n.getAttribute('data-message-role') || (n.classList && n.classList.contains('assistant') ? 'assistant' : 'user');
-      var text = String(n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+      // v1.9.6：剔除我们注入的分叉按钮文案，避免污染回复结尾判断（问号/半截符号等）
+      var text = String(n.innerText || n.textContent || '').replace(/⑂\s*从此分叉/g, '').replace(/\s+/g, ' ').trim();
       if (!text) continue;
       return { role: role, text: text };
     }
@@ -1981,7 +2041,7 @@ function pageSide(cfg) {
     else if (now - resumeState.fellAt < 90000 && !RESUME_DONE_RE.test(text)) reason = 'run-ended';
     if (!reason) return null;
     return {
-      reason: reason, text: text.slice(0, 160), sig: sig,
+      reason: reason, text: text.slice(0, 160), tail: text.slice(-160), sig: sig,
       sends: resumeState.sends + 1, idleSec: idleMs / 1000
     };
   }
