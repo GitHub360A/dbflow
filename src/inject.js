@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.4';
+const VERSION = '1.9.5';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.4';
+  var VERSION = '1.9.5';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -196,6 +196,8 @@ function pageSide(cfg) {
     'doubao-auto-restart-failed': ['豆包拉起失败', 'Doubao relaunch failed'],
     'guard-selftest': ['自愈链路自检', 'Healing self-check'],
     'login-expired': ['登录失效', 'Login expired'],
+    'login-restored': ['登录已恢复', 'Login restored'],
+    'account-auto-snapshot': ['切号前自动快照', 'Auto snapshot before switch'],
     'update-verified': ['更新包校验通过', 'Update verified'],
     'update-staged': ['更新已暂存', 'Update staged']
   };
@@ -213,7 +215,8 @@ function pageSide(cfg) {
     { type: 'auto-shutdown-failed', zh: '关机未生效', en: 'Power failed' },
     { type: 'doubao-auto-restart', zh: '豆包自愈', en: 'Doubao healed' },
     { type: 'guard-selftest', zh: '自愈自检', en: 'Healing test' },
-    { type: 'uac-pending', zh: 'UAC', en: 'UAC' }
+    { type: 'uac-pending', zh: 'UAC', en: 'UAC' },
+    { type: 'login-expired', zh: '登录失效', en: 'Login expired' }
   ];
   function auditTypeLabel(t) {
     var d = AUDIT_TYPES[t];
@@ -1585,8 +1588,148 @@ function pageSide(cfg) {
       uacPending: uacInfo().pending,
       scanned: scanned.slice(0, 40),
       scannedCount: scanned.length,
+      login: probeLoginState(),
       recentLogs: state.logs.slice(-12)
     };
+  }
+
+  /* ============ v1.9.5 账号登录态健康检查（页面侧探测 + 401 迹象观察） ============ */
+
+  /**
+   * 观察页面 fetch / XHR 的 401 响应（豆包接口在登录态失效时通常返回 401）。
+   * 只记录最近 6 条 { at, url }，不拦截、不修改任何请求或响应；包装只安装一次（跨注入复用）。
+   * 这是页面内 JS 层面的响应观察，不做进程级/系统级 Hook。
+   */
+  function installAuthHintHook() {
+    try {
+      if (window.__dbflow_auth_hook__) return;
+      window.__dbflow_auth_hook__ = true;
+      if (!Array.isArray(window.__dbflow_auth_hints__)) window.__dbflow_auth_hints__ = [];
+      var record = function (url) {
+        try {
+          var arr = window.__dbflow_auth_hints__ || [];
+          arr.push({ at: Date.now(), url: String(url || '').split('?')[0].slice(0, 160) });
+          while (arr.length > 6) arr.shift();
+          window.__dbflow_auth_hints__ = arr;
+        } catch (e) { /* ignore */ }
+      };
+      if (typeof window.fetch === 'function') {
+        var origFetch = window.fetch;
+        window.fetch = function () {
+          var p = origFetch.apply(this, arguments);
+          try {
+            if (p && typeof p.then === 'function') {
+              p.then(function (res) {
+                try { if (res && res.status === 401) record(res.url); } catch (e) { /* ignore */ }
+              }, function () { /* ignore */ });
+            }
+          } catch (e) { /* ignore */ }
+          return p;
+        };
+      }
+      if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
+        var origOpen = XMLHttpRequest.prototype.open;
+        var origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function (method, url) {
+          try { this.__ddUrl = String(url || ''); } catch (e) { /* ignore */ }
+          return origOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function () {
+          try {
+            var xhr = this;
+            xhr.addEventListener('load', function () {
+              try { if (xhr.status === 401) record(xhr.responseURL || xhr.__ddUrl || ''); } catch (e) { /* ignore */ }
+            });
+          } catch (e) { /* ignore */ }
+          return origSend.apply(this, arguments);
+        };
+      }
+    } catch (e) { /* 观察器安装失败不影响页面 */ }
+  }
+
+  /** 最近 windowMs 内记录到的 401 迹象（无则 null） */
+  function recent401Hint(windowMs) {
+    try {
+      var arr = Array.isArray(window.__dbflow_auth_hints__) ? window.__dbflow_auth_hints__ : [];
+      var cutoff = Date.now() - (windowMs || 180000);
+      for (var i = arr.length - 1; i >= 0; i--) {
+        if (arr[i] && arr[i].at >= cutoff) return arr[i];
+      }
+    } catch (e) { /* ignore */ }
+    return null;
+  }
+
+  var LOGIN_LOST_RE = /(登录已失效|登录状态已失效|登录已过期|请重新登录|重新登录|登录失效)/;
+  var LOGIN_PAGE_RE = /(扫码登录|验证码登录|手机号登录|密码登录|一键登录|其他登录方式|登录\/注册|登录或注册)/;
+
+  /**
+   * 探测当前页面登录态：{ state: 'ok' | 'expired' | 'unknown', reason, evidence, uid, url, at }
+   *   - expired：页面弹出「登录已失效/请重新登录」提示；或打开的是登录页（路径/登录表单）且没有聊天输入框；
+   *              或页面无聊天输入框且最近 3 分钟内豆包接口返回过 401
+   *   - ok：已进入豆包主界面（能找到聊天输入框）；此时若有 401 记录只作为 evidence 提示，不误判
+   *   - unknown：页面结构未知（如后台页面 / 尚未加载完成）
+   * 只读取 DOM / localStorage 与观察到的响应状态，不发起任何网络请求。
+   */
+  function probeLoginState() {
+    var out = {
+      state: 'unknown', reason: 'no-signal', evidence: '',
+      uid: '', url: String(location.href || '').split('?')[0].slice(0, 120), at: Date.now()
+    };
+    try {
+      var els = document.querySelectorAll('[role="dialog"],[role="alertdialog"],[class*="login"],[class*="Login"]');
+      for (var i = 0; i < els.length; i++) {
+        var e = els[i];
+        if (e.closest && e.closest('#dbflow-host')) continue;
+        var t = String(e.innerText || e.textContent || '');
+        if (t.length > 800) continue;
+        if (LOGIN_LOST_RE.test(t)) {
+          out.state = 'expired';
+          out.reason = 'login-lost-dialog';
+          out.evidence = t.replace(/\s+/g, ' ').trim().slice(0, 80);
+          return out;
+        }
+      }
+    } catch (e) { /* ignore */ }
+
+    try {
+      var cand = ['uid', 'user_id', 'userId', 'doubao_uid'];
+      for (var c = 0; c < cand.length; c++) {
+        try {
+          var v = localStorage.getItem(cand[c]);
+          if (v && v.length <= 40) { out.uid = v; break; }
+        } catch (e2) { /* ignore */ }
+      }
+    } catch (e) { /* ignore */ }
+
+    var composer = null;
+    try { composer = findComposer(); } catch (e) { composer = null; }
+    var path = '';
+    try { path = String(location.pathname || ''); } catch (e) { /* ignore */ }
+    var bodyText = '';
+    try { bodyText = String((document.body && document.body.innerText) || ''); } catch (e) { /* ignore */ }
+
+    if (!composer && /^\/(login|passport|signin|sso|account\/login)/i.test(path)) {
+      out.state = 'expired'; out.reason = 'login-page-url';
+      out.evidence = ('login page ' + path).slice(0, 80);
+      return out;
+    }
+    if (!composer && LOGIN_PAGE_RE.test(bodyText.slice(0, 20000))) {
+      out.state = 'expired'; out.reason = 'login-page-form';
+      out.evidence = bodyText.replace(/\s+/g, ' ').trim().slice(0, 80);
+      return out;
+    }
+    var hint = recent401Hint(180000);
+    if (composer) {
+      out.state = 'ok'; out.reason = 'composer-visible';
+      if (hint) { out.evidence = ('401 ' + String(hint.url || '')).trim().slice(0, 100); out.reason = 'composer-visible-401'; }
+      return out;
+    }
+    if (hint) {
+      out.state = 'expired'; out.reason = 'http-401';
+      out.evidence = ('401 ' + String(hint.url || '')).trim().slice(0, 100);
+      return out;
+    }
+    return out;
   }
 
   /**
@@ -2536,8 +2679,8 @@ function pageSide(cfg) {
     e = e || {};
     var ts = e.ts ? new Date(e.ts) : null;
     var t = ts && !isNaN(ts.getTime()) ? fmtDate(ts.getTime()) : '';
-    var warn = /failed$/.test(e.type) || e.type === 'panic-pause' || e.type === 'uac-pending';
-    var good = /^auto-(allow|continue)$/.test(e.type) || /^update-/.test(e.type) || e.type === 'panic-resume' || e.type === 'uac-cleared';
+    var warn = /failed$/.test(e.type) || e.type === 'panic-pause' || e.type === 'uac-pending' || e.type === 'login-expired';
+    var good = /^auto-(allow|continue)$/.test(e.type) || /^update-/.test(e.type) || e.type === 'panic-resume' || e.type === 'uac-cleared' || e.type === 'login-restored' || e.type === 'account-auto-snapshot';
     var tagCls = warn ? 'warn' : (good ? 'on' : '');
     // v1.9.1 U3：审计可解释——中文可读标签，回答"为什么放行/为什么没点"
     var methodLabel = { dom: L('页面直点', 'DOM click'), mouse: L('鼠标点击', 'Mouse click'), key: L('键盘回车', 'Enter key') };
@@ -2639,6 +2782,19 @@ function pageSide(cfg) {
     h += '<div class="dd-scard" data-home="doubao"><div class="dd-scard-t">' + L('豆包健康', 'Doubao health') + '</div>' +
       '<div class="dd-scard-v ' + dgCls + '" data-k="doubao-state">' + dgRunning + '</div>' +
       '<div class="dd-scard-d" data-k="doubao-detail">' + esc(dgDesc || L('尚未检测', 'Not checked yet')) + '</div></div>';
+    // 6) 账号登录态健康（v1.9.5）：已登录 / 登录已失效（失效提示、登录页、401 迹象）/ 待检测 + 检测时间
+    var ah = remote.accountHealth || {};
+    var ahStatus = ah.status || 'unknown';
+    var ahTxt = ahStatus === 'ok' ? L('已登录', 'Signed in') : (ahStatus === 'expired' ? L('登录已失效', 'Login expired') : L('待检测', 'Unknown'));
+    var ahCls = ahStatus === 'ok' ? 'ok' : (ahStatus === 'expired' ? 'err' : 'muted');
+    var ahDesc = '';
+    if (ah.at) ahDesc += L('检测 ', 'checked ') + fmtTime(ah.at);
+    if (ah.reason) ahDesc += (ahDesc ? ' · ' : '') + String(ah.reason);
+    if (ah.evidence && ahStatus !== 'ok') ahDesc += ' · ' + String(ah.evidence).slice(0, 36);
+    if (ahStatus === 'expired') ahDesc += ' · ' + L('请重新登录豆包', 're-login needed');
+    h += '<div class="dd-scard" data-home="account"><div class="dd-scard-t">' + L('账号健康', 'Account health') + '</div>' +
+      '<div class="dd-scard-v ' + ahCls + '" data-k="account-state">' + ahTxt + '</div>' +
+      '<div class="dd-scard-d" data-k="account-detail">' + esc(ahDesc || L('尚未检测', 'Not checked yet')) + '</div></div>';
     h += '</div>';
 
     // v1.9.4 多会话待确认队列：列出侧边栏里等授权的会话（可能不在当前会话），一键前往；自动切换策略在「运行」页
@@ -2909,16 +3065,31 @@ function pageSide(cfg) {
     var list = remote.accounts || [];
     var u = remote.usage || {};
     var h = '';
+    // v1.9.5 登录态健康卡（页面登录标识 / 登录页 / 401 迹象 → 失效提示；可立即检查）
+    var ah = remote.accountHealth || {};
+    var ahStatus = ah.status || 'unknown';
+    var ahTxt = ahStatus === 'ok' ? L('登录态正常', 'Signed in') : (ahStatus === 'expired' ? L('登录已失效', 'Login expired') : L('待检测', 'Unknown'));
+    var ahCls = ahStatus === 'ok' ? 'on' : (ahStatus === 'expired' ? 'warn' : '');
+    var ahDesc = '';
+    if (ah.at) ahDesc += L('上次检测 ', 'checked ') + fmtTime(ah.at);
+    if (ah.reason) ahDesc += (ahDesc ? ' · ' : '') + String(ah.reason);
+    if (ah.evidence) ahDesc += ' · ' + String(ah.evidence).slice(0, 50);
+    if (ahStatus === 'expired') ahDesc += L('（请在豆包里重新登录）', ' (please sign in again in Doubao)');
+    h += '<div class="dd-card" data-el="acc-health"><div class="dd-row"><div class="dd-col">' +
+      '<div class="dd-label">' + L('登录态健康', 'Login health') + ' <span class="dd-tag ' + ahCls + '" data-el="acc-health-tag">' + ahTxt + '</span></div>' +
+      '<div class="dd-desc" data-el="acc-health-desc">' + esc(ahDesc || L('尚未检测', 'Not checked yet')) + '</div></div>' +
+      '<button class="dd-btn dd-sm" data-act="acc-health">' + L('立即检查', 'Check now') + '</button></div></div>';
     h += '<div class="dd-note">' + L('豆包适配：账号 = 本机豆包登录态快照（cookie + localStorage）。豆包没有公开的积分/签到接口，这里展示本机今日用量统计。', 'Doubao adaptation: an account = local login snapshot (cookies + localStorage). Doubao has no public credits API; local daily usage is shown instead.') + '</div>';
     h += '<div class="dd-stats">' + L('本机今日：消息 ', 'Today: messages ') + (u.messages || 0) + L(' 条 · 自动放行 ', ' · auto-allowed ') + (u.autoAllows || 0) + L(' · 自动续接 ', ' · auto-continue ') + (u.autoContinues || 0) + '</div>';
     h += '<div class="dd-inline"><input class="dd-inp" id="dd-acc-name" placeholder="' + L('账号备注（可选）', 'Account label (optional)') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="acc-capture">' + L('备份当前账号', 'Backup current') + '</button></div>';
     h += '<div class="dd-inline" style="margin-top:6px"><button class="dd-btn dd-sm" data-act="acc-login" style="width:100%">＋ ' + L('登录新账号（选择登录方式）', 'Log in another account (choose mode)') + '</button></div>';
+    h += '<div class="dd-note">' + L('切换账号前会自动保存当前登录态快照（不覆盖失效态；若当前页登录的不是已备份账号，则另存为「切号前自动快照」）。', 'The current login state is snapshotted automatically before switching (expired state is never snapshotted; a different account on the page is saved as a pre-switch snapshot).') + '</div>';
 
     h += '<div class="dd-sec">' + L('已备份账号', 'Saved accounts') + ' (' + list.length + ')</div>';
     if (!list.length) h += '<div class="dd-empty">' + L('还没有备份，点上面的「备份当前账号」', 'No accounts backed up yet') + '</div>';
     list.forEach(function (a) {
       h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(a.name) + (a.active ? '<span class="dd-tag on">' + L('当前', 'active') + '</span>' : '') + '</div>' +
-        '<div class="dd-item-sub">' + fmtDate(a.createdAt) + ' · cookie ' + (a.cookieCount || 0) + (a.note ? ' · ' + esc(a.note) : '') + '</div></div>' +
+        '<div class="dd-item-sub">' + fmtDate(a.createdAt) + ' · cookie ' + (a.cookieCount || 0) + (a.uid ? ' · uid ' + esc(String(a.uid).slice(0, 16)) : '') + (a.autoSnapshotAt ? ' · ' + L('切号前自动快照 ', 'auto snapshot ') + fmtTime(a.autoSnapshotAt) : '') + (a.note ? ' · ' + esc(a.note) : '') + '</div></div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="acc-switch" data-id="' + esc(a.id) + '">' + L('切换', 'Switch') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="acc-rename" data-id="' + esc(a.id) + '">' + L('改名', 'Rename') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="acc-del" data-id="' + esc(a.id) + '">✕</button></div></div>';
@@ -3610,6 +3781,14 @@ function pageSide(cfg) {
       api('POST', '/api/accounts', { action: 'switch', id: id }).then(function (r) { done('已切换账号：' + (r.account && r.account.name)); }).catch(fail);
       return;
     }
+    if (act === 'acc-health') {
+      api('POST', '/api/accounts', { action: 'health' }).then(function (r) {
+        var rs = r.accountHealth || {};
+        toast(rs.status === 'ok' ? L('登录态正常', 'Signed in') : (rs.status === 'expired' ? L('登录态已失效，请重新登录豆包', 'Login expired, please sign in again') : L('无法判断登录态（页面未就绪）', 'Cannot determine login state')));
+        refresh();
+      }).catch(fail);
+      return;
+    }
     if (act === 'acc-rename') {
       var a = (remote.accounts || []).find(function (x) { return x.id === id; });
       var name = prompt('新的账号备注名', a ? a.name : '');
@@ -4144,6 +4323,7 @@ function pageSide(cfg) {
     clickAllowCandidateDom: clickAllowCandidateDom,
     markAllowFailed: markAllowFailed,
     diagnose: diagnose,
+    probeLoginState: probeLoginState,
     localModeHealth: localModeHealth,
     markAuto: markAuto,
     findContinueCandidate: findContinueCandidate,
@@ -4215,6 +4395,7 @@ function pageSide(cfg) {
     }
   };
 
+  installAuthHintHook();
   loadUiPrefs();
   loadBlock();
   applyUiPrefs();

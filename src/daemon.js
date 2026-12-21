@@ -135,6 +135,22 @@ function shouldResyncPage(ctx) {
   return true;
 }
 
+/* ============ v1.9.5 账号登录态健康检查：探测结果判定（纯函数，便于单测） ============ */
+
+/**
+ * 页面 probeLoginState() 返回 → { status: 'ok' | 'expired' | 'unknown', reason, evidence }
+ * 只有明确的 expired / ok 会被采信；缺字段/异常值一律 unknown（不误报登录失效）。
+ */
+function classifyLoginProbe(probe) {
+  if (!probe || typeof probe !== 'object') return { status: 'unknown', reason: 'no-probe', evidence: '' };
+  const st = String(probe.state || '');
+  const reason = String(probe.reason || '').slice(0, 40);
+  const evidence = String(probe.evidence == null ? '' : probe.evidence).replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (st === 'expired') return { status: 'expired', reason: reason || 'login-required', evidence: evidence };
+  if (st === 'ok') return { status: 'ok', reason: reason || 'session-ok', evidence: evidence };
+  return { status: 'unknown', reason: reason || 'no-signal', evidence: evidence };
+}
+
 function ensureDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
 }
@@ -227,6 +243,8 @@ class Daemon {
     this._idleEventFired = false;
     this._loginExpired = false;
     this._loginCheckTick = 0;
+    // v1.9.5 账号登录态健康：最近一次页面探测结果（status: ok/expired/unknown）
+    this.accountHealth = { status: 'unknown', reason: '', evidence: '', uid: '', at: 0, since: 0, lastOkAt: 0, lastExpiredAt: 0, lastRestoredAt: 0 };
     this.idleSince = null;
     this._idleConfirmTicks = 0;  // v1.9：空闲关机二次确认计数
     this.pendingPower = null;
@@ -720,20 +738,8 @@ class Daemon {
         }
         if (++this._loginCheckTick >= 15) {
           this._loginCheckTick = 0;
-          const conn = this.primaryConn();
-          if (conn) {
-            conn.cdp.evaluate('(function(){try{var els=document.querySelectorAll("[role=dialog],[class*=login],[class*=Login]");for(var i=0;i<els.length;i++){var t=String(els[i].innerText||"");if(t.length<600&&/(登录已失效|登录状态已失效|登录已过期|登录失效|请重新登录|重新登录|扫码登录)/.test(t))return true;}}catch(e){}return false;})()').then((hit) => {
-              const v = hit === true || hit === 'true';
-              if (v && !this._loginExpired) {
-                this._loginExpired = true;
-                this.audit({ type: 'login-expired', note: '页面出现登录失效/重新登录提示，需人工处理' });
-                this.engine.emitEvent('login-expired').catch(function () {});
-                this.log('[人工介入] 检测到页面登录失效/重新登录提示，已触发 login-expired 事件');
-              } else if (!v) {
-                this._loginExpired = false;
-              }
-            }).catch(function () {});
-          }
+          // v1.9.5：页面登录态健康检查（登录失效提示 / 登录页 / 401 迹象 → login-expired；恢复 → login-restored）
+          try { await this.checkLoginHealth(); } catch (e2) { /* 登录态检查失败不影响主循环 */ }
         }
       } catch (e) { /* 事件检测失败不影响主循环 */ }
 
@@ -805,6 +811,123 @@ class Daemon {
 
   /* =================== 账号 =================== */
 
+  /**
+   * v1.9.5 登录态健康检查：遍历已注入页面调用 probeLoginState()，优先采信明确结果（ok / expired），
+   * 全部页面均为 unknown 时才记 unknown（不覆盖此前的失效告警，也不误触发事件）。
+   */
+  async checkLoginHealth() {
+    const now = Date.now();
+    const h = this.accountHealth;
+    let picked = null;
+    let pickedConn = null;
+    for (const conn of this.conns.values()) {
+      if (!conn.injected) continue;
+      let probe = null;
+      try {
+        probe = await conn.cdp.evaluate('window.__DBFLOW__ && window.__DBFLOW__.probeLoginState ? window.__DBFLOW__.probeLoginState() : null');
+      } catch (e) { probe = null; }
+      const c = classifyLoginProbe(probe);
+      if (c.status === 'ok' || c.status === 'expired') { picked = { c: c, probe: probe }; pickedConn = conn; break; }
+      if (!picked) { picked = { c: c, probe: probe }; pickedConn = conn; }
+    }
+    if (!picked) {
+      h.at = now;
+      if (h.status === 'unknown') h.reason = 'no-page';
+      return h;
+    }
+    this.applyLoginHealth(picked.c, picked.probe, pickedConn ? pickedConn.title : '');
+    return h;
+  }
+
+  /**
+   * 把一次探测判定应用到 this.accountHealth：
+   *   - 首次进入 expired 边沿：写 login-expired 审计 + 触发事件 + 日志（持续失效不重复）
+   *   - 从 expired 恢复为 ok：写 login-restored 审计 + 日志
+   *   - unknown 不改变状态判定（页面跳转/加载中不误报恢复或失效）
+   */
+  applyLoginHealth(c, probe, page) {
+    c = c || { status: 'unknown', reason: '', evidence: '' };
+    const h = this.accountHealth;
+    const now = Date.now();
+    const prev = h.status;
+    const becameExpired = c.status === 'expired' && !this._loginExpired;
+    const becameOk = c.status === 'ok' && this._loginExpired;
+    if (prev !== c.status) h.since = now;
+    h.status = c.status;
+    h.at = now;
+    h.reason = c.reason || '';
+    h.evidence = c.evidence || '';
+    if (probe && probe.uid) h.uid = String(probe.uid).slice(0, 60);
+    if (c.status === 'ok') h.lastOkAt = now;
+    if (c.status === 'expired') h.lastExpiredAt = now;
+    if (becameExpired) {
+      this._loginExpired = true;
+      this.audit({ type: 'login-expired', reason: c.reason || '', evidence: String(c.evidence || '').slice(0, 80), page: page || '' });
+      try { this.engine.emitEvent('login-expired').catch(function () {}); } catch (e) { /* ignore */ }
+      this.log('[人工介入] 检测到豆包登录态失效（' + (c.reason || 'unknown') + '）：' + (c.evidence || '无附加迹象') + '，需人工重新登录');
+    } else if (becameOk) {
+      this._loginExpired = false;
+      h.lastRestoredAt = now;
+      this.audit({ type: 'login-restored', reason: c.reason || '', page: page || '' });
+      this.log('[账号] 登录态已恢复（' + (c.reason || 'ok') + '）');
+    }
+    return h;
+  }
+
+  /**
+   * v1.9.5 切换前自动快照：把当前页面登录态保存下来，避免切走后当前账号登录态丢失。
+   *   - 当前已激活账号与目标相同：跳过
+   *   - 当前登录态已失效：跳过（不把失效态覆盖进快照）
+   *   - 当前激活账号存在且 uid 一致（或任一方无 uid）：刷新该账号快照（cookies / storage / uid / updatedAt）
+   *   - 当前无激活账号，或页面登录的已不是该激活账号（uid 不一致）：存为「切号前自动快照」（已有则覆盖）
+   * 返回 { action: 'skipped' | 'updated' | 'created', name, id }
+   */
+  async autoSnapshotBeforeSwitch(targetId) {
+    const conn = this.primaryConn();
+    if (!conn || !this.server) return { action: 'skipped', reason: 'no-page' };
+    const list = this.server.loadAccounts();
+    const active = list.find(function (a) { return a.active; });
+    if (active && active.id === targetId) return { action: 'skipped', reason: 'same-account', name: active.name, id: active.id };
+    if (this.accountHealth && this.accountHealth.status === 'expired') return { action: 'skipped', reason: 'expired' };
+    const snap = await this.captureAccount(active ? active.name : '切号前自动快照');
+    const ts = new Date().toISOString();
+    // 当前激活的就是「切号前自动快照」槽位时，直接就地更新该槽位（不因 uid 变化又新建一条同名快照）
+    const isAutoSlot = !!(active && active.name === '切号前自动快照');
+    if (active && (isAutoSlot || !active.uid || !snap.uid || active.uid === snap.uid)) {
+      active.cookies = snap.cookies; active.storage = snap.storage;
+      active.uid = snap.uid || active.uid || '';
+      active.url = snap.url || active.url || '';
+      active.updatedAt = ts; active.autoSnapshotAt = ts;
+      this.server.writeAccount(active);
+      this.audit({ type: 'account-auto-snapshot', action: 'updated', account: active.name, accountId: active.id });
+      this.log('[账号] 切换前已自动快照当前登录态「' + active.name + '」（cookie ' + (snap.cookies || []).length + ' 个）');
+      return { action: 'updated', name: active.name, id: active.id };
+    }
+    const fixed = list.find(function (a) { return a.name === '切号前自动快照'; });
+    if (fixed) {
+      fixed.cookies = snap.cookies; fixed.storage = snap.storage;
+      fixed.uid = snap.uid || fixed.uid || '';
+      fixed.url = snap.url || fixed.url || '';
+      fixed.updatedAt = ts; fixed.autoSnapshotAt = ts;
+      this.server.clearActiveAccount();
+      fixed.active = true;
+      this.server.writeAccount(fixed);
+      this.audit({ type: 'account-auto-snapshot', action: 'updated-auto', account: fixed.name, accountId: fixed.id });
+      this.log('[账号] 切换前已自动快照当前登录态「' + fixed.name + '」（覆盖上次自动快照）');
+      return { action: 'updated', name: fixed.name, id: fixed.id };
+    }
+    const created = Object.assign({}, snap, {
+      id: 'acc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+      name: '切号前自动快照', note: '切换账号前自动保存', active: true,
+      createdAt: ts, updatedAt: ts, autoSnapshotAt: ts
+    });
+    this.server.clearActiveAccount();
+    this.server.writeAccount(created);
+    this.audit({ type: 'account-auto-snapshot', action: 'created', account: created.name, accountId: created.id });
+    this.log('[账号] 切换前已自动快照当前登录态「' + created.name + '」');
+    return { action: 'created', name: created.name, id: created.id };
+  }
+
   async captureAccount(name) {
     const conn = this.primaryConn();
     if (!conn) throw new Error('没有已注入的页面（先启动/连接豆包客户端）');
@@ -843,6 +966,13 @@ class Daemon {
     if (!this.server) throw new Error('本地 API 未启动，无法读取账号备份');
     const acc = this.server.loadAccounts().find(function (a) { return a.id === id; });
     if (!acc) throw new Error('账号不存在: ' + id);
+
+    // v1.9.5 切换前自动快照：先把当前登录态存入快照，防止切走后丢失（失败不阻断切换）
+    try {
+      await this.autoSnapshotBeforeSwitch(id);
+    } catch (e) {
+      this.log('[账号] 切换前自动快照失败（继续切换）：' + e.message);
+    }
 
     // 1) 恢复 cookie
     try {
@@ -1460,5 +1590,6 @@ class Daemon {
 module.exports = {
   Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR,
   queuePolicyOf: queuePolicyOf, pickQueueSwitchCandidate: pickQueueSwitchCandidate,
-  resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage
+  resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage,
+  classifyLoginProbe: classifyLoginProbe
 };

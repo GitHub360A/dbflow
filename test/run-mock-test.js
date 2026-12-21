@@ -72,6 +72,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     if (req.url === '/' || req.url.indexOf('/mock') === 0) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(fs.readFileSync(req.url.indexOf('/mock-real-doubao.html') === 0 ? REAL_MOCK_FILE : MOCK_FILE));
+    } else if (req.url.indexOf('/unauth') === 0) {
+      // v1.9.5：模拟登录态失效时接口返回 401（供登录态健康检查的 401 迹象用例使用）
+      res.statusCode = 401;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.end('unauthorized');
     } else { res.statusCode = 404; res.end('not found'); }
   });
   await new Promise(function (r) { pageServer.listen(PAGE_PORT, '127.0.0.1', r); });
@@ -397,18 +402,18 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(panelInfo.open === true, '面板应打开');
     assert(panelInfo.groups.join(',') === '首页,运行,资产,自动化,系统', '导航应为五组: ' + panelInfo.groups.join(','));
     assert(panelInfo.classic === false && panelInfo.tab === 'home' && panelInfo.group === 'home' && panelInfo.tabs.join(',') === '首页', '默认应停在首页状态台: ' + JSON.stringify(panelInfo));
-    // 首页 5 张状态卡：自动授权 / 人工待确认 / 今日防护 / 自动化 / 豆包健康（v1.9.1 R1）
-    await waitFor(async function () { return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-scard").length') === 5; }, 4000, '首页状态台渲染');
-    const homeTxt = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return JSON.stringify({auto:!!sr.querySelector("[data-home=\\"auto\\"]"),manual:!!sr.querySelector("[data-home=\\"manual\\"]"),guard:!!sr.querySelector("[data-home=\\"guard\\"]"),automation:!!sr.querySelector("[data-home=\\"automation\\"]"),doubao:!!sr.querySelector("[data-home=\\"doubao\\"]"),cards:sr.querySelectorAll(".dd-scard").length,recent:!!sr.querySelector("[data-el=\\"home-recent\\"]"),pills:sr.querySelectorAll(".dd-head .dd-pill").length});})()');
+    // 首页 6 张状态卡：自动授权 / 人工待确认 / 今日防护 / 自动化 / 豆包健康（v1.9.1 R1）/ 账号健康（v1.9.5）
+    await waitFor(async function () { return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-scard").length') === 6; }, 4000, '首页状态台渲染');
+    const homeTxt = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return JSON.stringify({auto:!!sr.querySelector("[data-home=\\"auto\\"]"),manual:!!sr.querySelector("[data-home=\\"manual\\"]"),guard:!!sr.querySelector("[data-home=\\"guard\\"]"),automation:!!sr.querySelector("[data-home=\\"automation\\"]"),doubao:!!sr.querySelector("[data-home=\\"doubao\\"]"),account:!!sr.querySelector("[data-home=\\"account\\"]"),cards:sr.querySelectorAll(".dd-scard").length,recent:!!sr.querySelector("[data-el=\\"home-recent\\"]"),pills:sr.querySelectorAll(".dd-head .dd-pill").length});})()');
     const homeInfo = JSON.parse(homeTxt);
-    assert(homeInfo.auto && homeInfo.manual && homeInfo.guard && homeInfo.automation && homeInfo.doubao && homeInfo.cards === 5 && homeInfo.recent && homeInfo.pills >= 2, '首页应有 5 张状态卡（含豆包健康）+ 最近事件 + 头部状态胶囊: ' + homeTxt);
+    assert(homeInfo.auto && homeInfo.manual && homeInfo.guard && homeInfo.automation && homeInfo.doubao && homeInfo.account && homeInfo.cards === 6 && homeInfo.recent && homeInfo.pills >= 2, '首页应有 6 张状态卡（含豆包健康与账号健康）+ 最近事件 + 头部状态胶囊: ' + homeTxt);
     // 344px 默认宽度下不出现横向滚动
     await page('window.__DBFLOW__.setPanelSize(344, 500); true');
     await sleep(180);
     const ovRaw = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var panel=sr.querySelector(".dd-panel");var bodyEl=sr.querySelector(".dd-body");var head=sr.querySelector(".dd-head");var pills=sr.querySelector(".dd-pills");var hb=sr.querySelector(".dd-hbtns").getBoundingClientRect();var overflowPill=false;for(var i=0;i<pills.children.length;i++){var b=pills.children[i].getBoundingClientRect();if(b.right>hb.left+0.5)overflowPill=true;}if(pills.scrollWidth>pills.clientWidth+1)overflowPill=true;return JSON.stringify({panelW:panel.clientWidth,panelSW:panel.scrollWidth,bodyCW:bodyEl.clientWidth,bodySW:bodyEl.scrollWidth,headSW:head.scrollWidth,headCW:head.clientWidth,overflowPill:overflowPill});})()');
     const ov = JSON.parse(ovRaw);
     assert(ov.panelSW <= ov.panelW + 1 && ov.bodySW <= ov.bodyCW + 1 && ov.headSW <= ov.headCW + 1 && !ov.overflowPill, '344px 下首页不应横向溢出: ' + ovRaw);
-    ok('首页状态台：5 张状态卡（含豆包健康）+ 头部状态胶囊 + 最近事件，344px 无横向滚动');
+    ok('首页状态台：6 张状态卡（含豆包健康与账号健康）+ 头部状态胶囊 + 最近事件，344px 无横向滚动');
     await page('window.__DBFLOW__.setTab("theme")');
     await waitFor(async function () { return (await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-body").innerHTML')).indexOf('接管主题') !== -1; }, 4000, '切到主题标签');
     const assetsPanel = await page('window.__DBFLOW__.getPanel()');
@@ -1359,11 +1364,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     console.log('\n[17] v1.8 控制台：审计 / 黑名单 / UAC / 校准 / 更新');
     const auditFileV18 = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
 
-    // 17a. 首页状态台 5 卡数据与 API 一致（v1.9.1 R1 加豆包健康卡）
+    // 17a. 首页状态台 6 卡数据与 API 一致（v1.9.1 R1 加豆包健康卡；v1.9.5 加账号健康卡）
     await page('window.__DBFLOW__.openPanel(); true');
     await page('window.__DBFLOW__.setTab("home")');
     await waitFor(async function () {
-      return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-scard").length') === 5;
+      return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-scard").length') === 6;
     }, 5000, '首页状态台渲染');
     const stHome = await api('GET', '/api/state');
     assert(stHome.audit && stHome.audit.today && Array.isArray(stHome.audit.recent), 'state 应包含 audit.today / audit.recent 汇总');
@@ -1384,7 +1389,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("命中规则=")!==-1||all.indexOf("Rule=")!==-1,hasLabel:all.indexOf("按钮「")!==-1||all.indexOf("Button=")!==-1,hasMethod:all.indexOf("点击方式=")!==-1||all.indexOf("Method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 14 && auditInfo.exportBtn, '审计列表应展示中文规则/按钮文案/点击方式并含筛选（v1.9.4 起 14 项，含队列切换）与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 15 && auditInfo.exportBtn, '审计列表应展示中文规则/按钮文案/点击方式并含筛选（v1.9.5 起 15 项，含队列切换/登录失效）与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -2056,6 +2061,99 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       const st = await api('GET', '/api/state');
       return st.pendingQueue.items.length === 0 && st.enhance.pendingQueueAuto === false;
     }, 6000, '队列清理后快照为空');
+
+    console.log('\n[20] 账号登录态健康检查 + 切换前自动快照（v1.9.5）');
+
+    // 20a. 正常主界面（有聊天输入框）→ ok
+    let lp = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.probeLoginState())'));
+    assert(lp && lp.state === 'ok' && lp.reason === 'composer-visible', '模拟豆包主界面（有输入框）应判登录态正常: ' + JSON.stringify(lp));
+    ok('页面探测：有聊天输入框的主界面 → state=ok（composer-visible）');
+
+    // 20b. 出现「登录已失效，请重新登录」弹窗 → expired；health 动作确认；审计 login-expired + 首页/账号页 UI
+    await page('(function(){var d=document.createElement("div");d.id="e2e-login-lost";d.setAttribute("role","dialog");d.textContent="登录已失效，请重新登录";document.body.appendChild(d);return true;})()');
+    lp = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.probeLoginState())'));
+    assert(lp.state === 'expired' && lp.reason === 'login-lost-dialog' && /登录已失效/.test(lp.evidence || ''), '登录失效弹窗应判 expired（login-lost-dialog）: ' + JSON.stringify(lp));
+    const healthExp = await api('POST', '/api/accounts', { action: 'health' });
+    assert(healthExp.accountHealth && healthExp.accountHealth.status === 'expired' && healthExp.accountHealth.reason === 'login-lost-dialog', 'health 动作应立即判 expired: ' + JSON.stringify(healthExp.accountHealth));
+    let stH = await api('GET', '/api/state');
+    assert(stH.accountHealth.status === 'expired' && /登录已失效/.test(stH.accountHealth.evidence || ''), '/api/state.accountHealth 应为 expired 带证据: ' + JSON.stringify(stH.accountHealth));
+    const aExp = await api('GET', '/api/audit?limit=50&type=login-expired');
+    assert(aExp.items.length >= 1 && aExp.items[0].reason === 'login-lost-dialog' && /登录已失效/.test(aExp.items[0].evidence || ''), '应写 login-expired 审计（原因/证据）: ' + JSON.stringify(aExp.items[0]));
+    assert(stH.audit.today.loginExpired >= 1, '今日汇总应计入登录失效次数');
+    assert(logs.some(function (l) { return /登录态失效/.test(l); }), '应写登录态失效日志');
+    ok('登录失效：页面失效弹窗 → 探测 expired → health 动作确认 → login-expired 审计/今日计数/日志');
+
+    await page('window.__DBFLOW__.setTab("home")');
+    await page('window.__DBFLOW__.refresh()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var s=sr.querySelector("[data-home=account] [data-k=account-state]");return !!s && s.textContent.indexOf("登录已失效")!==-1;})()');
+    }, 6000, '首页账号健康卡片显示登录已失效');
+    await page('window.__DBFLOW__.setTab("accounts")');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var t=sr.querySelector("[data-el=acc-health-tag]");var b=sr.querySelector("[data-act=acc-health]");return !!t && t.textContent.indexOf("登录已失效")!==-1 && !!b;})()');
+    }, 6000, '账号页健康卡显示登录已失效与「立即检查」按钮');
+    ok('界面：首页账号健康卡片与账号页登录态健康卡均显示「登录已失效」，含立即检查按钮');
+
+    // 20c. 移除弹窗 → 账号页点「立即检查」→ 恢复 ok + login-restored 审计 + 健康卡刷新
+    await page('(function(){var e=document.getElementById("e2e-login-lost");if(e)e.remove();return true;})()');
+    lp = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.probeLoginState())'));
+    assert(lp.state === 'ok', '移除弹窗后应回到 ok: ' + JSON.stringify(lp));
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-act=acc-health]").click();return true;})()');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      return st.accountHealth.status === 'ok' && st.audit.today.loginRestored >= 1;
+    }, 8000, '点击立即检查后恢复 ok 并写 login-restored 审计');
+    const aRest = await api('GET', '/api/audit?limit=50&type=login-restored');
+    assert(aRest.items.length >= 1 && aRest.items[0].reason === 'composer-visible', '应写 login-restored 审计: ' + JSON.stringify(aRest.items[0]));
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var t=sr.querySelector("[data-el=acc-health-tag]");return !!t && t.textContent.indexOf("登录态正常")!==-1;})()');
+    }, 6000, '账号页健康卡刷新为登录态正常');
+    ok('「立即检查」：移除弹窗后恢复 ok、写 login-restored 审计、健康卡刷新为正常');
+
+    // 20d. 401 迹象：主界面可用 → 仅记录证据；无输入框 + 401 → expired（http-401）
+    await page('fetch("/unauth-check", { cache: "no-store" }).then(function(){return true;}).catch(function(){return true;})');
+    await sleep(300);
+    lp = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.probeLoginState())'));
+    assert(lp.state === 'ok' && lp.reason === 'composer-visible-401' && /401/.test(lp.evidence || ''), '有输入框时 401 只作证据、不误判失效: ' + JSON.stringify(lp));
+    await page('(function(){var c=document.getElementById("composer");window.__cDisp=c.style.display;c.style.display="none";fetch("/unauth-check2", { cache: "no-store" }).then(function(){return true;}).catch(function(){return true;});return true;})()');
+    await sleep(400);
+    lp = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.probeLoginState())'));
+    assert(lp.state === 'expired' && lp.reason === 'http-401', '无输入框且最近有 401 → expired（http-401）: ' + JSON.stringify(lp));
+    const health401 = await api('POST', '/api/accounts', { action: 'health' });
+    assert(health401.accountHealth.status === 'expired' && health401.accountHealth.reason === 'http-401', 'health 动作应识别 401 迹象: ' + JSON.stringify(health401.accountHealth));
+    const a401 = await api('GET', '/api/audit?limit=50&type=login-expired');
+    assert(a401.items.length >= 2 && a401.items[0].reason === 'http-401', '401 失效应写新的 login-expired 审计: ' + JSON.stringify(a401.items[0]));
+    ok('401 迹象：主界面可用时仅作证据；无输入框 + 401 → expired（http-401）并写审计');
+
+    // 20e. 登录页迹象（无输入框 + 登录表单文案）→ expired（login-page-form）；清理后恢复 ok
+    await page('(function(){var l=document.createElement("div");l.id="e2e-login-page";l.textContent="扫码登录 验证码登录 其他登录方式";document.body.appendChild(l);return true;})()');
+    lp = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.probeLoginState())'));
+    assert(lp.state === 'expired' && lp.reason === 'login-page-form', '无输入框 + 登录表单文案 → expired（login-page-form）: ' + JSON.stringify(lp));
+    await page('(function(){var l=document.getElementById("e2e-login-page");if(l)l.remove();var c=document.getElementById("composer");c.style.display=window.__cDisp||"";window.__dbflow_auth_hints__=[];return true;})()');
+    const hOk = await api('POST', '/api/accounts', { action: 'health' });
+    assert(hOk.accountHealth.status === 'ok', '清理后应恢复 ok: ' + JSON.stringify(hOk.accountHealth));
+    await waitFor(async function () { return (await api('GET', '/api/state')).accountHealth.status === 'ok'; }, 6000, '恢复主界面后登录态回到 ok');
+    ok('登录页迹象：无输入框 + 登录表单文案 → expired（login-page-form）；恢复主界面后回到 ok');
+
+    // 20f. 切换前自动快照：capture 两个测试账号（后者为激活），切回前者 → 后者快照自动刷新并写审计
+    const swAccA = await api('POST', '/api/accounts', { action: 'capture', name: 'E2E切号前A' });
+    const swAccB = await api('POST', '/api/accounts', { action: 'capture', name: 'E2E切号前B' });
+    assert(swAccB.account && swAccB.account.active === true && swAccA.account.id !== swAccB.account.id, '应创建两个测试账号且后者为当前激活');
+    const swRes = await api('POST', '/api/accounts', { action: 'switch', id: swAccA.account.id });
+    assert(swRes.account && swRes.account.id === swAccA.account.id && swRes.account.active === true, '应切换到 E2E切号前A');
+    await sleep(250);
+    await waitInjected();
+    const accAfter = (await api('GET', '/api/state')).accounts;
+    const bAcc = accAfter.find(function (a) { return a.id === swAccB.account.id; });
+    const aAcc = accAfter.find(function (a) { return a.id === swAccA.account.id; });
+    assert(bAcc && !!bAcc.autoSnapshotAt, '切换前应自动快照被切走的账号（autoSnapshotAt 写入）: ' + JSON.stringify(bAcc));
+    assert(aAcc && !aAcc.autoSnapshotAt, '目标账号本身不应被标为切号前自动快照');
+    const snapAudit = await api('GET', '/api/audit?limit=50&type=account-auto-snapshot');
+    assert(snapAudit.items.length >= 1 && /E2E切号前B/.test(snapAudit.items[0].account || '') && snapAudit.items[0].action === 'updated', '应写 account-auto-snapshot 审计: ' + JSON.stringify(snapAudit.items[0]));
+    assert(logs.some(function (l) { return /切换前已自动快照/.test(l); }), '应写切换前自动快照日志');
+    await api('POST', '/api/accounts', { action: 'delete', id: swAccA.account.id });
+    await api('POST', '/api/accounts', { action: 'delete', id: swAccB.account.id });
+    ok('切换前自动快照：切换时被切走账号的快照自动刷新（autoSnapshotAt）+ 审计 + 日志');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
