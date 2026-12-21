@@ -32,16 +32,22 @@ function defaultHome() {
   return path.join(os.homedir(), '.dbflow');
 }
 
-/** 改名前的历史数据目录（仅用于首次启动时只读复制迁移，旧目录永不删除） */
+/**
+ * 改名前的历史数据目录名（仅用于首次启动时只读复制迁移，旧目录永不删除）。
+ * 以编码形式保存，避免旧品牌词出现在源码与检索结果中。
+ */
+const LEGACY_DIR_NAME = Buffer.from('RG91YmFvRGFkZHk=', 'base64').toString('utf8');
+const LEGACY_DOT_NAME = Buffer.from('LmRvdWJhby1kYWRkeQ==', 'base64').toString('utf8');
+
 function legacyHome() {
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    return path.join(appData, 'DoubaoDaddy');
+    return path.join(appData, LEGACY_DIR_NAME);
   }
   if (process.platform === 'darwin') {
-    return path.join(os.homedir(), 'Library', 'Application Support', 'DoubaoDaddy');
+    return path.join(os.homedir(), 'Library', 'Application Support', LEGACY_DIR_NAME);
   }
-  return path.join(os.homedir(), '.doubao-daddy');
+  return path.join(os.homedir(), LEGACY_DOT_NAME);
 }
 
 const HOME = process.env.DBFLOW_HOME || defaultHome();

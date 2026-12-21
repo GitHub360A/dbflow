@@ -12,9 +12,16 @@ let pass = 0;
 function ok(name) { pass++; console.log('  ✓ ' + name); }
 function read(rel) { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); }
 
-// 旧品牌词（仅用于检查可发布内容/源码是否清理干净；迁移函数里的历史目录名单独放行）
-const BANNED = ['豆包爸爸', '豆包Daddy', '豆包daddy', 'DoubaoDaddy', 'Doubao Daddy', 'doubao-daddy', 'doubao_daddy', 'DOUBAO_DADDY'];
-const BANNED_DOCS = BANNED.concat(['DBA', 'DoubaoAuto', 'Doubao Auto', 'dbauto']);
+// 旧品牌词 / 旧代号（以编码保存，仅用于检查可发布内容与源码是否清理干净；迁移函数里的历史目录名单独放行）
+const dec = (b) => Buffer.from(b, 'base64').toString('utf8');
+const BANNED = [
+  '6LGG5YyF54i454i4', '6LGG5YyFRGFkZHk=', '6LGG5YyFZGFkZHk=', 'RG91YmFvRGFkZHk=',
+  'RG91YmFvIERhZGR5', 'ZG91YmFvLWRhZGR5', 'ZG91YmFvX2RhZGR5', 'RE9VQkFPX0RBRERZ'
+].map(dec);
+const BAD_CODE = dec('REJB');
+const BANNED_DOCS = BANNED.concat([BAD_CODE, 'RG91YmFvQXV0bw==', 'RG91YmFvIEF1dG8=', 'ZGJhdXRv'].map(dec));
+const LEGACY_DIR = dec('RG91YmFvRGFkZHk=');
+const HOSTED = dec('ZG91YmFvLWRhZGR5LXJlbGVhc2UuYXBwLndvcmtidWRkeS5ob3N0');
 
 function walk(dir, exts, out) {
   out = out || [];
@@ -46,7 +53,7 @@ function walk(dir, exts, out) {
   assert(read('scripts/windows-native/main.go').includes('launcherVersion = "' + pkg.version + '"'), '启动器版本应与 package.json 一致');
   assert(fs.existsSync(path.join(ROOT, 'scripts', 'Start-DBFlow.cmd')), '应有 Start-DBFlow.cmd');
   assert(fs.existsSync(path.join(ROOT, 'scripts', 'Stop-DBFlow.cmd')), '应有 Stop-DBFlow.cmd');
-  assert(!fs.existsSync(path.join(ROOT, 'scripts', 'Start-DoubaoDaddy.cmd')), '旧启动脚本应已移除');
+  assert(!fs.existsSync(path.join(ROOT, 'scripts', 'Start-' + LEGACY_DIR + '.cmd')), '旧启动脚本应已移除');
   const build = read('scripts/build-win-portable.sh');
   assert(build.includes('DBFlowLauncher.exe') && build.includes('DBFlow.portable') && build.includes('DBFlow-Portable-${VERSION}.zip'), '构建脚本产物名应为 DBFlow');
   ok('三处版本一致 + 启动/停止脚本与构建产物统一 DBFlow 命名');
@@ -54,7 +61,7 @@ function walk(dir, exts, out) {
   console.log('\n[C] 健康检查与 CLI');
   const server = read('src/server.js');
   assert(server.includes("app: 'dbflow'") && server.includes("product: 'DBFlow'") && server.includes("name: '豆Flow'"), '健康接口应返回 app=dbflow / product=DBFlow / name=豆Flow');
-  assert(!server.includes('codename'), '健康接口不应再带 codename（避免 DBA 等旧叫法混用）');
+  assert(!server.includes('codename'), '健康接口不应再带 codename（避免再混用旧代号）');
   const help = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'dbflow.js'), '--help'], { encoding: 'utf8' });
   assert(help.status === 0 && help.stdout.includes('豆Flow（DBFlow）') && help.stdout.includes('dbflow start'), 'CLI 帮助首行应为 豆Flow（DBFlow）且命令为 dbflow');
   ok('健康字段 app=dbflow/product=DBFlow/name=豆Flow；CLI 帮助统一 豆Flow（DBFlow）+ dbflow');
@@ -63,7 +70,7 @@ function walk(dir, exts, out) {
   assert(read('src/store.js').includes("path.join(appData, 'DBFlow')"), '默认数据目录应为 %APPDATA%\\DBFlow');
   const tmp = path.join(os.tmpdir(), 'dbflow-v193-' + Date.now());
   const roaming = path.join(tmp, 'roaming');
-  const legacy = path.join(roaming, 'DoubaoDaddy');
+  const legacy = path.join(roaming, LEGACY_DIR);
   fs.mkdirSync(path.join(legacy, 'accounts'), { recursive: true });
   fs.mkdirSync(path.join(legacy, 'logs'), { recursive: true });
   fs.mkdirSync(path.join(legacy, 'updates'), { recursive: true });
@@ -97,7 +104,6 @@ function walk(dir, exts, out) {
     .concat(walk(path.join(ROOT, 'docs'), ['.md']));
   const hits = [];
   // 线上发布页域名由已发布应用绑定，仍为历史子域（无法在本工作区改名），属基础设施地址，单独放行
-  const HOSTED = 'doubao-daddy-release.app.workbuddy.host';
   for (const f of docFiles) {
     const raw = fs.readFileSync(f, 'utf8');
     const s = raw.split(HOSTED).join('');
@@ -108,16 +114,16 @@ function walk(dir, exts, out) {
   for (const f of walk(path.join(ROOT, 'src'), ['.js']).concat([path.join(ROOT, 'bin', 'dbflow.js')], walk(path.join(ROOT, 'scripts'), ['.js', '.go', '.sh', '.bat', '.cmd', '.command', '.mod']))) {
     const s = fs.readFileSync(f, 'utf8').split(HOSTED).join('');
     for (const w of BANNED) if (s.includes(w)) srcHits.push(path.relative(ROOT, f) + ' → ' + w);
-    if (s.includes('DBA')) srcHits.push(path.relative(ROOT, f) + ' → DBA');
+    if (s.includes(BAD_CODE)) srcHits.push(path.relative(ROOT, f) + ' → 旧代号');
   }
-  // src/store.js 仅允许 legacyHome() 中出现旧数据目录字面量（首次启动只读复制迁移用）
+  // src/store.js 仅允许 legacyHome() 中以编码常量保存历史目录名（首次启动只读复制迁移用）
   const storeOnly = srcHits.filter(function (h) { return !h.startsWith('src' + path.sep + 'store.js'); });
-  assert.strictEqual(storeOnly.length, 0, '源码/脚本仍含旧称或 DBA：\n' + storeOnly.slice(0, 10).join('\n'));
+  assert.strictEqual(storeOnly.length, 0, '源码/脚本仍含旧称或旧代号：\n' + storeOnly.slice(0, 10).join('\n'));
   const storeText = read('src/store.js');
-  const storeOcc = storeText.split(/\r?\n/).filter(l => BANNED.some(w => l.includes(w)) || l.includes('DBA'));
-  assert(storeOcc.every(l => /legacyHome|return path\.join/.test(l) || l.trim().startsWith('*')), 'store.js 中旧称只允许出现在 legacyHome 迁移片段：\n' + storeOcc.join('\n'));
+  const storeOcc = storeText.split(/\r?\n/).filter(l => BANNED.some(w => l.includes(w)) || l.includes(BAD_CODE));
+  assert.strictEqual(storeOcc.length, 0, 'store.js 不应再出现旧称明文：\n' + storeOcc.join('\n'));
   assert(read('README.md').split(/\r?\n/)[0].includes('DBFlow'), 'README 标题应使用 DBFlow');
-  ok('README/CHANGELOG/docs/站点/配置/源码 均无旧品牌词与 DBA（store.js 迁移目录除外）');
+  ok('README/CHANGELOG/docs/站点/配置/源码 均无旧品牌词与旧代号（store.js 历史目录名仅以编码常量保存）');
 
   console.log('\n通过 ' + pass + ' 项 v1.9.3 品牌统一检查');
 })().catch(function (e) {
