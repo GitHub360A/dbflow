@@ -2,6 +2,16 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.9.7 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **统一通知中心**：守护进程新增 `emitNotice`（通知总开关 / 桌面通知开关 / 免打扰时段 / 五类事件开关 / 按 key 节流 / 内存保留最近 50 条、面板展示最近 30 条 / 单条与全部已读 / 清空）；优先调用页面 `Notification`（标题「豆Flow」，8 秒后自动关闭），页面通知不可用或被拒时自动降级为悬浮球未读角标 + 面板通知列表（`desktop=false`，不阻塞不丢通知）；免打扰时段（`quietStart` / `quietEnd`，默认 22:00–08:00，支持跨零点，起止相同视为不生效）内普通通知仅记入面板（`quiet`），UAC 待确认 / 登录失效等紧急通知（`urgent`）仍穿透弹出。
+- **事件触发点**：授权漏检与授权弹窗自动点击未生效（`missed`，60 秒节流）、豆包登录态失效（`login`，紧急）、检测到 UAC 管理员弹窗（`uac`，紧急）、自动关机/重启命令未成功与未生效自检（`power`，30 秒节流）、自动化任务失败（`automation`，30 秒节流）与自动化 `notify` 步骤。
+- **自动化 notify 步骤**：改走统一通知中心，运行日志按实际结果写明中文说明（通知总开关关闭未发送 / 自动化通知事件关闭未发送 / 免打扰时段仅记入面板 / 桌面通知不可用已记入面板 / 通知内容为空 / 守护进程未连接）。
+- **本地 API**：`GET /api/state` 新增 `notify`（当前通知配置）与 `notifications`（未读数 / 最近通知 / 免打扰时段是否生效 / 免打扰开关）；新增 `POST /api/notify`（`action=config|update` 更新配置，`action=test` 发测试通知，`action=read` 标记已读，`action=clear` 清空，`action=status` 只读查询）；`quietStart` / `quietEnd` 严格 HH:MM 校验，非法值与未知操作返回 400 且不改动已保存配置。
+- **界面**：首页新增「通知中心」卡片（未读数、状态说明、最近 2 条、全部已读、通知设置）；设置页新增「通知与免打扰时段」（通知总开关、桌面通知、免打扰时段开关、开始/结束时间输入与保存、五类事件开关、测试通知输入与发送、全部已读 / 清空、未读与免打扰状态行、最近通知列表每条可标已读）；悬浮球有未读通知时显示数量角标（超过 99 显示 `99+`）；顶部提示条在有未读通知且无更高优先级提醒时显示「有 N 条未读通知 · 全部已读」。
+- **测试**：新增 `test/test-v197.js` 13 项全部通过；全量端到端 **180 项全部通过**（新增第 22 组 15 项）；分版本回归 68 项全部通过。
+- **包**：`DBFlow-Portable-1.9.7.zip`，35,644,849 字节，SHA-256 `68192cc636fb53aa7ba1faf802b2ca6b8257beb098a2cd79e5ca41fc6786204c`。
+
 ## v1.9.6 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **运行态检测加固**：真机长任务 / 工具执行等待段停止按钮（`chat_input_local_break_button`）会被豆包隐藏，导致顶部胶囊在「待命」与「任务×1」之间跳动、误报待命；`pageRunSignal()` 新增侧边栏旋转指示器 `[data-testid="conversation-list-v2-status-loading"]` 与「已处理 X 分 Y 秒」计时每秒递增兜底（停住/消失 6 秒后失效）；`countRunningTasks()` 新增 `loading` 字段并以 `current=max(页面信号, loading 会话数)`、`count=current+pending` 上报，守护进程 `runtime.pageRunningCount` 同步准确。

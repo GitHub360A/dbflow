@@ -115,6 +115,16 @@ function defaults() {
       resyncStuckSec: 240,
       resyncCooldownSec: 600
     },
+    // v1.9.7 通知与免打扰时段：页面桌面通知优先，不可用时降级到悬浮球角标 + 面板通知；
+    // 免打扰时段内（可跨零点）不弹桌面通知，仅记入面板；UAC 待人工确认属于紧急提示不受时段限制
+    notify: {
+      enabled: true,
+      desktop: true,
+      quietEnabled: false,
+      quietStart: '22:00',
+      quietEnd: '08:00',
+      events: { login: true, uac: true, missed: true, power: true, automation: true }
+    },
     // v1.8.3「任务停下自动追问继续执行」：由守护进程在页面里发一句短语把停下的任务接起来
     // skipWords：额外的「需真人现场操作」关键词（逗号分隔），命中后本轮任务不再追问，避免死循环
     resume: { phrase: '继续执行', idleSec: 8, maxPerTask: 3, skipWords: '' },
@@ -149,8 +159,20 @@ function defaults() {
 function mergeDefaults(db) {
   const d = defaults();
   const out = Object.assign({}, d, db || {});
-  ['config', 'enhance', 'theme', 'power', 'usage', 'about', 'resume'].forEach(function (k) {
+  ['config', 'enhance', 'theme', 'power', 'usage', 'about', 'resume', 'notify'].forEach(function (k) {
     out[k] = Object.assign({}, d[k], (db && db[k]) || {});
+  });
+  // v1.9.7 通知配置：布尔字段只接受严格布尔，时间 HH:MM 非法时回退默认；events 逐项补齐
+  out.notify.enabled = out.notify.enabled !== false;
+  out.notify.desktop = out.notify.desktop !== false;
+  out.notify.quietEnabled = out.notify.quietEnabled === true;
+  var hmRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+  out.notify.quietStart = hmRe.test(String(out.notify.quietStart || '').trim()) ? String(out.notify.quietStart).trim() : '22:00';
+  out.notify.quietEnd = hmRe.test(String(out.notify.quietEnd || '').trim()) ? String(out.notify.quietEnd).trim() : '08:00';
+  var evSrc = (db && db.notify && db.notify.events && typeof db.notify.events === 'object') ? db.notify.events : {};
+  out.notify.events = {};
+  Object.keys(d.notify.events).forEach(function (k) {
+    out.notify.events[k] = evSrc[k] !== false;
   });
   // v1.8.2 起移除「紧急暂停」功能：清理旧版本残留的持久化字段
   if (out.config && 'emergencyPaused' in out.config) delete out.config.emergencyPaused;

@@ -317,6 +317,11 @@ class ApiServer {
       config: db.config,
       enhance: db.enhance,
       resume: db.resume,
+      // v1.9.7 通知配置（总开关 / 桌面通知 / 免打扰时段 / 事件开关）
+      notify: db.notify || {},
+      notifications: this.daemon && typeof this.daemon.notifyStatus === 'function'
+        ? this.daemon.notifyStatus()
+        : { unread: 0, items: [], quietActive: false, quietEnabled: false },
       theme: db.theme,
       themeMeta: { modes: MODES, presets: WALLPAPER_PRESETS },
       phrases: db.phrases,
@@ -430,6 +435,7 @@ class ApiServer {
 
         if (p === '/api/config') return send(200, self.onConfig(body));
         if (p === '/api/enhance') return send(200, self.onEnhance(body));
+        if (p === '/api/notify') return send(200, await self.onNotify(body));
         if (p === '/api/theme') return send(200, await self.onTheme(body));
         if (p === '/api/phrases') return send(200, self.onPhrases(body));
         if (p === '/api/staged') return send(200, self.onStaged(body));
@@ -533,6 +539,64 @@ class ApiServer {
       }
       return db.enhance;
     });
+  }
+
+  /**
+   * v1.9.7 通知与免打扰时段：
+   *   action=config：更新总开关 / 桌面通知 / 免打扰时段开关与起止时间（HH:MM）/ 事件开关
+   *   action=test：发一条测试通知（走统一通知中心，受总开关与免打扰时段控制）
+   *   action=read：标记已读（传 id 仅标该条，否则全部已读）；action=clear：清空通知列表
+   *   action=status：只读查询（未读数 / 最近通知 / 当前是否处于免打扰时段）
+   */
+  async onNotify(body) {
+    body = body || {};
+    const act = String(body.action || 'config');
+    const hmRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (act === 'config' || act === 'update') {
+      const cfg = store.update(function (db) {
+        const p = body.patch && typeof body.patch === 'object' ? body.patch : body;
+        if (!db.notify || typeof db.notify !== 'object') db.notify = {};
+        if (!db.notify.events || typeof db.notify.events !== 'object') db.notify.events = {};
+        if (typeof p.enabled === 'boolean') db.notify.enabled = p.enabled;
+        if (typeof p.desktop === 'boolean') db.notify.desktop = p.desktop;
+        if (typeof p.quietEnabled === 'boolean') db.notify.quietEnabled = p.quietEnabled;
+        if (typeof p.quietStart === 'string') {
+          const v = p.quietStart.trim();
+          if (!hmRe.test(v)) throw new Error('免打扰开始时间格式应为 HH:MM（00:00~23:59）');
+          db.notify.quietStart = v;
+        }
+        if (typeof p.quietEnd === 'string') {
+          const v = p.quietEnd.trim();
+          if (!hmRe.test(v)) throw new Error('免打扰结束时间格式应为 HH:MM（00:00~23:59）');
+          db.notify.quietEnd = v;
+        }
+        if (p.events && typeof p.events === 'object') {
+          ['login', 'uac', 'missed', 'power', 'automation'].forEach(function (k) {
+            if (typeof p.events[k] === 'boolean') db.notify.events[k] = p.events[k];
+          });
+        }
+        return db.notify;
+      });
+      return { ok: true, notify: cfg, notifications: this.daemon && this.daemon.notifyStatus ? this.daemon.notifyStatus() : null };
+    }
+    if (!this.daemon) throw new Error('守护进程未连接');
+    if (act === 'test') {
+      const text = String(body.text == null ? '' : body.text).trim().slice(0, 200) || '这是一条来自豆Flow的测试通知';
+      const r = await this.daemon.emitNotice({ category: 'automation', text: text, urgent: body.urgent === true });
+      return Object.assign({ ok: !!(r && r.ok) }, r || {}, { notifications: this.daemon.notifyStatus() });
+    }
+    if (act === 'read') {
+      const n = this.daemon.markNoticesRead(body.id ? String(body.id) : '');
+      return { ok: true, marked: n, notifications: this.daemon.notifyStatus() };
+    }
+    if (act === 'clear') {
+      this.daemon.clearNotices();
+      return { ok: true, notifications: this.daemon.notifyStatus() };
+    }
+    if (act === 'status') {
+      return { ok: true, notifications: this.daemon.notifyStatus() };
+    }
+    throw new Error('未知通知操作: ' + act);
   }
 
   async onTheme(body) {

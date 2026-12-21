@@ -664,11 +664,20 @@ class AutomationEngine {
       }
       case 'notify': {
         const text = String(s.text || '');
-        let shown = false;
+        let res = null;
         try {
-          if (page && page.notifyUser) shown = !!(await page.notifyUser(text));
-        } catch (e) { shown = false; }
-        return '通知：' + text + (shown ? '' : '（页面通知不可用，已记录）');
+          if (page && typeof page.notifyStep === 'function') res = await page.notifyStep(text);
+          else if (page && page.notifyUser) res = { desktop: !!(await page.notifyUser(text)), quiet: false, reason: '' };
+          else if (page && typeof page.emitNotice === 'function') res = await page.emitNotice({ category: 'automation', text: text });
+        } catch (e) { res = null; }
+        let note = '';
+        if (!res) note = '（通知未发出：守护进程未连接）';
+        else if (res.reason === 'disabled') note = '（通知总开关已关闭，未发送）';
+        else if (res.reason === 'event-off') note = '（自动化通知已在事件开关中关闭，未发送）';
+        else if (res.quiet) note = '（免打扰时段，仅记入面板通知）';
+        else if (!res.desktop) note = '（桌面通知不可用，已记入面板通知）';
+        else if (res.reason === 'empty') note = '（通知内容为空）';
+        return '通知：' + text + note;
       }
       case 'webhook': {
         let u;
@@ -850,6 +859,10 @@ class AutomationEngine {
     try {
       const d = this.getDaemon();
       if (d && typeof d.afterAutomationRun === 'function') d.afterAutomationRun();
+      // v1.9.7：自动化任务失败通知（受通知中心总开关/免打扰时段/automation 事件开关控制）
+      if (!ok && d && typeof d.emitNotice === 'function') {
+        d.emitNotice({ category: 'automation', text: '自动化任务「' + task.name + '」失败：' + String(lastErr || summary || '未知错误').slice(0, 100), key: 'task-fail:' + task.id, throttleMs: 30000 }).catch(function () {});
+      }
     } catch (e) { /* ignore */ }
     if (task.trigger && task.trigger.type !== 'manual' && task.trigger.type !== 'event' && task.enabled) {
       store.update(function (db) {

@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.6';
+const VERSION = '1.9.7';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.6';
+  var VERSION = '1.9.7';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -339,6 +339,8 @@ function pageSide(cfg) {
     '.dd-fab{position:relative;width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));box-shadow:var(--dd-fab-shadow);display:flex;align-items:center;justify-content:center;padding:0;transition:background .2s,box-shadow .2s;}',
     '.dd-fab-dot{position:absolute;right:1px;bottom:1px;width:10px;height:10px;border-radius:50%;background:var(--dd-dim);border:2px solid var(--dd-bg);box-sizing:border-box;}',
     '.dd-fab-badge{display:none;position:absolute;right:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-warn);color:#2a1a00;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
+    '.dd-fab-n{display:none;position:absolute;left:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-accent);color:#04221c;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
+    '.dd-fab.has-notice .dd-fab-n{display:block;}',
     '.dd-fab.run .dd-fab-dot{background:var(--dd-ok);animation:ddPulse 1.4s ease-out infinite;}',
     '.dd-fab.warn .dd-fab-dot{background:var(--dd-warn);}',
     '.dd-fab.warn .dd-fab-badge{display:block;}',
@@ -2367,7 +2369,7 @@ function pageSide(cfg) {
   fab.setAttribute('title', '豆Flow · 点击展开面板');
   fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
   fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>' +
-    '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span>';
+    '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span><span class="dd-fab-n">0</span>';
   dom.fab = fab;
 
   wrap.appendChild(panel);
@@ -2540,6 +2542,7 @@ function pageSide(cfg) {
     if (!dom.headPills) return;
     var uac = uacInfo();
     var tasks = taskCount();
+    var unreadNotices = Number((remote && remote.notifications && remote.notifications.unread) || 0);
     var dg = (remote && remote.doubao) || {};
     var online = isOnline();
     var pills = '';
@@ -2585,6 +2588,10 @@ function pageSide(cfg) {
     } else if (uac.pending) {
       alertHtml = L('检测到 Windows 管理员弹窗（UAC），请手动点「是」；不影响自动授权，已暂停关机倒计时。', 'Windows UAC prompt detected: please click Yes manually; auto-allow keeps running and power countdown is paused.');
       cls = 'warn';
+    } else if (unreadNotices > 0) {
+      alertHtml = L('有 ', 'You have ') + unreadNotices + L(' 条未读通知', ' unread notification(s)') + ' · ' +
+        '<button class="dd-alert-cancel" data-act="notify-read-all">' + L('全部已读', 'Mark all read') + '</button>';
+      cls = 'warn';
     }
     if (dom.alertBar) {
       dom.alertBar.className = 'dd-alert' + (alertHtml ? ' show ' + cls : '') + (sd.scheduled ? ' dd-power-alert' : '');
@@ -2599,16 +2606,23 @@ function pageSide(cfg) {
     var uac = uacInfo();
     var tasks = taskCount();
     var online = isOnline();
+    var unread = Number((remote && remote.notifications && remote.notifications.unread) || 0);
     f.classList.toggle('offline', !online);
     f.classList.toggle('run', online && tasks > 0 && !uac.pending);
     f.classList.toggle('warn', online && uac.pending);
+    // v1.9.7：通知降级通道——未读通知在悬浮球左上角显示数量角标
+    f.classList.toggle('has-notice', online && unread > 0);
+    var nb = f.querySelector ? f.querySelector('.dd-fab-n') : null;
+    if (nb) nb.textContent = unread > 99 ? '99+' : String(unread);
     var tip = '豆Flow · 点击展开面板';
     if (!online) tip = L('豆Flow · 本地服务离线', 'DBFlow · local API offline');
     else if (uac.pending) tip = L('豆Flow · 请手动确认 Windows 管理员弹窗（UAC）', 'DBFlow · please confirm the Windows UAC prompt manually');
     else if (tasks > 0) tip = L('豆Flow · 任务运行中 ×' + tasks, 'DBFlow · ' + tasks + ' task(s) running');
+    else if (unread > 0) tip = L('豆Flow · ' + unread + ' 条未读通知', 'DBFlow · ' + unread + ' unread notification(s)');
     else if (state.running || state.master) tip = L('豆Flow · 增强运行中', 'DBFlow · enhancement active');
+    if (unread > 0 && tip.indexOf('未读') === -1 && online) tip += L(' · ' + unread + ' 条未读通知', ' · ' + unread + ' unread');
     f.setAttribute('title', tip);
-    wrap.classList.toggle('dd-active', online && (uac.pending || tasks > 0 || !!state.master));
+    wrap.classList.toggle('dd-active', online && (uac.pending || tasks > 0 || !!state.master || unread > 0));
   }
 
   function renderTabs() {
@@ -2707,6 +2721,7 @@ function pageSide(cfg) {
     body.__ddBound = true;
     body.addEventListener('click', onBodyClick);
     body.addEventListener('change', onBodyChange);
+    if (dom.alertBar) dom.alertBar.addEventListener('click', onBodyClick);
   }
 
   function sw(act, checked, attrs) {
@@ -2857,6 +2872,31 @@ function pageSide(cfg) {
       '<div class="dd-scard-d" data-k="account-detail">' + esc(ahDesc || L('尚未检测', 'Not checked yet')) + '</div></div>';
     h += '</div>';
 
+    // v1.9.7 通知中心：未读 / 免打扰时段状态 + 最近 2 条通知（面板提示；桌面通知失败时的降级通道）
+    var ntf = remote.notify || {};
+    var nts = remote.notifications || {};
+    var nUnread = Number(nts.unread) || 0;
+    var nItems = nts.items || [];
+    var nDesc;
+    if (ntf.enabled === false) nDesc = L('通知总开关已关闭：不弹桌面通知也不记录。', 'Notifications are off: no desktop alerts and nothing recorded.');
+    else if (nts.quietActive) nDesc = L('当前处于免打扰时段：只记入面板，不弹桌面通知（UAC / 登录失效等紧急提醒除外）。', 'Quiet hours active: recorded here only, no desktop popup (except urgent UAC / login alerts).');
+    else nDesc = L('桌面通知优先；不可用时降级为悬浮球角标与这里的面板提示。', 'Desktop notifications first; falls back to the floating badge and this panel list.');
+    h += '<div class="dd-card" data-el="home-notify">' +
+      '<div class="dd-row"><div class="dd-col">' +
+      '<div class="dd-label">' + L('通知中心', 'Notifications') + (nUnread > 0 ? ' · ' + L('未读 ', 'unread ') + nUnread : '') + (ntf.enabled === false ? ' · ' + L('已关闭', 'off') : '') + '</div>' +
+      '<div class="dd-desc">' + nDesc + '</div></div>' +
+      '<div class="dd-item-acts">' + (nUnread > 0 ? '<button class="dd-btn dd-sm" data-act="notify-read-all">' + L('全部已读', 'Mark read') + '</button>' : '') +
+      '<button class="dd-btn dd-sm" data-act="home-notify">' + L('通知设置', 'Settings') + '</button></div></div>';
+    if (nItems.length) {
+      nItems.slice(0, 2).forEach(function (n) {
+        h += '<div class="dd-item" data-notify-id="' + esc(n.id) + '"><div class="dd-col"><div class="dd-item-title">' + esc(String(n.text || '').slice(0, 90)) + '</div>' +
+          '<div class="dd-item-sub">' + fmtTime(n.at) + (n.quiet ? ' · ' + L('免打扰时段', 'quiet hours') : (n.desktop ? ' · ' + L('桌面通知', 'desktop') : ' · ' + L('面板通知', 'panel'))) + (n.read ? ' · ' + L('已读', 'read') : '') + '</div></div></div>';
+      });
+    } else {
+      h += '<div class="dd-empty">' + L('暂无通知', 'No notifications') + '</div>';
+    }
+    h += '</div>';
+
     // v1.9.4 多会话待确认队列：列出侧边栏里等授权的会话（可能不在当前会话），一键前往；自动切换策略在「运行」页
     var pq = scanPendingQueue({ expand: true });
     h += '<div class="dd-card" data-el="home-pending-queue"><div class="dd-row"><div class="dd-col">' +
@@ -2916,7 +2956,7 @@ function pageSide(cfg) {
     h += actBtn('home-toggle-auto', (state.master ? L('关闭自动授权', 'Disable auto-allow') : L('开启自动授权', 'Enable auto-allow')), 'dd-primary') + ' ';
     if (sd.scheduled) h += actBtn('home-cancel-power', L('取消关机倒计时', 'Cancel power countdown'), 'dd-danger') + ' ';
     h += actBtn('home-audit', L('审计', 'Audit')) + ' ' + actBtn('home-calibrate', L('自检', 'Self-check')) + ' ' +
-      actBtn('home-guard-selftest', L('自愈自检', 'Healing test')) + '</div>';
+      actBtn('home-guard-selftest', L('自愈自检', 'Healing test')) + ' ' + actBtn('home-notify', L('通知设置', 'Notifications')) + '</div>';
 
     // 最近事件
     h += '<div class="dd-sec">' + L('最近事件', 'Recent events') + '</div>';
@@ -3476,6 +3516,48 @@ function pageSide(cfg) {
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('经典九标签导航', 'Classic 9-tab navigation') + '</div><div class="dd-desc">' + L('回退到 v1.7 的九标签布局；关闭则使用五组导航（首页 / 运行 / 资产 / 自动化 / 系统）', 'Fall back to the v1.7 nine-tab layout; off uses 5 groups (Home / Run / Assets / Automation / System)') + '</div></div>' + sw('ui-classic', !!ui.classic) + '</div></div>';
     h += '<div class="dd-sec">' + L('语言', 'Language') + '</div>';
     h += '<div class="dd-chips"><button class="dd-chip' + (ui.lang !== 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="zh">中文</button><button class="dd-chip' + (ui.lang === 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="en">English</button></div>';
+    h += '<div class="dd-sec">' + L('通知与免打扰时段', 'Notifications & quiet hours') + '</div>';
+    var ncfg = remote.notify || {};
+    var nst = remote.notifications || {};
+    var nev = ncfg.events || {};
+    h += '<div class="dd-card" data-el="notify-config">';
+    h += '<div class="dd-desc">' + L('优先用页面桌面通知提醒；不可用时自动降级为悬浮球角标与面板通知列表，不阻塞任何流程。免打扰时段内只记入面板、不弹桌面通知（UAC / 登录失效等紧急提醒仍会提示）。', 'Uses page desktop notifications first; when unavailable it falls back to the floating badge and this panel list. During quiet hours notices are recorded here only — urgent UAC / login alerts still notify.') + '</div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('通知总开关', 'Notifications') + '</div><div class="dd-desc">' + L('关闭后不弹桌面通知，也不记录面板通知（事件审计不受影响）', 'Off: no desktop popups and no panel notices (audit log is unaffected)') + '</div></div>' +
+      sw('notify-toggle', ncfg.enabled !== false, ' data-key="enabled"') + '</div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('桌面通知', 'Desktop notifications') + '</div><div class="dd-desc">' + L('尝试调用页面 Notification；关闭或不可用则只记入面板', 'Try the page Notification API; off or unavailable falls back to the panel') + '</div></div>' +
+      sw('notify-toggle', ncfg.desktop !== false, ' data-key="desktop"') + '</div>';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('免打扰时段', 'Quiet hours') + '</div><div class="dd-desc">' + L('时段内静音桌面通知，仅记入面板（支持跨零点，起止相同视为不生效）', 'Silence desktop popups during this window, record to the panel only (cross-midnight ok; equal start/end = off)') + '</div></div>' +
+      sw('notify-toggle', !!ncfg.quietEnabled, ' data-key="quietEnabled"') + '</div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><span class="dd-desc" style="flex:1">' + L('开始 / 结束（HH:MM）', 'Start / end (HH:MM)') + '</span>' +
+      '<input class="dd-inp" id="dd-notify-qs" type="time" value="' + esc(String(ncfg.quietStart || '22:00')) + '" style="width:104px;margin-top:0">' +
+      '<input class="dd-inp" id="dd-notify-qe" type="time" value="' + esc(String(ncfg.quietEnd || '08:00')) + '" style="width:104px;margin-top:0">' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="notify-save">' + L('保存', 'Save') + '</button></div>';
+    h += '<div class="dd-row" style="margin-top:8px"><div class="dd-col"><div class="dd-label">' + L('通知事件', 'Events') + '</div><div class="dd-desc">' + L('选择哪些事件产生通知', 'Choose which events notify') + '</div></div></div>';
+    [
+      ['login', '登录失效', 'Login expired'],
+      ['uac', 'UAC 待人工确认', 'UAC pending'],
+      ['missed', '授权漏检 / 放行失败', 'Auth missed / failed'],
+      ['power', '关机未生效', 'Power failed'],
+      ['automation', '自动化失败与 notify 步骤', 'Automation failures & notify step']
+    ].forEach(function (ev) {
+      h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L(ev[1], ev[2]) + '</div></div>' +
+        sw('notify-event', nev[ev[0]] !== false, ' data-cat="' + ev[0] + '"') + '</div>';
+    });
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-notify-test" placeholder="' + L('测试通知内容（留空用默认）', 'Test notification text (optional)') + '" style="margin-top:0">' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="notify-test">' + L('发送测试通知', 'Send test') + '</button></div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-sm" data-act="notify-read-all">' + L('全部已读', 'Mark all read') + '</button>' +
+      '<button class="dd-btn dd-sm" data-act="notify-clear">' + L('清空通知', 'Clear') + '</button></div>';
+    h += '<div class="dd-stats" data-el="notify-state">' + L('未读 ', 'unread ') + (Number(nst.unread) || 0) + ' · ' +
+      (nst.quietActive ? L('免打扰时段生效中', 'quiet hours active') : L('当前未在免打扰时段', 'not in quiet hours')) +
+      (ncfg.enabled === false ? ' · ' + L('通知已关闭', 'notifications off') : '') + '</div>';
+    var nList = nst.items || [];
+    if (!nList.length) h += '<div class="dd-empty">' + L('暂无通知记录', 'No notifications yet') + '</div>';
+    nList.slice(0, 12).forEach(function (n) {
+      h += '<div class="dd-item" data-notify-id="' + esc(n.id) + '"><div class="dd-col"><div class="dd-item-title">' + esc(String(n.text || '').slice(0, 120)) + '</div>' +
+        '<div class="dd-item-sub">' + fmtDate(n.at) + ' · ' + (n.quiet ? L('免打扰时段', 'quiet hours') : (n.desktop ? L('桌面通知', 'desktop') : L('面板通知', 'panel'))) + (n.read ? ' · ' + L('已读', 'read') : '') + '</div></div>' +
+        (n.read ? '' : '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="notify-read" data-id="' + esc(n.id) + '">' + L('已读', 'Read') + '</button></div>') + '</div>';
+    });
+    h += '</div>';
     h += '<div class="dd-sec">' + L('本地接口', 'Local API') + '</div><div class="dd-pre">' + esc(API_BASE) + '</div>';
     h += '<div class="dd-sec">' + L('诊断', 'Diagnostics') + '</div>';
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('记录本机诊断日志', 'Local diagnostics') + '</div><div class="dd-desc">' + L('只写本地文件，默认开启', 'Local files only, on by default') + '</div></div>' + sw('set-diag', c.diagnostics !== false) + '</div></div>';
@@ -3580,6 +3662,14 @@ function pageSide(cfg) {
       var key = el.getAttribute('data-key');
       var patch = {}; patch[key] = !!el.checked;
       api('POST', '/api/enhance', { patch: patch }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'notify-toggle') {
+      var nk = el.getAttribute('data-key');
+      var np = {}; np[nk] = !!el.checked;
+      api('POST', '/api/notify', { action: 'config', patch: np }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'notify-event') {
+      var nec = el.getAttribute('data-cat');
+      var nevPatch = {}; nevPatch[nec] = !!el.checked;
+      api('POST', '/api/notify', { action: 'config', patch: { events: nevPatch } }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'th-takeover') {
       api('POST', '/api/theme', { takeOver: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-prevent') {
@@ -3890,6 +3980,47 @@ function pageSide(cfg) {
       return;
     }
 
+    if (act === 'notify-save') {
+      var qsIn = body.querySelector('#dd-notify-qs');
+      var qeIn = body.querySelector('#dd-notify-qe');
+      var qs = qsIn ? String(qsIn.value || '').trim() : '';
+      var qe = qeIn ? String(qeIn.value || '').trim() : '';
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(qs) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(qe)) {
+        toast(L('时间格式应为 HH:MM（例如 22:00 / 08:00）', 'Use HH:MM, e.g. 22:00 / 08:00'));
+        return;
+      }
+      api('POST', '/api/notify', { action: 'config', patch: { quietStart: qs, quietEnd: qe } }).then(function () {
+        toast(L('已保存免打扰时段', 'Quiet hours saved'));
+        refresh();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'notify-test') {
+      var nInp = body.querySelector('#dd-notify-test');
+      var nTxt = nInp ? String(nInp.value || '').trim() : '';
+      api('POST', '/api/notify', { action: 'test', text: nTxt }).then(function (r) {
+        if (r && r.reason === 'disabled') toast(L('通知总开关已关闭，未发送', 'Notifications are off — not sent'));
+        else if (r && r.reason === 'event-off') toast(L('「自动化」通知事件已关闭，未发送', 'Automation event alerts are off — not sent'));
+        else if (r && r.quiet) toast(L('免打扰时段生效中：仅记入面板，不弹桌面通知', 'Quiet hours active: recorded in panel only'));
+        else if (r && r.desktop) toast(L('已发送桌面通知', 'Desktop notification sent'));
+        else toast(L('桌面通知不可用：已降级记入面板与悬浮球角标', 'Desktop unavailable: fell back to panel + fab badge'));
+        refresh();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'notify-read') {
+      api('POST', '/api/notify', { action: 'read', id: id }).then(function () { refresh(); }).catch(fail);
+      return;
+    }
+    if (act === 'notify-read-all') {
+      api('POST', '/api/notify', { action: 'read' }).then(function () { toast(L('通知已全部标为已读', 'All notifications marked read')); refresh(); }).catch(fail);
+      return;
+    }
+    if (act === 'notify-clear') {
+      api('POST', '/api/notify', { action: 'clear' }).then(function () { toast(L('通知列表已清空', 'Notifications cleared')); refresh(); }).catch(fail);
+      return;
+    }
+    if (act === 'home-notify') { ui.tab = 'settings'; renderTabs(); renderHead(); renderActive(); return; }
     if (act === 'queue-jump') {
       var qh = el.getAttribute('data-href') || '';
       if (openPendingChat(qh)) {
