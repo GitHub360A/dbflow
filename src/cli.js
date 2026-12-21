@@ -13,6 +13,30 @@ const VERSION = pkg.version;
 const DEFAULT_PORT = Number(process.env.DBFLOW_CDP_PORT || 9222);
 const VALID_RULES = ['outsideWrite', 'commands', 'bulkDelete', 'systemTools', 'autoApprove'];
 
+/**
+ * v1.10.1：看门狗重新拉起守护时 stdio: 'ignore'（继承 fd 会让子进程偶发以退出码 5 静默结束），
+ * 通过环境变量 DBFLOW_LOG_FILE 把本进程 stdout/stderr 同步旁路追加到启动日志（launcher.log），重启后的日志不断档。
+ */
+function installLogTee(file) {
+  if (!file) return;
+  const append = function (chunk) {
+    try {
+      const s = typeof chunk === 'string' ? chunk : (Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk));
+      fs.appendFileSync(file, s);
+    } catch (e) { /* 日志旁路失败不影响主流程 */ }
+  };
+  ['stdout', 'stderr'].forEach(function (name) {
+    const stream = process[name];
+    if (!stream || typeof stream.write !== 'function') return;
+    const orig = stream.write.bind(stream);
+    stream.write = function (chunk, enc, cb) {
+      append(chunk);
+      try { return orig(chunk, enc, cb); } catch (e) { return true; }
+    };
+  });
+}
+installLogTee(process.env.DBFLOW_LOG_FILE);
+
 function parseArgs(argv) {
   const out = { _: [], flags: {} };
   for (let i = 0; i < argv.length; i++) {
@@ -129,7 +153,22 @@ function runDaemon(port, flags) {
   console.log('      在豆包右下角点击机器人按钮可打开面板手动开启或调整；关闭用 dbflow set all off。');
   console.log('审计日志：' + path.join(AUDIT_DIR, 'no-disturb.jsonl'));
   console.log('');
-  daemon.start().catch(function (e) { console.log('[启动] 异常: ' + e.message); });
+  // v1.10.1：独立看门狗（detached，隐藏窗口）——守护进程意外消失且非正常停止时自动拉起并记日志
+  const spawnWatchdog = function () {
+    try {
+      const wd = path.join(__dirname, 'watchdog.js');
+      if (!fs.existsSync(wd)) return;
+      const child = spawn(process.execPath, [wd, '--home', store.HOME, '--api', String(daemon.apiPort || 47832)], {
+        cwd: path.join(__dirname, '..'),
+        detached: true,
+        windowsHide: true,
+        stdio: 'ignore',
+        env: Object.assign({}, process.env, { DBFLOW_HOME: store.HOME })
+      });
+      child.unref();
+    } catch (e) { /* 看门狗拉起失败不影响守护进程本身 */ }
+  };
+  daemon.start().then(spawnWatchdog).catch(function (e) { console.log('[启动] 异常: ' + e.message); });
 
   const bye = function () {
     console.log('\n[退出] 守护进程已停止（豆包客户端保持运行）');
@@ -142,6 +181,15 @@ function runDaemon(port, flags) {
   };
   process.on('SIGINT', bye);
   process.on('SIGTERM', bye);
+  // v1.10.1：守护进程异常/崩溃时把栈写进日志（launcher.log），方便事后定位「本地服务未连接」原因；不再静默退出
+  process.on('uncaughtException', function (e) {
+    try { console.log('[崩溃] 守护进程未捕获异常: ' + (e && e.stack ? e.stack : e)); } catch (x) { /* ignore */ }
+    try { if (daemon && daemon.audit) daemon.audit({ type: 'daemon-crash', error: String((e && e.message) || e).slice(0, 200) }); } catch (x) { /* ignore */ }
+    setTimeout(function () { process.exit(1); }, 80);
+  });
+  process.on('unhandledRejection', function (e) {
+    try { console.log('[异常] 守护进程未处理的 Promise 拒绝: ' + (e && e.stack ? e.stack : e)); } catch (x) { /* ignore */ }
+  });
   return daemon;
 }
 

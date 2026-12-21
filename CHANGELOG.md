@@ -2,6 +2,14 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.1 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **修复：长任务超过 1 小时不再被误判停更重载**：新增 `parseElapsedSec()` 统一解析「已处理 X 小时 Y 分 Z 秒 / Y 分 Z 秒 / Z 秒」（支持 小时 / 时 / 分钟 / 分 / 秒 单位），`liveElapsedTicking()` 改用它——真机任务累计处理时间过 1 小时后文案带「小时」，v1.10.0 只认「X 分 Y 秒」导致 `liveTicking=false`、240 秒后误触发 `page-resync` 重载正在跑任务的页面；进展指纹 `pageProgressSig()` 改为把「已处理 / 共用时 / 用时」后的整段计时（含小时）统一归一为 `#`。
+- **守护进程异常留痕**：`cli.js` 启动守护后注册 `uncaughtException`（把 `[崩溃]` 栈写入 `launcher.log`、记 `daemon-crash` 审计后退出）与 `unhandledRejection`（写 `[异常]` 栈），便于事后定位「本地服务未连接」。
+- **守护进程看门狗**：新增 `src/watchdog.js`（`cli.js` 在守护就绪后以 detached 进程拉起，每 4 秒检查 `daemon.json` PID 与 `/api/health`）；连续两次确认进程不在且健康不通即判定意外消失并自动 `node bin/dbflow.js start` 重新拉起，写 `[看门狗]` 日志；正常停止（`daemon.json` 删除）或被新守护接管时自动退出；10 分钟内最多 4 次，避免持续崩溃无限循环。解决「本地服务未连接」只能手动重启的问题。 看门狗以 `stdio: ignore` 拉起新守护，新守护按 `DBFLOW_LOG_FILE` 旁路追加 `launcher.log`（`installLogTee`），重启后日志不断档。
+- **测试**：`test/test-v110.js` 增至 8 项全部通过（新增 [G] 小时级计时解析与指纹归一、[H] 看门狗决策与崩溃留痕）；全量端到端 **204 项全部通过**（第 25 组新增「1 小时 2 分 3 秒 → 4 秒」计时递增识别与指纹稳定性）；分版本回归 11 组 105 项全部通过。
+- **包**：`DBFlow-Portable-1.10.1.zip`，35,664,391 字节，SHA-256 `aafb554600862defd889abe51f1ddcb6cdaab5e5a98c7f8ce3004c6ebd58c15e`。
+
 ## v1.10.0 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **停更自愈防误触发**：页面侧 `autoEnhanceTick` 新增 `liveTicking`（「已处理 X 分 Y 秒」计时递增中）与 `currentBusy`（当前会话自身是否在运行）；守护侧 `shouldResyncPage` 增守卫——计时器还在走（长任务静默段）绝不重载，运行的是别的会话（当前页空闲）也不重载，字段缺失按旧行为；真正停更仍照旧重载恢复。

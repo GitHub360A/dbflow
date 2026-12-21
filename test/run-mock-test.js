@@ -142,6 +142,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
   const chrome = spawn(chromium, [
     '--headless=new', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
+    // 防止后台标签/隐藏页面被 headless 浏览器节流导致 CDP evaluate 偶发超时（第 15 组后台页面用例需要页面 visibilityState=hidden 但脚本仍可正常评估）
+    '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
     '--window-size=1280,900',
     '--remote-debugging-port=' + PORT,
     '--user-data-dir=' + PROFILE,
@@ -181,7 +183,19 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     if (!res.ok) { const e = new Error(data.error || ('HTTP ' + res.status)); e.status = res.status; throw e; }
     return data;
   }
-  async function page(expr) { return await cdp.evaluate(expr); }
+  // headless 模拟浏览器在页面重载 / 切后台瞬间偶发 Runtime.evaluate 超时或连接瞬断：短暂等待后重试，避免环境抖动误伤断言
+  async function page(expr) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { return await cdp.evaluate(expr); } catch (e) {
+        lastErr = e;
+        const msg = String((e && e.message) || '');
+        if (!/CDP 调用超时|CDP 连接已关闭|CDP 未连接|WebSocket/i.test(msg)) throw e;
+        await sleep(500);
+      }
+    }
+    throw lastErr;
+  }
 
   async function waitInjected() {
     await waitFor(async function () {
@@ -2602,6 +2616,24 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(tickRun.liveTicking === true && tickRun.currentBusy === true, '计时递增时应 liveTicking=true currentBusy=true: ' + JSON.stringify(tickRun).slice(0, 220));
     ok('当前会话计时递增：liveTicking=true、currentBusy=true（长任务静默段不会被判停更重载）');
     await page('(function(){var d=document.getElementById("e2e-timer-msg2");if(d)d.remove();return true;})()');
+    await page('window.__DBFLOW__.autoEnhanceTick(0); true');
+
+    // 25e. v1.10.1 真机修复：「已处理 X 小时 Y 分 Z 秒」超过 1 小时后的计时写法也要识别递增；仅计时变化时进展指纹不变
+    await page('(function(){var t=document.getElementById("transcript");var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="长任务";t.appendChild(u);var d=document.createElement("div");d.className="message-item";d.id="e2e-timer-hour";d.setAttribute("data-message-role","assistant");d.textContent="已处理 1 小时 2 分 3 秒 正在执行";t.appendChild(d);return true;})()');
+    const tickH0 = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(tickH0.liveTicking === false, '首次出现计时为基线（尚未递增）: ' + JSON.stringify(tickH0).slice(0, 200));
+    assert(typeof tickH0.progress === 'string' && tickH0.progress.indexOf(':') > 0, '应产出进展指纹 len:hash: ' + JSON.stringify(tickH0.progress));
+    await sleep(320);
+    await page('(function(){var d=document.getElementById("e2e-timer-hour");d.textContent="已处理 1 小时 2 分 4 秒 正在执行";return true;})()');
+    const tickH1 = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(tickH1.liveTicking === true && tickH1.currentBusy === true && tickH1.running === true, '「1 小时 2 分 3 秒→4 秒」递增应 liveTicking=true / currentBusy=true: ' + JSON.stringify(tickH1).slice(0, 240));
+    assert(tickH1.progress === tickH0.progress, '仅计时变化时进展指纹应保持稳定（' + tickH0.progress + ' vs ' + tickH1.progress + '）');
+    await page('(function(){var d=document.getElementById("e2e-timer-hour");d.textContent="已处理 1 小时 2 分 4 秒 正在执行 新步骤";return true;})()');
+    const tickH2 = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(tickH2.progress !== tickH1.progress, '内容变化时进展指纹应改变: ' + tickH1.progress + ' vs ' + tickH2.progress);
+    ok('长任务计时超过 1 小时（已处理 X 小时 Y 分 Z 秒）仍识别为运行中，进展指纹剔除整段计时且内容变化会更新');
+    await page('(function(){var d=document.getElementById("e2e-timer-hour");if(d)d.remove();return true;})()');
+    await page('window.__DBFLOW__.autoEnhanceTick(0); true');
 
     // 25d. 事件驱动页面增强：移除输入框增强条后由 DOM 变更回调（去抖 220ms）迅速挂回，不等 2000ms 兜底心跳
     await api('POST', '/api/enhance', { patch: { stagedPrompt: true, quickPhrases: true } });
@@ -2684,6 +2716,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     console.error(err.stack);
     console.error('--- daemon 日志（末尾 20 条）---');
     logs.slice(-20).forEach(function (l) { console.error('  ' + l); });
+    const keyLogs = logs.filter(function (l) { return /自动追问|自动续接|页面自愈|重载|看门狗|崩溃|注入\]/.test(l); });
+    if (keyLogs.length) {
+      console.error('--- 关键日志（自动追问 / 续接 / 自愈 / 看门狗）---');
+      keyLogs.slice(-40).forEach(function (l) { console.error('  ' + l); });
+    }
     process.exit(1);
   }
 })();

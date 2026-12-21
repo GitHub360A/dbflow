@@ -1,4 +1,4 @@
-// v1.10.0 针对性测试：版本单一来源 · 停更自愈防误触发（liveTicking/currentBusy）· 自适应轮询 · 事件驱动页面增强 · 关闭日志
+// v1.10 针对性测试：版本单一来源 · 停更自愈防误触发（liveTicking/currentBusy）· 自适应轮询 · 事件驱动页面增强 · 关闭日志 · 悬浮球可拖动 · 小时级计时识别（v1.10.1）
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -99,6 +99,39 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   assert(injectOut.includes('function placePanel') && injectOut.includes('fab-reset'), '应有面板越界夹紧与设置页「还原位置」入口');
   assert(injectOut.includes('cursor:grab') && injectOut.includes('touch-action:none'), '悬浮球光标与触控样式应为可拖动');
   ok('注入脚本：悬浮球指针拖动 + localStorage 位置记忆 + 面板越界夹紧 + 设置页还原入口，且 teardown 解绑监听');
+
+  console.log('\n[G] 小时级计时识别（v1.10.1 真机修复：超过 1 小时的「已处理 X 小时 Y 分 Z 秒」）');
+  assert(injectOut.includes('function parseElapsedSec'), '注入脚本应提供 parseElapsedSec 统一解析计时文案');
+  assert(injectOut.includes("已处理\\s*((?:\\d+\\s*(?:小时|时|分钟|分|秒)\\s*)+)"), '计时解析应同时支持 小时/时/分钟/分/秒 单位');
+  assert(injectOut.includes("u === '小时' || u === '时'"), '小时应换算为 3600 秒');
+  assert(injectOut.includes("(已处理|共用时|用时)") && injectOut.includes('(?:小时|时|分钟|分|秒)'), '进展指纹应把含小时的整段计时归一剔除');
+  assert(dSrc.includes('liveTicking: pageTk.liveTicking === true'), '守护进程应把 liveTicking 传给停更自愈判定');
+  ok('注入脚本：parseElapsedSec 解析「X 小时 Y 分 Z 秒 / Y 分 Z 秒 / Z 秒」；进展指纹归一剔除整段计时（含小时）');
+
+  console.log('\n[H] 守护进程看门狗（v1.10.1：意外消失自动重启 / 正常停止退出 / 重启次数上限）');
+  const wd = require('../src/watchdog.js');
+  assert.strictEqual(typeof wd.decideWatchdog, 'function', 'watchdog 应导出 decideWatchdog');
+  const winfo = { pid: 1234 };
+  assert.strictEqual(wd.decideWatchdog({ info: null, alive: false, healthOk: false, deadTicks: 5 }), 'exit', 'daemon.json 不在（正常停止）→ 退出');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: true, healthOk: true, deadTicks: 0 }), 'wait', '守护存活且健康 → 等待');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: true, healthOk: false, deadTicks: 0 }), 'wait', '进程还在只是忙 → 不重启');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: true, deadTicks: 3 }), 'wait', '健康接口正常 → 不重启');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 1 }), 'wait', '仅一次失联 → 再观察');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2 }), 'restart', '连续两次失联 → 重启');
+  const nowW = 1000000;
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2, recent: [nowW - 1000, nowW - 2000, nowW - 3000, nowW - 4000], now: nowW }), 'giveup', '10 分钟内已重启 4 次 → 放弃');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2, recent: [nowW - 11 * 60 * 1000], now: nowW }), 'restart', '超过 10 分钟的重启记录不计入上限');
+  const cliSrc = fs.readFileSync(path.join(ROOT, 'src', 'cli.js'), 'utf8');
+  assert(cliSrc.includes('spawnWatchdog') && cliSrc.includes("watchdog.js"), 'cli.js start 应拉起看门狗');
+  assert(cliSrc.includes('uncaughtException') && cliSrc.includes('daemon-crash'), 'cli.js 应记录崩溃栈并写 daemon-crash 审计');
+  const wdSrc = fs.readFileSync(path.join(ROOT, 'src', 'watchdog.js'), 'utf8');
+  assert(wdSrc.includes('[看门狗]') && wdSrc.includes("'bin', 'dbflow.js'"), '看门狗应写日志并重新拉起守护进程');
+  assert(wdSrc.includes("stdio: 'ignore'") && wdSrc.includes('DBFLOW_LOG_FILE') && !wdSrc.includes("'ignore', fd, fd") && !wdSrc.includes("'pipe', 'pipe'"),
+    '看门狗重启守护应用 stdio ignore + DBFLOW_LOG_FILE 日志旁路（继承 fd/管道会让子进程偶发以退出码 5 静默结束）');
+  assert(wdSrc.includes('const waitUp') && wdSrc.includes('attempt <= 3') && wdSrc.includes('正在重试'),
+    '看门狗拉起后应核验新 PID 与健康接口，未起来自动重试（最多 3 次）');
+  assert(cliSrc.includes('installLogTee') && cliSrc.includes('DBFLOW_LOG_FILE'), 'cli.js 应按 DBFLOW_LOG_FILE 旁路追加启动日志（看门狗重启后日志不断档）');
+  ok('看门狗：意外消失（连续 2 次失联）自动重启并记日志；正常停止退出；10 分钟 4 次上限；cli 崩溃留痕');
 
   console.log('\n通过 ' + pass + ' 项 v1.10 针对性测试');
 })().catch(function (e) { console.error('失败: ' + (e && e.stack ? e.stack : e)); process.exit(1); });
