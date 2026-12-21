@@ -86,9 +86,9 @@ function ensure(dir) {
 }
 
 const DEFAULT_MODELS = [
-  { id: 'doubao-seed-1.6', name: '豆包 Seed 1.6', enabled: true, primary: true, note: '通用对话' },
-  { id: 'doubao-seed-1.6-thinking', name: '豆包 Seed 1.6 深度思考', enabled: true, primary: false, note: '深度思考' },
-  { id: 'doubao-seed-1.6-flash', name: '豆包 Seed 1.6 极速', enabled: true, primary: false, note: '快速响应' }
+  { id: 'doubao-seed-1.6', name: '豆包 Seed 1.6', enabled: true, primary: true, backupOrder: 0, tags: ['通用'], note: '通用对话' },
+  { id: 'doubao-seed-1.6-thinking', name: '豆包 Seed 1.6 深度思考', enabled: true, primary: false, backupOrder: 1, tags: ['推理', '长文本'], note: '深度思考' },
+  { id: 'doubao-seed-1.6-flash', name: '豆包 Seed 1.6 极速', enabled: true, primary: false, backupOrder: 2, tags: ['极速', '通用'], note: '快速响应' }
 ];
 
 function today() {
@@ -187,6 +187,12 @@ function mergeDefaults(db) {
   out.resume.skipWords = String(out.resume.skipWords || '').trim().slice(0, 500);
   ['phrases', 'staged', 'models', 'sessions', 'automations'].forEach(function (k) {
     if (!Array.isArray(out[k])) out[k] = d[k];
+  });
+  // v1.9.9 模型资产：旧存档补齐 backupOrder / tags，保证备用链与标签筛选可用
+  if (Array.isArray(out.models)) out.models.forEach(function (m) {
+    if (!m || typeof m !== 'object') return;
+    m.backupOrder = Math.max(0, Math.min(99, Number(m.backupOrder) || 0));
+    if (!Array.isArray(m.tags)) m.tags = [];
   });
   // v1.9.4 待确认队列策略边界（旧数据无字段时取默认值）
   out.enhance.pendingQueueAuto = out.enhance.pendingQueueAuto === true;
