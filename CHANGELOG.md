@@ -2,7 +2,7 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
-## v1.9.3 — 2026-12-21 · DBFlow / 豆Flow / dbflow
+## v1.9.3 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **对外命名**：产品名 **DBFlow**，中文名 **豆Flow**，命令行 / 包名 / 脚本别名 **dbflow**；不再混用其他旧称、代号或缩写。README / 文档标题使用 `DBFlow`，中文介绍首句写「豆Flow（DBFlow）」，历史文档与站点中的旧称字样一并清理；历史安装包全部归档保留（不删除），文件名为 `DBFlow-Portable-<版本>.zip`。
 - **包与入口**：`package.json` 名称改为 `dbflow`、`bin.dbflow → bin/dbflow.js`；CLI 帮助首行「豆Flow（DBFlow）v1.9.3 …」，命令为 `dbflow start|stop|attach|status|set|doctor`；环境变量为 `DBFLOW_*`（`DBFLOW_HOME` / `DBFLOW_CDP_PORT` / `DBFLOW_API_PORT` / `DBFLOW_API_HOST` / `DBFLOW_CDP_HOST` / `DBFLOW_API_BASE` / `DBFLOW_TARGET` / `DBFLOW_LAUNCHER`），不再保留旧前缀。
