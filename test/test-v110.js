@@ -119,7 +119,7 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 1 }), 'wait', '仅一次失联 → 再观察');
   assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2 }), 'restart', '连续两次失联 → 重启');
   const nowW = 1000000;
-  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2, recent: [nowW - 1000, nowW - 2000, nowW - 3000, nowW - 4000], now: nowW }), 'giveup', '10 分钟内已重启 4 次 → 放弃');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2, recent: [nowW - 1000, nowW - 2000, nowW - 3000, nowW - 4000], now: nowW }), 'backoff', '10 分钟内已重启 4 次 → 进入冷却（v1.10.2 不永久放弃）');
   assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2, recent: [nowW - 11 * 60 * 1000], now: nowW }), 'restart', '超过 10 分钟的重启记录不计入上限');
   const cliSrc = fs.readFileSync(path.join(ROOT, 'src', 'cli.js'), 'utf8');
   assert(cliSrc.includes('spawnWatchdog') && cliSrc.includes("watchdog.js"), 'cli.js start 应拉起看门狗');
@@ -132,6 +132,19 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
     '看门狗拉起后应核验新 PID 与健康接口，未起来自动重试（最多 3 次）');
   assert(cliSrc.includes('installLogTee') && cliSrc.includes('DBFLOW_LOG_FILE'), 'cli.js 应按 DBFLOW_LOG_FILE 旁路追加启动日志（看门狗重启后日志不断档）');
   ok('看门狗：意外消失（连续 2 次失联）自动重启并记日志；正常停止退出；10 分钟 4 次上限；cli 崩溃留痕');
+
+  console.log('\n[I] 守护不掉线加固（v1.10.2：EPIPE 不崩溃 / 看门狗永不放弃 / 接口卡死重启 / 看门狗保活 / 交接不空档）');
+  assert(cliSrc.includes("stream.on('error'") && cliSrc.includes('忽略 EPIPE'), 'cli.js 应吞掉 stdout/stderr 的 EPIPE 写管道错误，写日志失败不能让守护进程崩溃');
+  assert(cliSrc.includes('crashHandled') && cliSrc.includes('safeCrashLog') && cliSrc.includes('fs.appendFileSync'), '崩溃日志应直接同步追加 launcher.log 且只处理一次（不依赖已断开的 stdout）');
+  assert(cliSrc.includes('ensureWatchdog') && cliSrc.includes('watchdogPidAlive') && cliSrc.includes('setInterval(ensureWatchdog'), 'cli.js 应周期检查看门狗锁 PID 并在缺失时补拉');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: true, healthOk: false, hangTicks: 5, hangLimit: 12 }), 'wait', '接口短暂无响应（未到阈值）→ 继续观察');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: true, healthOk: false, hangTicks: 12, hangLimit: 12 }), 'restart', '进程在但接口连续无响应达到阈值 → 判定卡死并重启');
+  assert.strictEqual(wd.decideWatchdog({ info: winfo, alive: false, healthOk: false, deadTicks: 2, recent: [nowW - 1000, nowW - 2000, nowW - 3000, nowW - 4000], now: nowW }), 'backoff', '10 分钟内重启达上限 → 进入冷却（不再永久放弃）');
+  assert(wdSrc.includes("dec === 'backoff'") && wdSrc.includes('不会放弃') && wdSrc.includes('await sleep(backoffMs)'), '看门狗达上限应冷却后继续恢复，永不退出放弃');
+  assert(wdSrc.includes('hangTicks') && wdSrc.includes('API 连续'), '看门狗应识别进程存活但接口卡死并写日志');
+  assert(wdSrc.includes('for (let i = 0; i < 12 && !claimed; i++)') && wdSrc.includes('daemonPid'), '看门狗锁竞争应等待交接并写心跳，避免新守护启动时无人看守');
+  assert(wdSrc.includes('守护进程已自动恢复'), '重启成功后看门狗应继续看守新 PID（不交棒空档）');
+  ok('加固：EPIPE 吞错 + 崩溃日志直写一次 + 接口卡死重启 + 冷却永不放弃 + 看门狗保活 + 锁交接等待');
 
   console.log('\n通过 ' + pass + ' 项 v1.10 针对性测试');
 })().catch(function (e) { console.error('失败: ' + (e && e.stack ? e.stack : e)); process.exit(1); });

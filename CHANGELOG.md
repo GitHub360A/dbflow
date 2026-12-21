@@ -2,6 +2,12 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.2 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **守护进程不掉线加固**：① stdout/stderr 写管道关闭（EPIPE）不再导致连环崩溃——`cli.js` 给两个流挂 `error` 监听吞掉 EPIPE，日志旁路失败不抛出；② 崩溃/未处理拒绝日志改为直接 `fs.appendFileSync` 追加 `launcher.log` 并加一次性守卫（不再用可能已断开的 stdout 写日志），仍记 `daemon-crash` 审计后退出交看门狗恢复；③ 看门狗 10 分钟内重启达上限后不再永久放弃，改为进入 60 秒冷却继续自动恢复；④ 看门狗新增「守护 PID 存活但 `/api/health` 连续 45 秒无响应」的接口卡死判定并重启；⑤ 守护进程每 20 秒检查 `logs/watchdog.json` 的看门狗 PID，缺失/被杀时自动补拉；⑥ 看门狗锁竞争等待最多 12 秒交接、写 `daemonPid` 心跳，拉起新守护成功后继续看守不交棒，消除无人看守空档。
+- **测试**：`test/test-v110.js` 增至 9 项全部通过（新增 [I] 守护不掉线加固）；分版本 11 组 106 项、全量端到端 204 项全部通过。
+- **包**：`DBFlow-Portable-1.10.2.zip`，35,665,909 字节，SHA-256 `20fc617dc693fb7a320f8817c27e45dee6bac44e7101fdf52d2cf6d7fca99350`。
+
 ## v1.10.1 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **修复：长任务超过 1 小时不再被误判停更重载**：新增 `parseElapsedSec()` 统一解析「已处理 X 小时 Y 分 Z 秒 / Y 分 Z 秒 / Z 秒」（支持 小时 / 时 / 分钟 / 分 / 秒 单位），`liveElapsedTicking()` 改用它——真机任务累计处理时间过 1 小时后文案带「小时」，v1.10.0 只认「X 分 Y 秒」导致 `liveTicking=false`、240 秒后误触发 `page-resync` 重载正在跑任务的页面；进展指纹 `pageProgressSig()` 改为把「已处理 / 共用时 / 用时」后的整段计时（含小时）统一归一为 `#`。
