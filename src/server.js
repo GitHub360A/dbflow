@@ -135,6 +135,169 @@ function accountSummary(a) {
   };
 }
 
+/* ============ v1.9.4 会话资产：搜索 / 标签 / 收藏 / Markdown 导出 ============ */
+
+const SESSION_TAGS_MAX = 12;
+const SESSION_TAG_LEN = 20;
+
+/** 标签归一化：去空白/首尾 #、去重（不区分大小写）、限长限量 */
+function normalizeSessionTags(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  const seen = {};
+  for (const raw of list) {
+    const t = String(raw == null ? '' : raw).replace(/^#+/, '').replace(/\s+/g, ' ').trim().slice(0, SESSION_TAG_LEN);
+    if (!t) continue;
+    const k = t.toLowerCase();
+    if (seen[k]) continue;
+    seen[k] = true;
+    out.push(t);
+    if (out.length >= SESSION_TAGS_MAX) break;
+  }
+  return out;
+}
+
+function sessionSummary(s) {
+  return {
+    id: s.id, title: s.title, account: s.account || '', updatedAt: s.updatedAt || 0,
+    count: (s.messages || []).length,
+    tags: Array.isArray(s.tags) ? s.tags : [],
+    favorite: s.favorite === true
+  };
+}
+
+function allSessionTags(list) {
+  const out = [];
+  const seen = {};
+  (list || []).forEach(function (s) {
+    (Array.isArray(s.tags) ? s.tags : []).forEach(function (t) {
+      const k = String(t).toLowerCase();
+      if (!seen[k]) { seen[k] = true; out.push(t); }
+    });
+  });
+  return out;
+}
+
+/** 搜索条件：q 按空白拆成多个关键词，需全部命中（标题 / 标签 / 账号 / 消息正文，不区分大小写） */
+function sessionQueryNeedles(q) {
+  return String(q == null ? '' : q).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+}
+
+function sessionMatches(s, q, tag, favOnly) {
+  if (favOnly && s.favorite !== true) return false;
+  if (tag) {
+    const tl = String(tag).toLowerCase();
+    if (!(Array.isArray(s.tags) ? s.tags : []).some(function (t) { return String(t).toLowerCase() === tl; })) return false;
+  }
+  const needles = sessionQueryNeedles(q);
+  if (!needles.length) return true;
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  const hay = [s.title || '', (Array.isArray(s.tags) ? s.tags : []).join(' '), s.account || '']
+    .concat(msgs.map(function (m) { return String(m && m.text != null ? m.text : ''); }))
+    .join('\n').toLowerCase();
+  return needles.every(function (n) { return hay.indexOf(n) !== -1; });
+}
+
+/** 命中消息数（每条消息需包含全部关键词） */
+function sessionMatchCount(s, q) {
+  const needles = sessionQueryNeedles(q);
+  if (!needles.length) return 0;
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  let n = 0;
+  for (const m of msgs) {
+    const t = String(m && m.text != null ? m.text : '').toLowerCase();
+    if (needles.every(function (x) { return t.indexOf(x) !== -1; })) n++;
+  }
+  return n;
+}
+
+/** 正文命中片段（优先展示消息里的命中上下文；标题/标签命中返回标签提示或空） */
+function sessionSnippet(s, q) {
+  const needles = sessionQueryNeedles(q);
+  if (!needles.length) return '';
+  const first = needles[0];
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  for (const m of msgs) {
+    const text = String(m && m.text != null ? m.text : '');
+    const idx = text.toLowerCase().indexOf(first);
+    if (idx === -1) continue;
+    const start = Math.max(0, idx - 24);
+    const end = Math.min(text.length, idx + first.length + 48);
+    return (start > 0 ? '…' : '') + text.slice(start, end).replace(/\s+/g, ' ') + (end < text.length ? '…' : '');
+  }
+  const tags = Array.isArray(s.tags) ? s.tags : [];
+  const hitTag = tags.find(function (t) { return String(t).toLowerCase().indexOf(first) !== -1; });
+  if (hitTag) return '#' + hitTag;
+  if (String(s.title || '').toLowerCase().indexOf(first) !== -1) return '';
+  return '';
+}
+
+function sessionRoleLabel(role) {
+  if (role === 'assistant') return '助手';
+  if (role === 'user') return '我';
+  return String(role || '消息');
+}
+
+/** 单个会话 → Markdown（level=1 标题；批量导出用 level=2） */
+function sessionMarkdown(s, now, level) {
+  const h = '#'.repeat(level || 1);
+  const lines = [];
+  lines.push(h + ' ' + String(s.title || '未命名会话'));
+  lines.push('');
+  lines.push('- 导出时间：' + (now || new Date()).toISOString());
+  if (s.updatedAt) lines.push('- 保存时间：' + new Date(s.updatedAt).toISOString());
+  if (s.account) lines.push('- 账号：' + s.account);
+  if (Array.isArray(s.tags) && s.tags.length) lines.push('- 标签：' + s.tags.join('、'));
+  lines.push('- 收藏：' + (s.favorite ? '是' : '否'));
+  lines.push('- 消息数：' + ((s.messages || []).length));
+  lines.push('');
+  const msgs = Array.isArray(s.messages) ? s.messages : [];
+  if (!msgs.length) {
+    lines.push('> 该会话暂无保存的消息正文（仅同步了标题）。');
+    lines.push('');
+  }
+  msgs.forEach(function (m, i) {
+    lines.push('### ' + (i + 1) + '. ' + sessionRoleLabel(m && m.role));
+    lines.push('');
+    lines.push(String(m && m.text != null ? m.text : ''));
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+
+function safeFilePart(s) {
+  return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\s+/g, ' ').trim().slice(0, 40) || 'session';
+}
+
+/** 批量导出：按给定顺序拼接多个会话，附条件说明 */
+function sessionsBundleMarkdown(list, cond, now) {
+  now = now || new Date();
+  const lines = [];
+  lines.push('# 豆Flow 会话导出');
+  lines.push('');
+  lines.push('- 导出时间：' + now.toISOString());
+  lines.push('- 会话数：' + list.length);
+  const c = [];
+  if (cond && cond.q) c.push('关键词「' + cond.q + '」');
+  if (cond && cond.tag) c.push('标签「' + cond.tag + '」');
+  if (cond && cond.favorite) c.push('仅收藏');
+  if (c.length) lines.push('- 筛选条件：' + c.join(' / '));
+  lines.push('');
+  if (!list.length) {
+    lines.push('> 没有符合条件的会话。');
+    lines.push('');
+    return lines.join('\n');
+  }
+  list.forEach(function (s, i) {
+    lines.push('---');
+    lines.push('');
+    lines.push('<!-- session ' + (i + 1) + ' / ' + list.length + ' -->');
+    lines.push('');
+    lines.push(sessionMarkdown(s, now, 2));
+  });
+  return lines.join('\n');
+}
+
 class ApiServer {
   constructor(opts) {
     opts = opts || {};
@@ -159,9 +322,8 @@ class ApiServer {
       staged: db.staged,
       accounts: accounts.map(accountSummary),
       models: db.models,
-      sessions: db.sessions.map(function (s) {
-        return { id: s.id, title: s.title, account: s.account || '', updatedAt: s.updatedAt, count: (s.messages || []).length };
-      }),
+      sessions: db.sessions.map(sessionSummary),
+      sessionTags: allSessionTags(db.sessions),
       automations: db.automations,
       runtime: {
         runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
@@ -173,6 +335,11 @@ class ApiServer {
           ((this.daemon && this.daemon.pageRunningCount) || 0) + ((this.daemon && this.daemon.pendingConfirmCount) || 0)
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
+      // v1.9.4 多会话待确认队列：守护进程每轮从各页面汇总（只读快照，不含会话正文）
+      pendingQueue: {
+        items: (this.daemon && Array.isArray(this.daemon.pendingQueue)) ? this.daemon.pendingQueue : [],
+        updatedAt: (this.daemon && this.daemon.pendingQueueAt) || 0
+      },
       doubao: this.daemon && this.daemon.doubaoStatus
         ? this.daemon.doubaoStatus()
         : { autoRestart: !!(db.config && db.config.autoRestartDoubao), running: null },
@@ -324,9 +491,27 @@ class ApiServer {
   onEnhance(body) {
     return store.update(function (db) {
       const patch = body.patch && typeof body.patch === 'object' ? body.patch : body;
-      ['autoContinue', 'autoResume', 'crossChatPatrol', 'sessionFork', 'stagedPrompt', 'quickPhrases', 'autoCopyOnSwitch'].forEach(function (k) {
+      ['autoContinue', 'autoResume', 'crossChatPatrol', 'sessionFork', 'stagedPrompt', 'quickPhrases', 'autoCopyOnSwitch', 'pendingQueueAuto'].forEach(function (k) {
         if (typeof patch[k] === 'boolean') db.enhance[k] = patch[k];
       });
+      // v1.9.4 待确认队列自动切换的等待秒数与最短切换间隔（边界：5~600 / 10~3600）
+      const isNumPatch = function (v) {
+        return v !== undefined && v !== null && typeof v !== 'boolean' && !(typeof v === 'string' && v.trim() === '') && Number.isFinite(Number(v));
+      };
+      if (isNumPatch(patch.pendingQueueWaitSec)) {
+        db.enhance.pendingQueueWaitSec = Math.min(600, Math.max(5, Math.floor(Number(patch.pendingQueueWaitSec))));
+      }
+      if (isNumPatch(patch.pendingQueueMinIntervalSec)) {
+        db.enhance.pendingQueueMinIntervalSec = Math.min(3600, Math.max(10, Math.floor(Number(patch.pendingQueueMinIntervalSec))));
+      }
+      // v1.9.4 页面停更自愈：0=关闭；开启时 60~3600 秒
+      if (isNumPatch(patch.resyncStuckSec)) {
+        const rs = Math.min(3600, Math.max(0, Math.floor(Number(patch.resyncStuckSec))));
+        db.enhance.resyncStuckSec = rs > 0 && rs < 60 ? 60 : rs;
+      }
+      if (isNumPatch(patch.resyncCooldownSec)) {
+        db.enhance.resyncCooldownSec = Math.min(7200, Math.max(60, Math.floor(Number(patch.resyncCooldownSec))));
+      }
       // v1.8.3 追问参数与开关同走 /api/enhance，避免新增未鉴权端点
       if (typeof patch.resumePhrase === 'string') {
         const phrase = patch.resumePhrase.trim().slice(0, 200);
@@ -528,6 +713,73 @@ class ApiServer {
       const upTo = Array.isArray(body.messages) ? body.messages : [];
       const r = await this.daemon.forkSession(upTo);
       return r;
+    }
+    // v1.9.4 会话资产：全文搜索（标题 / 消息正文 / 标签 / 账号）
+    if (act === 'search') {
+      const q = String(body.q == null ? '' : body.q).trim().slice(0, 200);
+      const tag = String(body.tag || '').trim().slice(0, SESSION_TAG_LEN);
+      const favOnly = body.favorite === true;
+      const limit = Math.min(200, Math.max(1, Math.floor(Number(body.limit) || 100)));
+      const offset = Math.max(0, Math.floor(Number(body.offset) || 0));
+      const list = store.load().sessions || [];
+      const matched = list.filter(function (s) { return sessionMatches(s, q, tag, favOnly); });
+      matched.sort(function (a, b) {
+        return ((b.favorite === true ? 1 : 0) - (a.favorite === true ? 1 : 0)) || ((b.updatedAt || 0) - (a.updatedAt || 0));
+      });
+      return {
+        items: matched.slice(offset, offset + limit).map(function (s) {
+          const o = sessionSummary(s);
+          o.snippet = sessionSnippet(s, q);
+          o.matchCount = sessionMatchCount(s, q);
+          return o;
+        }),
+        total: matched.length, q: q, tag: tag, favorite: favOnly,
+        tags: allSessionTags(list)
+      };
+    }
+    // v1.9.4 编辑会话：标题 / 标签 / 收藏
+    if (act === 'update') {
+      const id = String(body.id || '');
+      let changed = null;
+      store.update(function (db) {
+        const s = db.sessions.find(function (x) { return x.id === id; });
+        if (!s) throw new Error('会话不存在');
+        if (body.title !== undefined) {
+          const t = String(body.title || '').trim().slice(0, 80);
+          if (!t) throw new Error('标题不能为空');
+          s.title = t;
+        }
+        if (body.tags !== undefined) s.tags = normalizeSessionTags(body.tags);
+        if (typeof body.favorite === 'boolean') s.favorite = body.favorite;
+        if (!Array.isArray(s.tags)) s.tags = [];
+        changed = s;
+      });
+      return { session: sessionSummary(changed), sessions: store.load().sessions.map(sessionSummary), tags: allSessionTags(store.load().sessions) };
+    }
+    // v1.9.4 Markdown 导出：单个会话（id）或按当前搜索/筛选条件批量导出
+    if (act === 'export') {
+      const now = new Date();
+      const stamp = now.toISOString().slice(0, 10);
+      const list = store.load().sessions || [];
+      if (body.id) {
+        const s = list.find(function (x) { return x.id === String(body.id); });
+        if (!s) throw new Error('会话不存在');
+        return {
+          format: 'dbflow-session/v1', version: VERSION, exportedAt: now.toISOString(), count: 1,
+          filename: 'dbflow-session-' + safeFilePart(s.title || s.id) + '-' + stamp + '.md',
+          markdown: sessionMarkdown(s, now, 1)
+        };
+      }
+      const q = String(body.q == null ? '' : body.q).trim().slice(0, 200);
+      const tag = String(body.tag || '').trim().slice(0, SESSION_TAG_LEN);
+      const favorite = body.favorite === true;
+      const picked = list.filter(function (s) { return sessionMatches(s, q, tag, favorite); })
+        .sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+      return {
+        format: 'dbflow-session-export/v1', version: VERSION, exportedAt: now.toISOString(), count: picked.length,
+        filename: 'dbflow-sessions-' + stamp + '.md',
+        markdown: sessionsBundleMarkdown(picked, { q: q, tag: tag, favorite: favorite }, now)
+      };
     }
     throw new Error('未知操作: ' + act);
   }
@@ -796,9 +1048,10 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, autoShutdownIdleConfirmed: 0, uacPending: 0, uacCleared: 0, doubaoAutoRestart: 0, doubaoAutoRestartFailed: 0, guardSelftest: 0, guardSelftestFailed: 0, loginExpired: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, queueSwitch: 0, pageResync: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, autoShutdownIdleConfirmed: 0, uacPending: 0, uacCleared: 0, doubaoAutoRestart: 0, doubaoAutoRestartFailed: 0, guardSelftest: 0, guardSelftestFailed: 0, loginExpired: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed', 'auto-allow-missed': 'autoAllowMissed', 'chat-patrol': 'chatPatrol',
+      'queue-switch': 'queueSwitch', 'page-resync': 'pageResync',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
       'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed', 'auto-resume-skipped': 'autoResumeSkipped',
       'auto-shutdown-failed': 'autoShutdownFailed', 'auto-shutdown-retry': 'autoShutdownRetry', 'auto-shutdown-idle-confirmed': 'autoShutdownIdleConfirmed',

@@ -42,6 +42,99 @@ function localDate(now) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 
+/* ============ v1.9.4 多会话待确认队列：自动切换策略（纯函数，便于单测与审计） ============ */
+
+function queuePolicyOf(enh) {
+  enh = enh || {};
+  const num = function (v, min, max, dflt) {
+    const n = Number(v);
+    if (!isFinite(n)) return dflt;
+    return Math.min(max, Math.max(min, Math.floor(n)));
+  };
+  return {
+    auto: enh.pendingQueueAuto === true,
+    waitSec: num(enh.pendingQueueWaitSec, 5, 600, 20),
+    minIntervalSec: num(enh.pendingQueueMinIntervalSec, 10, 3600, 30)
+  };
+}
+
+/**
+ * 从各页面上报的待确认会话里挑选可自动切换的目标。
+ * items: [{ href, title, waitedMs, current, master, busy }]
+ * ctx:   { now, lastSwitchAt, auto, waitSec, minIntervalSec }
+ * 规则：默认关闭；等待满 waitSec 才可切；非当前会话；免打扰总开关开启；当前会话正在生成（busy）绝不切；
+ *      两次自动切换间隔不少于 minIntervalSec（限频）；同等条件优先等待最久的。
+ * 返回 { pick, deferred, reason }：reason=off|rate-limited|waiting|busy|ready
+ */
+function pickQueueSwitchCandidate(items, ctx) {
+  ctx = ctx || {};
+  const out = { pick: null, deferred: null, reason: '' };
+  if (ctx.auto !== true) { out.reason = 'off'; return out; }
+  const now = Number(ctx.now) || Date.now();
+  const numCtx = function (v, min, max, dflt) {
+    const n = Number(v);
+    if (!isFinite(n)) return dflt;
+    return Math.min(max, Math.max(min, Math.floor(n)));
+  };
+  const minGap = numCtx(ctx.minIntervalSec, 10, 3600, 30) * 1000;
+  if (now - (Number(ctx.lastSwitchAt) || 0) < minGap) { out.reason = 'rate-limited'; return out; }
+  const waitMs = numCtx(ctx.waitSec, 5, 600, 20) * 1000;
+  // 同一会话刚自动切过：冷却期内不重复切（避免页面未刷新出「当前会话」标记时反复拉回同一会话）
+  const repeatMs = numCtx(ctx.repeatCooldownSec === undefined ? 300 : ctx.repeatCooldownSec, 0, 3600, 300) * 1000;
+  const list = (Array.isArray(items) ? items : []).filter(function (q) {
+    return q && typeof q === 'object' && q.href && /^\/chat\/[a-z0-9_-]+$/i.test(String(q.href)) && q.current !== true;
+  }).sort(function (a, b) { return (Number(b.waitedMs) || 0) - (Number(a.waitedMs) || 0); });
+  for (const q of list) {
+    if ((Number(q.waitedMs) || 0) < waitMs) continue;   // 等满设定秒数才切
+    if (q.master !== true) continue;                    // 免打扰总开关关闭时不自动动页面
+    if (ctx.lastHref && q.href === ctx.lastHref && now - (Number(ctx.lastSwitchAt) || 0) < repeatMs) continue;
+    if (q.busy === true) { if (!out.deferred) out.deferred = q; continue; }  // 正在生成：绝不打断
+    out.pick = q;
+    out.reason = 'ready';
+    return out;
+  }
+  out.reason = out.deferred ? 'busy' : 'waiting';
+  return out;
+}
+
+/* ============ v1.9.4 页面停更自愈（授权面板挂不出来时重载会话，纯函数便于单测） ============ */
+
+function resyncPolicyOf(enh) {
+  enh = enh || {};
+  const num = function (v, min, max, dflt) {
+    const n = Number(v);
+    if (!isFinite(n)) return dflt;
+    return Math.min(max, Math.max(min, Math.floor(n)));
+  };
+  const stuck = num(enh.resyncStuckSec === undefined ? 240 : enh.resyncStuckSec, 0, 3600, 240);
+  return {
+    stuckSec: stuck > 0 && stuck < 60 ? 60 : stuck,
+    cooldownSec: num(enh.resyncCooldownSec === undefined ? 600 : enh.resyncCooldownSec, 60, 7200, 600)
+  };
+}
+
+/**
+ * 是否需要重载页面自愈。背景：豆包桌面端偶发「仍显示运行中，但聊天流不再更新、新的授权审批面板也挂不出来」，
+ * 此时页面上没有任何「允许一次/拒绝」按钮可点，自动放行无从下手，任务会卡在等待授权（手机端却能看到卡片）。
+ * 规则：运行中 + 无候选允许按钮 + 进展指纹与上次相同且持续 ≥ stuckSec + 距上次自愈 ≥ 冷却时间。
+ * ctx: { running, hasCandidate, sig, lastSig, unchangedMs, stuckSec, now, lastResyncAt, cooldownSec }
+ */
+function shouldResyncPage(ctx) {
+  ctx = ctx || {};
+  if (ctx.running !== true) return false;
+  if (ctx.hasCandidate === true) return false;
+  if (!ctx.sig || ctx.sig !== ctx.lastSig) return false;
+  const stuckSec = Number(ctx.stuckSec) || 0;
+  if (stuckSec <= 0) return false;
+  const unchangedMs = Math.max(0, Number(ctx.unchangedMs) || 0);
+  if (unchangedMs < stuckSec * 1000) return false;
+  const now = Number(ctx.now) || 0;
+  const lastAt = Number(ctx.lastResyncAt) || 0;
+  const cdMs = Math.max(60, Number(ctx.cooldownSec) || 600) * 1000;
+  if (lastAt > 0 && now - lastAt < cdMs) return false;
+  return true;
+}
+
 function ensureDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
 }
@@ -101,6 +194,12 @@ class Daemon {
     this.timer = null;
     this.tickBusy = false;
     this.lastPatrolAt = 0;   // v1.8.5 跨会话巡检节流（全局，避免多页面同时切会话）
+    // v1.9.4 多会话待确认队列：汇总快照 + 自动切换限频/暂缓审计
+    this.pendingQueue = [];
+    this.pendingQueueAt = 0;
+    this.lastQueueSwitchAt = 0;
+    this._queueLastHref = '';     // 上一次自动切到的会话（同会话冷却期内不重复拉回）
+    this._queueDeferredAt = 0;
     this.readyAnnounced = false;
     this.downAnnounced = false;
 
@@ -211,13 +310,14 @@ class Daemon {
       let pageRunningCount = 0;
       let pendingConfirmCount = 0;
       let sawPageState = false;
+      const pageQueue = [];   // v1.9.4 本轮各页面上报的待确认会话（含所属页面连接）
 
       for (const t of targets) {
         let conn = this.conns.get(t.id);
         if (!conn) {
           try {
             const cdp = await new CDP(t.webSocketDebuggerUrl).connect();
-            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null, patrolOrigin: '', patrolAt: 0, lastMissSig: '', lastMissAt: 0 };
+            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null, patrolOrigin: '', patrolAt: 0, lastMissSig: '', lastMissAt: 0, progSig: '', progAt: 0, resyncAt: 0 };
             this.conns.set(t.id, conn);
           } catch (e) {
             continue;
@@ -259,11 +359,13 @@ class Daemon {
           }
 
           // 增强自动开关：检测到有任务/项目在运行 → 自动全开；结束 → 还原
+          let pageTk = null;
           try {
             const runCount = this.engine && this.engine.running ? this.engine.running.size : 0;
             const tk = await conn.cdp.evaluate(
               '(function(){var a=window.__DBFLOW__;return a&&a.autoEnhanceTick?a.autoEnhanceTick(' + Number(runCount) + '):null;})()'
             );
+            pageTk = tk;
             if (tk && tk.changed) {
               this.audit({ type: 'auto-enhance', running: !!tk.running, master: !!tk.master, page: conn.title });
               this.log(tk.running ? '[增强] 检测到任务/项目运行，自动开启全自动放行' : '[增强] 任务/项目已结束，自动还原为之前的设置');
@@ -274,6 +376,21 @@ class Daemon {
               // v1.9：页面任务数（当前会话运行 1 + 侧边栏待确认 N）；与引擎任务分开累加
               if (typeof tk.count === 'number' && tk.count > 0) pageRunningCount += tk.count;
               if (typeof tk.pending === 'number' && tk.pending > 0) pendingConfirmCount += tk.pending;
+              // v1.9.4：待确认会话清单 + 策略所需的主开关/忙碌标记
+              // v1.9.4 页面进展指纹：文本（剔除计时器）变化即刷新“最后一次有新进展”的时间，供停更自愈判断
+              if (tk && typeof tk.progress === 'string' && tk.progress) {
+                if (tk.progress !== conn.progSig) { conn.progSig = tk.progress; conn.progAt = Date.now(); }
+              }
+              if (Array.isArray(tk.queue) && tk.queue.length) {
+                for (const q of tk.queue) {
+                  pageQueue.push({
+                    href: q.href, title: q.title || '', since: q.since || 0,
+                    waitedMs: Math.max(0, Number(q.waitedMs) || 0), current: !!q.current,
+                    master: !!tk.master, busy: !!tk.queueBusy,
+                    pageId: t.id, page: conn.title || '', conn: conn
+                  });
+                }
+              }
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
@@ -410,6 +527,28 @@ class Daemon {
             }
           }
 
+          // v1.9.4 页面停更自愈：豆包桌面端偶发「仍显示运行中，但聊天流不再更新、审批面板挂不出来」，
+          // 页面上没有可点的「允许一次」→ 自动重载页面重建会话（服务端任务不中断），恢复授权面板后再自动放行。
+          if (pageTk && pageTk.running && !cand) {
+            const rp = resyncPolicyOf(enhance);
+            const nowR = Date.now();
+            if (shouldResyncPage({
+              running: true, hasCandidate: false, sig: pageTk.progress, lastSig: conn.progSig,
+              unchangedMs: nowR - (conn.progAt || nowR), stuckSec: rp.stuckSec, now: nowR,
+              lastResyncAt: conn.resyncAt || 0, cooldownSec: rp.cooldownSec
+            })) {
+              conn.resyncAt = nowR;
+              const stuckFor = Math.round((nowR - (conn.progAt || nowR)) / 1000);
+              this.audit({ type: 'page-resync', page: conn.title, stuckSec: stuckFor });
+              this.log('[页面自愈] 聊天区 ' + stuckFor + 's 无更新且没有可点的授权按钮（豆包页面可能停更），已重载页面重建会话');
+              try {
+                await conn.cdp.evaluate('(function(){setTimeout(function(){try{location.reload();}catch(e){}},80);return true;})()');
+              } catch (e) { /* 页面跳转中，忽略 */ }
+              conn.injected = false;
+              continue;
+            }
+          }
+
           // 增强：异常中断自动续接（UAC 不阻断）
           if (enhance.autoContinue) {
             const cc = await conn.cdp.evaluate(
@@ -526,6 +665,12 @@ class Daemon {
           // 页面跳转 / 销毁 / evaluate 失败，下一轮重试即可
         }
       }
+
+      // v1.9.4 多会话待确认队列：跨页面合并去重；按策略（默认关闭/限频/不打断生成中会话）自动切换
+      try {
+        this.updatePendingQueue(pageQueue);
+        if (sawPageState) await this.maybeQueueSwitch(pageQueue);
+      } catch (e) { /* 队列逻辑异常不影响主循环 */ }
 
       // 页面任务运行状态边沿（关机增强版：页面任务结束 / 新页面任务开始）
       const pageRunningPrev = this.pageRunning;
@@ -1238,6 +1383,71 @@ class Daemon {
     store.clearDaemonInfo(process.pid);
   }
 
+  /* =================== v1.9.4 多会话待确认队列 =================== */
+
+  /** 合并各页面上报的待确认会话为只读快照（按 href 去重，等待最久的页面优先） */
+  updatePendingQueue(pageQueue) {
+    const now = Date.now();
+    const seen = {};
+    const rows = [];
+    const sorted = (pageQueue || []).slice().sort(function (a, b) { return (Number(b.waitedMs) || 0) - (Number(a.waitedMs) || 0); });
+    for (const q of sorted) {
+      if (!q || !q.href || seen[q.href]) continue;
+      seen[q.href] = true;
+      rows.push({
+        href: q.href, title: String(q.title || '').slice(0, 80),
+        since: q.since || now, waitedMs: Math.max(0, now - (q.since || now)),
+        current: !!q.current, page: String(q.page || '').slice(0, 80)
+      });
+    }
+    this.pendingQueue = rows.slice(0, 30);
+    this.pendingQueueAt = now;
+  }
+
+  /**
+   * 可选：某个待确认会话连续等待超过设定秒数仍无人处理时自动切过去（默认关闭）。
+   * 限频（两次切换至少间隔 minIntervalSec）；免打扰总开关关闭不切；当前会话正在生成/自动化任务运行中绝不切。
+   */
+  async maybeQueueSwitch(pageQueue) {
+    const pol = queuePolicyOf(store.load().enhance);
+    if (!pol.auto) return;
+    const now = Date.now();
+    const rows = (pageQueue || []).map(function (q) {
+      return {
+        href: q.href, title: q.title || '', waitedMs: Math.max(0, now - (q.since || now)),
+        current: !!q.current, master: !!q.master, busy: !!q.busy, conn: q.conn, page: q.page || ''
+      };
+    });
+    const r = pickQueueSwitchCandidate(rows, {
+      now: now, lastSwitchAt: this.lastQueueSwitchAt, lastHref: this._queueLastHref || '', auto: pol.auto,
+      waitSec: pol.waitSec, minIntervalSec: pol.minIntervalSec
+    });
+    if (!r.pick) {
+      if (r.deferred && now - (this._queueDeferredAt || 0) >= 60000) {
+        this._queueDeferredAt = now;
+        const w = r.deferred;
+        const waitedSec = Math.round((Number(w.waitedMs) || 0) / 1000);
+        this.audit({ type: 'queue-switch-deferred', chat: String(w.title || '').slice(0, 60), href: w.href, page: String(w.page || '').slice(0, 80), reason: 'busy', waitedSec: waitedSec });
+        this.log('[待确认队列] 「' + String(w.title || w.href).slice(0, 40) + '」已等待 ' + waitedSec + ' 秒，但当前会话正在生成，暂不切换');
+      }
+      return;
+    }
+    const pick = r.pick;
+    let opened = false;
+    try {
+      const res = await pick.conn.cdp.evaluate(
+        '(function(){var a=window.__DBFLOW__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(pick.href) + '));})()'
+      );
+      opened = res === true || res === 'true';
+    } catch (e) { opened = false; }
+    if (!opened) return;
+    this.lastQueueSwitchAt = now;
+    this._queueLastHref = pick.href;
+    const waitedSec = Math.round((Number(pick.waitedMs) || 0) / 1000);
+    this.audit({ type: 'queue-switch', chat: String(pick.title || '').slice(0, 60), href: pick.href, page: String(pick.page || '').slice(0, 80), waitedSec: waitedSec });
+    this.log('[待确认队列] 「' + String(pick.title || pick.href).slice(0, 40) + '」已等待 ' + waitedSec + ' 秒无人处理，已自动切到该会话（限频 ' + pol.minIntervalSec + 's）');
+  }
+
   snapshot() {
     const out = [];
     for (const [id, conn] of this.conns) {
@@ -1247,4 +1457,8 @@ class Daemon {
   }
 }
 
-module.exports = { Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR };
+module.exports = {
+  Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR,
+  queuePolicyOf: queuePolicyOf, pickQueueSwitchCandidate: pickQueueSwitchCandidate,
+  resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage
+};

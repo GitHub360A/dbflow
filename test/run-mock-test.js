@@ -1384,7 +1384,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
     const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("命中规则=")!==-1||all.indexOf("Rule=")!==-1,hasLabel:all.indexOf("按钮「")!==-1||all.indexOf("Button=")!==-1,hasMethod:all.indexOf("点击方式=")!==-1||all.indexOf("Method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 13 && auditInfo.exportBtn, '审计列表应展示中文规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 14 && auditInfo.exportBtn, '审计列表应展示中文规则/按钮文案/点击方式并含筛选（v1.9.4 起 14 项，含队列切换）与导出: ' + JSON.stringify(auditInfo));
     await page('(function(){var c=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
       return await page('(function(){var items=document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
@@ -1906,6 +1906,156 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await waitFor(async function () { return await page(shadowSel('[data-act="audit-filter"][data-type="auto-shutdown-failed"]')); }, 6000, '审计关机未生效筛选项渲染');
     assert((await api('GET', '/api/state')).audit.today.autoShutdownFailed >= 1, '今日汇总应计入关机未生效');
     ok('审计中心与首页状态台可观测「关机未生效」');
+
+    /* ---------- 19. v1.9.4 多会话待确认队列 / 会话搜索与导出 ---------- */
+    console.log('\n[19] 多会话待确认队列 + 会话搜索与导出（v1.9.4）');
+
+    // 19a. 会话搜索：抓取当前对话（追加一条可检索正文）→ 打标签/收藏 → 全文搜索 / 筛选 / UI
+    await page('(function(){var t=document.getElementById("transcript");var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.textContent="本季度华东区销售复盘：授权模块上线后周报效率提升。";t.appendChild(d);return true;})()');
+    const capQ = await api('POST', '/api/sessions', { action: 'capture', title: '季度复盘' });
+    assert(capQ.session && capQ.session.id, '应保存当前对话为「季度复盘」: ' + JSON.stringify(capQ.session && capQ.session.id));
+    const capQId = capQ.session.id;
+    const upTags = await api('POST', '/api/sessions', { action: 'update', id: capQId, tags: ['#工作', '复盘', '工作'], favorite: true });
+    assert(JSON.stringify(upTags.session.tags) === JSON.stringify(['工作', '复盘']) && upTags.session.favorite === true, '标签应归一化去重且收藏生效: ' + JSON.stringify(upTags.session));
+    let stS = await api('GET', '/api/state');
+    const weekly = stS.sessions.find(function (s) { return s.title === '周报生成'; });
+    assert(weekly, '应存在同步来的「周报生成」会话: ' + JSON.stringify(stS.sessions.map(function (s) { return s.title; })));
+    await api('POST', '/api/sessions', { action: 'update', id: weekly.id, tags: ['周报'] });
+
+    const searchBody = await api('POST', '/api/sessions', { action: 'search', q: '华东区 周报' });
+    assert(searchBody.total === 1 && searchBody.items[0].id === capQId && searchBody.items[0].matchCount >= 1 && /华东区/.test(searchBody.items[0].snippet) && searchBody.items[0].favorite === true,
+      '全文搜索应命中正文（多词 AND）并返回片段/命中数/收藏: ' + JSON.stringify(searchBody.items));
+    const searchTag = await api('POST', '/api/sessions', { action: 'search', tag: '周报' });
+    assert(searchTag.total >= 1 && searchTag.items.every(function (s) { return (s.tags || []).indexOf('周报') !== -1; }), '按标签筛选应只返回带该标签会话');
+    const searchFav = await api('POST', '/api/sessions', { action: 'search', favorite: true });
+    assert(searchFav.total >= 1 && searchFav.items[0].id === capQId && searchFav.items.every(function (s) { return s.favorite === true; }), '仅收藏筛选应只返回收藏会话且收藏排前: ' + JSON.stringify(searchFav.items.map(function (s) { return s.id; })));
+    const exOne = await api('POST', '/api/sessions', { action: 'export', id: capQId });
+    assert(exOne.format === 'dbflow-session/v1' && /\.md$/.test(exOne.filename) && exOne.markdown.indexOf('本季度华东区销售复盘') !== -1 && exOne.markdown.indexOf('# 季度复盘') === 0 && exOne.markdown.indexOf('### 1. ') !== -1,
+      '单会话应导出 Markdown（含标题/角色/正文）: ' + exOne.filename + ' / ' + exOne.markdown.slice(0, 120));
+    const exMany = await api('POST', '/api/sessions', { action: 'export', q: '华东区' });
+    assert(exMany.format === 'dbflow-session-export/v1' && exMany.count === 1 && exMany.markdown.indexOf('本季度华东区销售复盘') !== -1, '按条件批量导出 Markdown 应只含命中会话: ' + exMany.count);
+    ok('会话：打标签去重 + 收藏 + 全文搜索（正文片段/命中数/标签/收藏筛选）+ Markdown 导出（单条/按条件）');
+
+    // 会话页 UI：搜索框、结果片段、标签筛选、清除、标签 prompt 编辑、收藏切换、导出按钮
+    await page('window.__DBFLOW__.setTab("sessions")');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !!sr.querySelector("#dd-ses-search") && !!sr.querySelector("[data-act=ses-export-all]");})()');
+    }, 6000, '会话页搜索/导出按钮渲染');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var i=sr.querySelector("#dd-ses-search");i.value="华东区";sr.querySelector("[data-act=ses-search]").click();return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var items=sr.querySelectorAll(".dd-item[data-ses-id]");var sn=sr.querySelector("[data-el=ses-snippet]");var sec=sr.textContent;return items.length===1 && items[0].getAttribute("data-ses-id")===' + JSON.stringify(capQId) + ' && !!sn && sn.textContent.indexOf("华东区")!==-1 && sec.indexOf("搜索结果")!==-1;})()');
+    }, 6000, '会话页搜索结果与片段展示');
+    const sesUi = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return JSON.stringify({chips:sr.querySelectorAll("[data-el=ses-filters] [data-act=ses-filter]").length,items:sr.querySelectorAll(".dd-item[data-ses-id]").length,exportBtn:!!sr.querySelector("[data-act=ses-export]"),favBtn:!!sr.querySelector("[data-act=ses-fav]"),tagBtn:!!sr.querySelector("[data-act=ses-tag]"),clear:!!sr.querySelector("[data-act=ses-search-clear]")});})()'));
+    assert(sesUi.items === 1 && sesUi.chips >= 3 && sesUi.exportBtn && sesUi.favBtn && sesUi.tagBtn && sesUi.clear, '搜索状态 UI 应展示片段/筛选/导出/收藏/标签/清除: ' + JSON.stringify(sesUi));
+    ok('会话页：全文搜索展示片段与命中会话，筛选/导出/收藏/标签按钮齐全');
+
+    // 收藏筛选（chip）→ 只显示收藏会话；清除恢复全部
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var chip=sr.querySelector("[data-act=ses-filter][data-fav=\\"1\\"]");chip.click();return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var items=sr.querySelectorAll(".dd-item[data-ses-id]");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-ses-fav")!=="1")return false;}return true;})()');
+    }, 6000, '收藏筛选只显示收藏会话');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-act=ses-search-clear]").click();return true;})()');
+    const allCount = (await api('GET', '/api/state')).sessions.length;
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !sr.querySelector("[data-act=ses-search-clear]") && sr.querySelectorAll(".dd-item[data-ses-id]").length===' + allCount + ';})()');
+    }, 6000, '清除搜索恢复全部会话');
+
+    // 标签编辑（prompt）与收藏切换（UI 按钮）
+    await page('window.__qPrompt = function(){ return "周报, 重点, 周报"; }; window.prompt = window.__qPrompt; true');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var b=sr.querySelector("[data-act=ses-tag][data-id=\\"' + weekly.id + '\\"]");b.click();return true;})()');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      const w = st.sessions.find(function (s) { return s.id === weekly.id; });
+      return w && JSON.stringify(w.tags) === JSON.stringify(['周报', '重点']);
+    }, 6000, 'UI 标签编辑保存');
+    const favBefore = (await api('GET', '/api/state')).sessions.find(function (s) { return s.id === weekly.id; }).favorite;
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var b=sr.querySelector("[data-act=ses-fav][data-id=\\"' + weekly.id + '\\"]");b.click();return true;})()');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      return st.sessions.find(function (s) { return s.id === weekly.id; }).favorite === !favBefore;
+    }, 6000, 'UI 收藏切换');
+    ok('会话页：标签筛选/清除/标签编辑（去重）/收藏切换经 UI 生效并持久化');
+
+    // 19b. 多会话待确认队列：可见性 → 升级/点击前往 → 默认关闭不自动切 → 生成中不打断 → 空闲后自动切 → 限频
+    await api('POST', '/api/enhance', { patch: { crossChatPatrol: false, pendingQueueAuto: false, pendingQueueWaitSec: 5, pendingQueueMinIntervalSec: 10 } });
+    await page('window.__DBFLOW__.setAll(true)');
+    await page('window.__DBFLOW__.setTab("home")');
+    await page('(function(){var box=document.getElementById("more-projects");box.style.display="block";window.__queueOpened=[];function add(href,title,id){var a=document.createElement("a");a.href=href;a.id=id;a.textContent=title+" ";var sp=document.createElement("span");sp.setAttribute("data-testid","conversation-list-v2-status-pending-confirmation");sp.textContent="待确认";a.appendChild(sp);a.addEventListener("click",function(e){e.preventDefault();window.__queueOpened.push(a.getAttribute("href"));});box.appendChild(a);}add("/chat/queue111","队列会话甲","q-link-1");add("/chat/queue222","队列会话乙","q-link-2");return true;})()');
+    await waitFor(async function () {
+      const r = await page('JSON.stringify(window.__DBFLOW__.getPendingQueue({expand:false}))');
+      const q = JSON.parse(r);
+      return q.count === 2 && q.items.every(function (x) { return x.waitedMs >= 0 && x.current === false; });
+    }, 6000, '页面识别两条待确认会话');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      const its = st.pendingQueue.items || [];
+      return its.length === 2 && its.some(function (x) { return x.href === '/chat/queue111' && /队列会话甲/.test(x.title); }) && its.some(function (x) { return x.href === '/chat/queue222'; });
+    }, 6000, '守护进程汇总待确认队列到 /api/state');
+    assert((await api('GET', '/api/state')).enhance.pendingQueueAuto === false, '自动切换默认必须关闭');
+    ok('待确认队列识别与汇总：页面扫描 2 条、/api/state.pendingQueue 可见、自动切换默认关闭');
+
+    // 首页卡片列出会话 + 「前往」点击切到该会话（手动跳转）
+    await page('window.__DBFLOW__.refresh()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var c=sr.querySelector("[data-el=home-pending-queue]");return !!c && c.textContent.indexOf("队列会话甲")!==-1 && c.textContent.indexOf("队列会话乙")!==-1 && !!sr.querySelector("[data-act=queue-jump][data-href=\\"/chat/queue111\\"]");})()');
+    }, 6000, '首页待确认队列卡片列出会话');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-act=queue-jump][data-href=\\"/chat/queue111\\"]").click();return true;})()');
+    await waitFor(async function () { return (await page('JSON.stringify(window.__queueOpened)')) === JSON.stringify(['/chat/queue111']); }, 5000, '点击前往切换会话');
+    ok('首页待确认队列卡片：列出等待会话与已等待时间，点击「前往」切到对应会话');
+
+    // 自动切换关闭：即使等待超过 5 秒也不自动切
+    await sleep(6200);
+    assert((await page('JSON.stringify(window.__queueOpened)')) === JSON.stringify(['/chat/queue111']), '自动切换关闭时不得自动切会话');
+    assert((await api('GET', '/api/state')).audit.today.queueSwitch === 0, '关闭时不应产生 queue-switch 审计');
+    ok('自动切换默认关闭：等待超过阈值仍不自动切会话');
+
+    // 当前会话正在生成（出现「停止生成」按钮）：绝不打断，写 queue-switch-deferred 审计
+    await page('(function(){var b=document.createElement("button");b.id="q-stop-btn";b.textContent="停止生成";document.querySelector("main").appendChild(b);return true;})()');
+    const busyTick = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(busyTick.queueBusy === true, '存在停止生成按钮时应判定当前会话忙碌: ' + JSON.stringify(busyTick.queueBusy));
+    await api('POST', '/api/enhance', { patch: { pendingQueueAuto: true } });
+    await waitFor(async function () {
+      const a = await api('GET', '/api/audit?limit=50&type=queue-switch-deferred');
+      return a.items.length >= 1 && a.items[0].reason === 'busy' && /队列会话/.test(a.items[0].chat || '');
+    }, 9000, '生成中暂不切换的审计');
+    await sleep(5500);
+    assert((await page('JSON.stringify(window.__queueOpened)')) === JSON.stringify(['/chat/queue111']), '当前会话正在生成时绝不自动切换');
+    assert((await api('GET', '/api/audit?limit=50&type=queue-switch')).items.length === 0, '生成中不应产生 queue-switch');
+    assert(logs.some(function (l) { return /待确认队列/.test(l) && /暂不切换/.test(l); }), '应写暂不切换日志');
+    ok('绝不打断生成中会话：检测到生成/运行信号时暂缓切换并写 queue-switch-deferred 审计与日志');
+
+    // 生成结束后空闲：自动切到等待最久的会话；写 queue-switch 审计与日志
+    await page('(function(){var b=document.getElementById("q-stop-btn");if(b)b.remove();return true;})()');
+    await waitFor(async function () {
+      const arr = JSON.parse(await page('JSON.stringify(window.__queueOpened)'));
+      return arr.length >= 2 && arr[1] === '/chat/queue111';
+    }, 9000, '空闲后自动切换到等待最久的待确认会话');
+    const qSw = await api('GET', '/api/audit?limit=50&type=queue-switch');
+    assert(qSw.items.length >= 1 && qSw.items[0].href === '/chat/queue111' && /队列会话甲/.test(qSw.items[0].chat || '') && qSw.items[0].waitedSec >= 5, '应写 queue-switch 审计（含会话/等待秒数）: ' + JSON.stringify(qSw.items[0]));
+    assert((await api('GET', '/api/state')).audit.today.queueSwitch >= 1, '今日汇总应计入自动切换次数');
+    assert(logs.some(function (l) { return /待确认队列/.test(l) && /已自动切到该会话/.test(l); }), '应写自动切换日志');
+    ok('连续等待达到阈值且空闲：自动切到等待最久的会话，写 queue-switch 审计与日志');
+
+    // 限频：刚切过一次，第二条待确认会话即使已等满也必须等最短间隔（10s）后才切
+    await sleep(2500);
+    let openedNow = JSON.parse(await page('JSON.stringify(window.__queueOpened)'));
+    assert(openedNow.length === 2, '最短切换间隔内不得再次自动切换: ' + JSON.stringify(openedNow));
+    await waitFor(async function () {
+      const arr = JSON.parse(await page('JSON.stringify(window.__queueOpened)'));
+      return arr.length >= 3 && arr[2] === '/chat/queue222';
+    }, 14000, '间隔到达后自动切换到下一条待确认会话');
+    const qSw2 = await api('GET', '/api/audit?limit=50&type=queue-switch');
+    assert(qSw2.items.filter(function (e) { return e.href === '/chat/queue222'; }).length >= 1, '第二条切换应写 queue-switch 审计');
+    ok('限频：两次自动切换间隔不短于设定秒数，间隔到达后才切下一条');
+
+    // 清理：移除测试用待确认会话与测试策略，恢复关闭
+    await page('(function(){["q-link-1","q-link-2","q-stop-btn"].forEach(function(id){var e=document.getElementById(id);if(e)e.remove();});return true;})()');
+    await api('POST', '/api/enhance', { patch: { pendingQueueAuto: false, crossChatPatrol: false, pendingQueueWaitSec: 20, pendingQueueMinIntervalSec: 30 } });
+    await page('window.__DBFLOW__.setAll(false)');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      return st.pendingQueue.items.length === 0 && st.enhance.pendingQueueAuto === false;
+    }, 6000, '队列清理后快照为空');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');

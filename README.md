@@ -1,11 +1,12 @@
-# DBFlow v1.9.3 · 豆Flow
+# DBFlow v1.9.4 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.9.3-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-144%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.9.4-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-153%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.9.4 新增**：多会话待确认队列（默认关闭；首页待确认队列卡片 + 增强页等待秒数/最小间隔策略，忙碌不打断、限频、同会话冷却）；会话搜索 / 标签 / 收藏 / Markdown 导出；页面停更自愈（消息流停更导致审批面板不挂载时重载会话）。详见 [docs/releases/v1.9.4.md](docs/releases/v1.9.4.md)。
 
 ---
 
@@ -65,8 +66,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.9.3（`release/DBFlow-Portable-1.9.3.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.9.3 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.9.4（`release/DBFlow-Portable-1.9.4.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.9.4 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -105,10 +106,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-1.9.3.zip`（35.6 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-1.9.4.zip`（35.6 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.9.3.zip 解压后：
+DBFlow-Portable-1.9.4.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -196,7 +197,7 @@ node bin/dbflow.js doctor             # 环境体检（客户端 / 端口 / 本�
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：144 项
+### 1) 本机端到端（模拟豆包客户端）：153 项
 
 ```bash
 node test/run-mock-test.js
@@ -223,10 +224,12 @@ node test/run-mock-test.js
 16. **安全与健壮性回归（8 项）**：CORS 仅放行本地/豆包来源 + 错误令牌 401 → 自动化导入拒绝恶意 trigger/非法 id → 旧数据恶意 trigger 渲染被转义不执行脚本 → 发现任务拒绝非本机 http 与跳过 >1MB 响应 → ZIP 拒绝路径穿越条目名 → 豆包守护默认启动器 spawn error 被记录不崩溃 → 非 https 下载链接被过滤 → 过去的一次性定时返回 400 且不覆盖已有设置
 17. **v1.8 控制台（14 项）**：首页 4 张状态卡与 `/api/state` 一致 → 审计中心列表 / 类型筛选 / 导出 → 黑名单拦截弹窗且可移除恢复 → UAC 检测（`uac-pending` 审计、取消关机倒计时、自动放行不中断且 UAC 状态保持、不安排任务结束关机、首页/胶囊/徽标提示、降级保留状态）→ 紧急暂停移除校验（无按钮 / 无 paused 字段 / 接口 4xx）→ 校准中心 12 项逐项命中与改版标红 → 更新下载校验（非法 SHA / 大小 / SHA 不匹配返回 400）与暂存（ZIP 路径穿越拒绝、合法包解压到 `updates/staged-<版本>`）
 18. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DBFLOW__`，`daemon.json` 删除、本地 API 端口关闭
+19. **v1.9.4 多会话待确认队列 / 会话搜索与导出 / 页面停更自愈（9 项）**：会话打标签 / 收藏 / 多词搜索 / 片段与命中数 / 单条与批量 Markdown 导出 → 会话页搜索与 chips 筛选、收藏与标签编辑 → 两条待确认会话进入队列与 /api/state → 首页队列卡片「前往」跳转 → 自动切换默认关闭不切、忙碌暂缓写审计、解除后按等待秒数自动切且限频 → 同会话冷却不重复切 → 页面停更自愈策略与配置接口渲染
 
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v194.js             # v1.9.4 多会话待确认队列 / 会话搜索与导出 / 页面停更自愈（13 项）
 node test/test-v193.js             # v1.9.3 命名回归：命名/入口/版本/健康字段/旧数据只读迁移/可发布内容零旧称（5 项）
 node test/test-v192.js             # v1.9.2 自动化 2.0 引擎（11 项）
 node test/test-v191.js             # v1.9.1 可靠性加固（6 项）
@@ -354,7 +357,8 @@ dbflow/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（144 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── run-mock-test.js        本机全功能端到端（153 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── test-v194.js            多会话待确认队列 / 会话搜索与导出 / 页面停更自愈回归
 │   ├── test-v193.js            命名回归（命名 / 版本 / 健康字段 / 旧数据只读迁移 / 零旧称）
 │   ├── test-v192.js            自动化 2.0 引擎回归
 │   ├── test-v191.js / test-v19.js / test-guard-selfheal.js   分版本回归
@@ -370,7 +374,7 @@ dbflow/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.9.3.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.9.4.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

@@ -106,7 +106,14 @@ function defaults() {
       sessionFork: false,
       stagedPrompt: false,
       quickPhrases: false,
-      autoCopyOnSwitch: false
+      autoCopyOnSwitch: false,
+      // v1.9.4 多会话待确认队列：连续等待多久无人处理后自动切会话（默认关闭，限频，不打断生成中会话）
+      pendingQueueAuto: false,
+      pendingQueueWaitSec: 20,
+      pendingQueueMinIntervalSec: 30,
+      // v1.9.4 页面停更自愈：豆包桌面端偶发「仍显示运行中但聊天流停更、审批面板挂不出来」时自动重载页面（0=关闭）
+      resyncStuckSec: 240,
+      resyncCooldownSec: 600
     },
     // v1.8.3「任务停下自动追问继续执行」：由守护进程在页面里发一句短语把停下的任务接起来
     // skipWords：额外的「需真人现场操作」关键词（逗号分隔），命中后本轮任务不再追问，避免死循环
@@ -159,7 +166,29 @@ function mergeDefaults(db) {
   ['phrases', 'staged', 'models', 'sessions', 'automations'].forEach(function (k) {
     if (!Array.isArray(out[k])) out[k] = d[k];
   });
+  // v1.9.4 待确认队列策略边界（旧数据无字段时取默认值）
+  out.enhance.pendingQueueAuto = out.enhance.pendingQueueAuto === true;
+  out.enhance.pendingQueueWaitSec = clampInt(out.enhance.pendingQueueWaitSec, 5, 600, 20);
+  out.enhance.pendingQueueMinIntervalSec = clampInt(out.enhance.pendingQueueMinIntervalSec, 10, 3600, 30);
+  // v1.9.4 页面停更自愈边界：0=关闭；开启时 60~3600 秒；冷却 60~7200 秒
+  out.enhance.resyncStuckSec = clampInt(out.enhance.resyncStuckSec, 0, 3600, 240);
+  if (out.enhance.resyncStuckSec > 0 && out.enhance.resyncStuckSec < 60) out.enhance.resyncStuckSec = 60;
+  out.enhance.resyncCooldownSec = clampInt(out.enhance.resyncCooldownSec, 60, 7200, 600);
+  // v1.9.4 会话资产：旧存档补齐 tags / favorite / messages，保证搜索与导出可用
+  out.sessions = out.sessions.map(function (s) {
+    if (!s || typeof s !== 'object') return null;
+    if (!Array.isArray(s.messages)) s.messages = [];
+    if (!Array.isArray(s.tags)) s.tags = [];
+    s.favorite = s.favorite === true;
+    return s;
+  }).filter(Boolean);
   return out;
+}
+
+function clampInt(v, min, max, dflt) {
+  const n = Number(v);
+  if (!isFinite(n)) return dflt;
+  return Math.min(max, Math.max(min, Math.floor(n)));
 }
 
 let cache = null;

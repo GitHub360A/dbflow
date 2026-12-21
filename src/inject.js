@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.3';
+const VERSION = '1.9.4';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.3';
+  var VERSION = '1.9.4';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -169,6 +169,9 @@ function pageSide(cfg) {
     'auto-allow-failed': ['放行失败', 'Allow failed'],
     'auto-allow-missed': ['授权漏检', 'Authorization missed'],
     'chat-patrol': ['跨会话巡检', 'Cross-chat patrol'],
+    'queue-switch': ['待确认队列切换', 'Queue switch'],
+    'queue-switch-deferred': ['待确认队列暂缓', 'Queue switch deferred'],
+    'page-resync': ['页面停更自愈', 'Page resync'],
     'auto-continue': ['自动续接', 'Auto-continue'],
     'auto-continue-failed': ['续接失败', 'Continue failed'],
     'auto-resume': ['自动追问继续', 'Auto-resume'],
@@ -202,6 +205,7 @@ function pageSide(cfg) {
     { type: 'auto-allow-failed', zh: '放行失败', en: 'Allow failed' },
     { type: 'auto-allow-missed', zh: '授权漏检', en: 'Missed' },
     { type: 'chat-patrol', zh: '跨会话巡检', en: 'Chat patrol' },
+    { type: 'queue-switch', zh: '队列切换', en: 'Queue switch' },
     { type: 'auto-continue', zh: '续接', en: 'Continue' },
     { type: 'auto-resume', zh: '追问继续', en: 'Resume' },
     { type: 'auto-resume-skipped', zh: '现场待办', en: 'On-site' },
@@ -241,6 +245,7 @@ function pageSide(cfg) {
     classic: false, appearance: 'system', fontScale: 1, density: 'comfortable',
     audit: { items: [], type: '', loading: false, error: '', fetchedAt: 0 },
     calibrate: null, calibrating: false, calibrateError: '',
+    sesSearch: { q: '', tag: '', favOnly: false, active: false, items: [], total: 0, error: '', loading: false },
     lastAllowSeen: 0, fabFlashTimer: null
   };
   var dom = {};
@@ -1022,19 +1027,26 @@ function pageSide(cfg) {
    * 其它会话里的授权卡片不会出现在 DOM 里 —— 这是「授权没自动放行」反复出现的根因。
    * 侧边栏默认折叠项目列表，首次扫描会点「展开更多项目」，下一轮再取徽标。
    */
-  function findPendingConfirmChats(opts) {
+  var _lastPendingDeepAt = 0;
+
+  /** 侧边栏「待确认」会话 DOM 扫描（不看总开关；expand 时折叠列表会点一次「展开更多项目」） */
+  function scanPendingChatsDom(opts) {
     opts = opts || {};
-    var out = { chats: [], expanded: false, current: currentChatHref(), enabled: !!state.master };
-    if (!state.master) return out;   // 自动行为统一由免打扰总开关控制
+    var out = { chats: [], expanded: false, current: currentChatHref() };
     var marks = [];
     try { marks = Array.prototype.slice.call(document.querySelectorAll(PENDING_BADGE_SEL)); } catch (e) { marks = []; }
     if (!marks.length) {
       // 版本差异兜底：文本恰为「待确认」且位于会话链接内的小徽标
-      var els = document.querySelectorAll('div, span');
-      for (var i = 0; i < els.length && marks.length < 12; i++) {
-        var d = els[i];
-        if ((d.innerText || '').trim() !== '待确认' || !isVisible(d)) continue;
-        if (d.closest && d.closest('a[href*="/chat/"]')) marks.push(d);
+      // throttleDeep：高频轮询时最多 5 秒做一次文本兜底（innerText 触发布局，避免每轮扫描全部节点）
+      var nowDeep = Date.now();
+      if (!opts.throttleDeep || nowDeep - _lastPendingDeepAt >= 5000) {
+        _lastPendingDeepAt = nowDeep;
+        var els = document.querySelectorAll('div, span');
+        for (var i = 0; i < els.length && marks.length < 12; i++) {
+          var d = els[i];
+          if ((d.innerText || '').trim() !== '待确认' || !isVisible(d)) continue;
+          if (d.closest && d.closest('a[href*="/chat/"]')) marks.push(d);
+        }
       }
     }
     var seen = {};
@@ -1060,6 +1072,46 @@ function pageSide(cfg) {
       }
     }
     return out;
+  }
+
+  function findPendingConfirmChats(opts) {
+    opts = opts || {};
+    var enabled = !!state.master;   // 自动行为统一由免打扰总开关控制
+    if (!enabled) return { chats: [], expanded: false, current: currentChatHref(), enabled: false };
+    var raw = scanPendingChatsDom(opts);
+    return { chats: raw.chats, expanded: raw.expanded, current: raw.current, enabled: true };
+  }
+
+  /* ============ v1.9.4 多会话待确认队列 ============
+   * 侧边栏里挂「待确认」徽标的会话（可能不在当前打开的会话里）：记录首次发现时间 → 已等待时长，
+   * 供首页/运行页列出并点击「前往」；自动切换由守护进程按策略执行（默认关闭、限频、不打断生成中会话）。 */
+  var pendingQueueSeen = {};           // href -> { since, title }
+  var pendingQueueLastExpandAt = 0;
+
+  function scanPendingQueue(opts) {
+    opts = opts || {};
+    var now = Date.now();
+    var expand = !!opts.expand && now - pendingQueueLastExpandAt > 8000;
+    var raw = scanPendingChatsDom({ expand: expand, throttleDeep: !!opts.throttleDeep });
+    if (raw.expanded) pendingQueueLastExpandAt = now;
+    var nextSeen = {};
+    var items = [];
+    for (var i = 0; i < raw.chats.length; i++) {
+      var c = raw.chats[i];
+      var prev = pendingQueueSeen[c.href];
+      var since = prev ? prev.since : now;
+      nextSeen[c.href] = { since: since, title: c.title };
+      items.push({
+        href: c.href, title: c.title, since: since,
+        waitedMs: Math.max(0, now - since),
+        current: !!raw.current && c.href === raw.current
+      });
+    }
+    pendingQueueSeen = nextSeen;
+    // 等待最久的排前面（先处理等得最久的）
+    items.sort(function (a, b) { return b.waitedMs - a.waitedMs; });
+    var busy = typeof opts.busy === 'boolean' ? opts.busy : (pageRunSignal() > 0);
+    return { items: items, count: items.length, current: raw.current, busy: busy, enabled: !!state.master, at: now };
   }
 
   /** 真实点击侧边栏里的会话链接（等价用户手动打开），只允许站内会话路径 */
@@ -1541,11 +1593,32 @@ function pageSide(cfg) {
    * 每次轮询调用：状态迁移时自动开关增强。
    * 返回 { running, changed, master, autoArmed }
    */
+  /**
+   * v1.9.4 页面进展指纹（停更自愈用）：消息区文本剔除「已处理 X 分 Y 秒 / 共用时 X 分 Y 秒」计时器后的长度+哈希。
+   * 正常运行时每出现新步骤、新消息、新审批面板指纹都会变；豆包桌面端偶发「仍显示运行中，但聊天流不再更新、
+   * 授权审批面板也挂不出来」时指纹长时间不变 —— 守护进程据此重载页面重建会话。
+   */
+  function pageProgressSig() {
+    var sc = null;
+    try { sc = document.querySelector('[class*="v_list_scroller"]') || document.querySelector('[data-testid="message-list"]'); } catch (e) { sc = null; }
+    if (!sc) return '';
+    var txt = '';
+    try { txt = String(sc.textContent || ''); } catch (e) { txt = ''; }
+    txt = txt.replace(/\d+\s*(?:小时|分钟|分)\s*\d+\s*秒/g, '#').replace(/\s+/g, ' ');
+    var h = 5381;
+    for (var i = 0; i < txt.length; i++) h = ((h << 5) + h + txt.charCodeAt(i)) >>> 0;
+    return txt.length + ':' + h;
+  }
+
   function autoEnhanceTick(extRunningTasks) {
     var r = detectRunning(extRunningTasks);
     var changed = false;
     var cnt = countRunningTasks();
-    if (r === state.running) return { running: r, changed: false, master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending };
+    // v1.9.4：每轮顺带产出待确认队列快照（供守护进程汇总到 /api/state 与策略判断）；
+    // 自动化任务运行中同样视为忙碌 —— 自动切换绝不打断正在生成的会话或正在执行的任务
+    var q = scanPendingQueue({ expand: false, throttleDeep: true, busy: pageRunSignal() > 0 || (typeof extRunningTasks === 'number' && extRunningTasks > 0) });
+    var base = { master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending, queue: q.items.slice(0, 20), queueBusy: q.busy, progress: pageProgressSig() };
+    if (r === state.running) return Object.assign({ running: r, changed: false }, base);
     state.running = r;
     if (r) {
       // 开始运行：自动开关开启、用户未手动关闭、且当前不是全开 → 快照当前设置并全开
@@ -1574,7 +1647,7 @@ function pageSide(cfg) {
         try { renderActive(); } catch (e) { /* ignore */ }
       }
     }
-    return { running: r, changed: changed, master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending };
+    return Object.assign({ running: r, changed: changed }, base);
   }
 
   function markAuto(rule, text) {
@@ -2568,6 +2641,31 @@ function pageSide(cfg) {
       '<div class="dd-scard-d" data-k="doubao-detail">' + esc(dgDesc || L('尚未检测', 'Not checked yet')) + '</div></div>';
     h += '</div>';
 
+    // v1.9.4 多会话待确认队列：列出侧边栏里等授权的会话（可能不在当前会话），一键前往；自动切换策略在「运行」页
+    var pq = scanPendingQueue({ expand: true });
+    h += '<div class="dd-card" data-el="home-pending-queue"><div class="dd-row"><div class="dd-col">' +
+      '<div class="dd-label">' + L('待确认会话队列', 'Pending-confirm queue') + ' · ' + pq.count + '</div>' +
+      '<div class="dd-desc">' + (pq.count
+        ? L('有会话在等授权（可能不在当前打开的会话里），点「前往」切过去处理；等待最久的排前面。', 'Chats waiting for authorization (maybe not the open one). Click Open to jump; longest waiting first.')
+        : L('侧边栏当前没有标记「待确认」的会话。', 'No sidebar chats flagged pending-confirmation.')) + '</div></div>' +
+      (pq.count ? '<button class="dd-btn dd-sm" data-act="queue-settings">' + L('切换设置', 'Switch policy') + '</button>' : '') +
+      '</div>';
+    pq.items.forEach(function (q) {
+      var waitTxt = Math.round(q.waitedMs / 1000) + 's';
+      h += '<div class="dd-item" data-queue-href="' + esc(q.href) + '"><div class="dd-col">' +
+        '<div class="dd-item-title">' + esc(q.title || q.href) + (q.current ? ' <span class="dd-tag on">' + L('当前会话', 'current') + '</span>' : '') + '</div>' +
+        '<div class="dd-item-sub">' + L('已等待 ', 'Waiting ') + waitTxt + ' · ' + esc(q.href) + '</div></div>' +
+        '<div class="dd-item-acts">' + (q.current ? '' : '<button class="dd-btn dd-sm dd-primary" data-act="queue-jump" data-href="' + esc(q.href) + '">' + L('前往', 'Open') + '</button>') + '</div></div>';
+    });
+    h += '</div>';
+
+    // v1.9.4：会话资产快捷入口（全文搜索 / 标签 / 收藏 / Markdown 导出）
+    var sesTotal = (remote.sessions || []).length;
+    h += '<div class="dd-card" data-el="home-sessions"><div class="dd-row"><div class="dd-col">' +
+      '<div class="dd-label">' + L('会话资产', 'Sessions') + ' · ' + sesTotal + '</div>' +
+      '<div class="dd-desc">' + L('已保存的对话支持全文搜索、标签、收藏与 Markdown 导出。', 'Saved chats support full-text search, tags, favorites and Markdown export.') + '</div></div>' +
+      '<button class="dd-btn dd-sm" data-act="home-sessions">' + L('打开会话', 'Open sessions') + '</button></div></div>';
+
     // v1.9.1 R3：异常聚合告警条——最近 30 分钟内的失败/漏检/未生效事件，一键直达审计
     var issues = (remote.audit && remote.audit.issues) || [];
     var issueCounts = (remote.audit && remote.audit.issueCounts) || {};
@@ -2737,6 +2835,42 @@ function pageSide(cfg) {
     });
     h += '</div>';
 
+    // v1.9.4 多会话待确认队列：清单 + 自动切换策略（默认关闭；等待秒数；最短切换间隔；不打断生成中会话）
+    var pqE = scanPendingQueue({ expand: true });
+    var qWait = Number(e.pendingQueueWaitSec) || 20;
+    var qIntv = Number(e.pendingQueueMinIntervalSec) || 30;
+    h += '<div class="dd-sec">' + L('待确认会话队列', 'Pending-confirm queue') + ' (' + pqE.count + ')</div>';
+    h += '<div class="dd-card" data-el="queue-config">';
+    h += '<div class="dd-desc">' + L('侧边栏里标「待确认」的会话会列在这里。打开自动切换后，某会话连续等待超过设定秒数仍无人处理才自动切过去（默认关闭；两次切换至少间隔设定秒数；当前会话正在生成或自动化任务运行中绝不切换）。', 'Chats flagged pending-confirmation in the sidebar are listed here. With auto-switch on, a chat is opened only after waiting longer than the set seconds (off by default, rate-limited, and never while the current chat is generating or a task is running).') + '</div>';
+    if (pqE.count) {
+      pqE.items.forEach(function (q) {
+        var waitTxt = Math.round(q.waitedMs / 1000) + 's';
+        h += '<div class="dd-item" data-queue-href="' + esc(q.href) + '"><div class="dd-col"><div class="dd-item-title">' + esc(q.title || q.href) + (q.current ? ' <span class="dd-tag on">' + L('当前会话', 'current') + '</span>' : '') + '</div>' +
+          '<div class="dd-item-sub">' + L('已等待 ', 'Waiting ') + waitTxt + ' · ' + esc(q.href) + '</div></div>' +
+          '<div class="dd-item-acts">' + (q.current ? '' : '<button class="dd-btn dd-sm dd-primary" data-act="queue-jump" data-href="' + esc(q.href) + '">' + L('前往', 'Open') + '</button>') + '</div></div>';
+      });
+    } else {
+      h += '<div class="dd-empty">' + L('当前没有待确认会话', 'No pending-confirm chats now') + '</div>';
+    }
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('连续等待后自动切换会话', 'Auto-switch after waiting') + '</div><div class="dd-desc">' + L('默认关闭；仅在免打扰总开关开启、且当前会话空闲时生效', 'Off by default; only when the master switch is on and the current chat is idle') + '</div></div>' +
+      sw('enh-toggle', !!e.pendingQueueAuto, ' data-key="pendingQueueAuto"') + '</div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><span class="dd-desc" style="flex:1">' + L('等待秒数 / 最短切换间隔秒', 'Wait sec / min interval sec') + '</span>' +
+      '<input class="dd-inp" id="dd-queue-wait" type="number" min="5" max="600" value="' + qWait + '" style="width:64px;margin-top:0">' +
+      '<input class="dd-inp" id="dd-queue-interval" type="number" min="10" max="3600" value="' + qIntv + '" style="width:64px;margin-top:0">' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="queue-save">' + L('保存', 'Save') + '</button></div>';
+    h += '<div class="dd-stats" data-el="queue-state">' + L('今日自动切换 ', 'Switched today ') + (Number(((remote.audit || {}).today || {}).queueSwitch) || 0) + L(' 次', '') + ' · ' + L('策略：', 'policy: ') + (e.pendingQueueAuto ? L('开启', 'on') : L('关闭', 'off')) + '</div>';
+    h += '</div>';
+
+    // v1.9.4 页面停更自愈：豆包桌面端偶发「仍显示运行中，但聊天流停更、授权审批面板挂不出来」→ 自动重载页面重建会话
+    var rsSec = e.resyncStuckSec === undefined ? 240 : Number(e.resyncStuckSec);
+    if (!(rsSec >= 0)) rsSec = 240;
+    h += '<div class="dd-card" data-el="resync-config" style="margin-top:8px">';
+    h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('页面停更自愈（重载会话）', 'Reload page when chat stalls') + '</div><div class="dd-desc">' + L('运行中但聊天区超过设定秒数没有任何更新、且页面上没有可点的授权按钮时，自动重载豆包页面重建会话（0=关闭，建议 180~300 秒）。用于豆包桌面端不再挂载「允许一次/拒绝」审批面板导致授权卡死的自愈。', 'Reload the Doubao page when the chat shows running but nothing updates for the set seconds and no allow button is present (0 = off, 180-300s recommended). Recovers when the desktop client stops mounting approval panels.') + '</div></div>' +
+      '<input class="dd-inp" id="dd-resync-sec" type="number" min="0" max="3600" value="' + rsSec + '" style="width:70px;margin-top:0">' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="resync-save">' + L('保存', 'Save') + '</button></div>';
+    h += '<div class="dd-stats" data-el="resync-state">' + L('今日页面自愈 ', 'Page resyncs today ') + (Number(((remote.audit || {}).today || {}).pageResync) || 0) + L(' 次', '') + (rsSec > 0 ? '' : ' · ' + L('已关闭', 'off')) + '</div>';
+    h += '</div>';
+
     // v1.8.3 自动追问继续的参数（与开关同走 /api/enhance，本地保存）
     var rs = remote.resume || { phrase: '继续执行', idleSec: 8, maxPerTask: 3, skipWords: '' };
     h += '<div class="dd-sec">' + L('自动追问继续 · 设置', 'Auto-resume · settings') + '</div>';
@@ -2826,18 +2960,41 @@ function pageSide(cfg) {
 
   RENDER.sessions = function () {
     var list = remote.sessions || [];
+    var ss = ui.sesSearch;
     var h = '';
-    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="ses-sync">' + L('从页面同步会话列表', 'Sync from page') + '</button><button class="dd-btn" data-act="ses-capture">' + L('保存当前对话', 'Save current chat') + '</button></div>';
-    h += '<div class="dd-inline"><input class="dd-inp" id="dd-ses-filter" placeholder="' + L('筛选标题…', 'Filter title…') + '" style="margin-top:0"></div>';
-    h += '<div class="dd-sec">' + L('已保存会话', 'Saved sessions') + ' (' + list.length + ')</div>';
-    if (!list.length) h += '<div class="dd-empty">' + L('暂无会话。点「从页面同步」抓取侧边栏会话列表。', 'No sessions yet.') + '</div>';
-    list.forEach(function (s) {
-      h += '<div class="dd-item" data-ses-title="' + esc((s.title || '').toLowerCase()) + '"><div class="dd-col"><div class="dd-item-title">' + esc(s.title) + '</div>' +
-        '<div class="dd-item-sub">' + fmtDate(s.updatedAt) + ' · ' + (s.count || 0) + L(' 条消息', ' msgs') + (s.account ? ' · ' + esc(s.account) : '') + '</div></div>' +
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="ses-sync">' + L('从页面同步会话列表', 'Sync from page') + '</button><button class="dd-btn" data-act="ses-capture">' + L('保存当前对话', 'Save current chat') + '</button><button class="dd-btn" data-act="ses-export-all">' + L('导出 Markdown', 'Export MD') + '</button></div>';
+    // v1.9.4 全文搜索（标题 / 对话正文 / 标签）+ 标签/收藏筛选
+    h += '<div class="dd-inline" style="margin-top:8px"><input class="dd-inp" id="dd-ses-search" value="' + esc(ss.q) + '" placeholder="' + L('搜索标题 / 对话正文 / 标签…', 'Search title / messages / tags…') + '" style="margin-top:0">' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="ses-search">' + L('搜索', 'Search') + '</button>' +
+      (ss.active ? '<button class="dd-btn dd-sm" data-act="ses-search-clear">' + L('清除', 'Clear') + '</button>' : '') + '</div>';
+    var allTags = Array.isArray(remote.sessionTags) ? remote.sessionTags : [];
+    if (allTags.length || ss.favOnly || ss.tag) {
+      h += '<div class="dd-chips" data-el="ses-filters" style="margin-top:6px">';
+      h += '<button class="dd-chip' + (!ss.tag && !ss.favOnly ? ' on' : '') + '" data-act="ses-filter" data-tag="" data-fav="0">' + L('全部', 'All') + '</button>';
+      h += '<button class="dd-chip' + (ss.favOnly ? ' on' : '') + '" data-act="ses-filter" data-tag="' + esc(ss.tag) + '" data-fav="' + (ss.favOnly ? '0' : '1') + '">★ ' + L('收藏', 'Favorites') + '</button>';
+      allTags.forEach(function (t) {
+        h += '<button class="dd-chip' + (ss.tag === t ? ' on' : '') + '" data-act="ses-filter" data-tag="' + esc(t) + '" data-fav="' + (ss.favOnly ? '1' : '0') + '">#' + esc(t) + '</button>';
+      });
+      h += '</div>';
+    }
+    var items = ss.active ? (ss.items || []) : list;
+    h += '<div class="dd-sec">' + (ss.active ? (L('搜索结果', 'Search results') + ' (' + (ss.total || 0) + ')') : (L('已保存会话', 'Saved sessions') + ' (' + list.length + ')')) + '</div>';
+    if (ss.error) h += '<div class="dd-err">' + esc(ss.error) + '</div>';
+    if (!items.length) h += '<div class="dd-empty">' + (ss.active ? L('没有匹配的会话。可换关键词，或清除筛选。', 'No matching sessions.') : L('暂无会话。点「从页面同步」抓取侧边栏会话列表。', 'No sessions yet.')) + '</div>';
+    items.forEach(function (s) {
+      var tags = Array.isArray(s.tags) ? s.tags : [];
+      h += '<div class="dd-item" data-ses-id="' + esc(s.id) + '" data-ses-fav="' + (s.favorite ? '1' : '0') + '" data-ses-title="' + esc(String(s.title || '').toLowerCase()) + '"><div class="dd-col"><div class="dd-item-title">' +
+        (s.favorite ? '<span class="dd-tag on">★</span> ' : '') + esc(s.title) +
+        (tags.length ? ' ' + tags.map(function (t) { return '<span class="dd-tag">' + esc(t) + '</span>'; }).join(' ') : '') + '</div>' +
+        '<div class="dd-item-sub">' + fmtDate(s.updatedAt) + ' · ' + (s.count || 0) + L(' 条消息', ' msgs') + (s.account ? ' · ' + esc(s.account) : '') + (s.matchCount ? ' · ' + L('正文命中 ', 'hits ') + s.matchCount : '') + '</div>' +
+        (s.snippet ? '<div class="dd-item-sub" data-el="ses-snippet">' + esc(s.snippet) + '</div>' : '') + '</div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm dd-primary" data-act="ses-continue" data-id="' + esc(s.id) + '">' + L('接续', 'Continue') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="ses-export" data-id="' + esc(s.id) + '">' + L('导出 MD', 'Export MD') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="ses-fav" data-id="' + esc(s.id) + '" title="' + esc(L('收藏 / 取消收藏', 'Toggle favorite')) + '">' + (s.favorite ? '★' : '☆') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="ses-tag" data-id="' + esc(s.id) + '" title="' + esc(L('编辑标签', 'Edit tags')) + '">' + L('标签', 'Tags') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="ses-del" data-id="' + esc(s.id) + '">✕</button></div></div>';
     });
-    h += '<div class="dd-note">' + L('会话按豆包页面 DOM 抓取；「接续」会打开新对话并把已保存的对话内容作为引用前缀发送。可在「增强」里开启切换账号自动复制。', 'Sessions are scraped from Doubao page DOM; Continue opens a new chat with saved transcript as prefix.') + '</div>';
+    h += '<div class="dd-note">' + L('会话按豆包页面 DOM 抓取；搜索覆盖已保存会话的标题、消息正文、标签与账号（不区分大小写，空格分词需全部命中）；「导出 MD」生成 Markdown 文件，「标签」用逗号分隔；「接续」会打开新对话并把已保存的对话内容作为引用前缀发送。', 'Sessions are scraped from the Doubao page DOM; search covers title, message text, tags and account (case-insensitive, all words must match). Export MD writes a Markdown file; Tags are comma separated; Continue opens a new chat with saved transcript as prefix.') + '</div>';
     return h;
   };
 
@@ -3125,6 +3282,39 @@ function pageSide(cfg) {
 
   function refresh(keepTab) {
     return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); }).catch(function (e) { toast('刷新失败：' + e.message); });
+  }
+
+  /** v1.9.4 会话全文搜索：无关键词/筛选时回到全部列表；否则请求服务端搜索并重绘会话页 */
+  function runSessionSearch() {
+    var ss = ui.sesSearch;
+    ss.error = '';
+    var active = !!(ss.q || ss.tag || ss.favOnly);
+    if (!active) {
+      ss.active = false; ss.items = []; ss.total = 0; ss.loading = false;
+      if (ui.tab === 'sessions') renderActive();
+      return Promise.resolve(null);
+    }
+    ss.loading = true;
+    return api('POST', '/api/sessions', { action: 'search', q: ss.q, tag: ss.tag, favorite: ss.favOnly, limit: 200 }).then(function (r) {
+      ss.loading = false;
+      ss.active = true;
+      ss.items = r.items || [];
+      ss.total = Number(r.total) || 0;
+      if (remote && Array.isArray(r.tags)) remote.sessionTags = r.tags;
+      if (ui.tab === 'sessions') renderActive();
+      return r;
+    }).catch(function (e) {
+      ss.loading = false;
+      ss.error = e && e.message ? e.message : String(e);
+      if (ui.tab === 'sessions') renderActive();
+      throw e;
+    });
+  }
+
+  function sessionById(id) {
+    var fromList = (remote && (remote.sessions || []).find(function (x) { return x.id === id; })) || null;
+    if (fromList) return fromList;
+    return (ui.sesSearch.items || []).find(function (x) { return x.id === id; }) || null;
   }
 
   function onBodyChange(e) {
@@ -3461,10 +3651,118 @@ function pageSide(cfg) {
       return;
     }
 
+    if (act === 'queue-jump') {
+      var qh = el.getAttribute('data-href') || '';
+      if (openPendingChat(qh)) {
+        toast(L('已切换到待确认会话', 'Switched to the pending chat'));
+        refresh();
+      } else {
+        toast(L('未找到该会话的侧边栏入口（可能已处理或列表已折叠）', 'Sidebar entry not found (maybe handled or collapsed)'));
+      }
+      return;
+    }
+    if (act === 'queue-settings') { ui.tab = 'enhance'; renderTabs(); renderHead(); renderActive(); return; }
+    if (act === 'home-sessions') { ui.tab = 'sessions'; renderTabs(); renderHead(); renderActive(); return; }
+    if (act === 'queue-save') {
+      var wIn = body.querySelector('#dd-queue-wait');
+      var iIn = body.querySelector('#dd-queue-interval');
+      var wv = Number(wIn ? wIn.value : NaN);
+      var iv = Number(iIn ? iIn.value : NaN);
+      api('POST', '/api/enhance', { patch: { pendingQueueWaitSec: isFinite(wv) ? wv : 20, pendingQueueMinIntervalSec: isFinite(iv) ? iv : 30 } }).then(function () { toast(L('已保存队列设置', 'Queue settings saved')); refresh(); }).catch(fail);
+      return;
+    }
+    if (act === 'resync-save') {
+      var rsin = body.querySelector('#dd-resync-sec');
+      var rsv = Number(rsin ? rsin.value : NaN);
+      api('POST', '/api/enhance', { patch: { resyncStuckSec: isFinite(rsv) ? rsv : 240 } }).then(function () { toast(L('已保存自愈设置', 'Resync setting saved')); refresh(); }).catch(fail);
+      return;
+    }
     if (act === 'ses-sync') { api('POST', '/api/sessions', { action: 'sync' }).then(function (r) { done('已同步 ' + (r.count || 0) + ' 个会话'); }).catch(fail); return; }
     if (act === 'ses-capture') { api('POST', '/api/sessions', { action: 'capture' }).then(function () { done('已保存当前对话'); }).catch(fail); return; }
     if (act === 'ses-continue') { api('POST', '/api/sessions', { action: 'startNew', id: id }).then(function () { done('已在新对话中接续'); }).catch(fail); return; }
-    if (act === 'ses-del') { api('POST', '/api/sessions', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
+    // v1.9.4 会话资产：全文搜索 / 标签 / 收藏 / Markdown 导出
+    if (act === 'ses-search') {
+      var sInp = body.querySelector('#dd-ses-search');
+      ui.sesSearch.q = sInp ? sInp.value.trim() : '';
+      runSessionSearch().then(function (r) {
+        if (r) toast(ui.sesSearch.active ? (L('命中 ', 'Matched ') + ui.sesSearch.total + L(' 个会话', ' sessions')) : L('已清除搜索', 'Search cleared'));
+      }).catch(fail);
+      return;
+    }
+    if (act === 'ses-search-clear') {
+      ui.sesSearch = { q: '', tag: '', favOnly: false, active: false, items: [], total: 0, error: '', loading: false };
+      renderActive();
+      return;
+    }
+    if (act === 'ses-filter') {
+      ui.sesSearch.tag = el.getAttribute('data-tag') || '';
+      ui.sesSearch.favOnly = el.getAttribute('data-fav') === '1';
+      var qInp = body.querySelector('#dd-ses-search');
+      if (qInp) ui.sesSearch.q = qInp.value.trim();
+      runSessionSearch().catch(function () {});
+      return;
+    }
+    if (act === 'ses-fav') {
+      var favS = sessionById(id);
+      if (!favS) return;
+      api('POST', '/api/sessions', { action: 'update', id: id, favorite: !favS.favorite }).then(function (r) {
+        if (remote) { remote.sessions = r.sessions || remote.sessions; remote.sessionTags = r.tags || remote.sessionTags; }
+        toast(favS.favorite ? L('已取消收藏', 'Removed from favorites') : L('已收藏', 'Added to favorites'));
+        if (ui.sesSearch.active) {
+          runSessionSearch().then(function () { if (ui.tab === 'sessions') renderActive(); }).catch(function () { if (ui.tab === 'sessions') renderActive(); });
+          return;
+        }
+        refresh().then(function () { if (ui.tab === 'sessions') renderActive(); }).catch(function () {});
+      }).catch(fail);
+      return;
+    }
+    if (act === 'ses-tag') {
+      var tagS = sessionById(id);
+      if (!tagS) return;
+      var tagInput = prompt(L('标签（逗号分隔，最多 12 个）', 'Tags (comma separated, up to 12)'), (tagS.tags || []).join(', '));
+      if (tagInput === null) return;
+      var tagList = String(tagInput).split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
+      api('POST', '/api/sessions', { action: 'update', id: id, tags: tagList }).then(function (r) {
+        if (remote) { remote.sessions = r.sessions || remote.sessions; remote.sessionTags = r.tags || remote.sessionTags; }
+        toast(L('标签已保存', 'Tags saved'));
+        if (ui.sesSearch.active) {
+          runSessionSearch().then(function () { if (ui.tab === 'sessions') renderActive(); }).catch(function () { if (ui.tab === 'sessions') renderActive(); });
+          return;
+        }
+        refresh().then(function () { if (ui.tab === 'sessions') renderActive(); }).catch(function () {});
+      }).catch(fail);
+      return;
+    }
+    if (act === 'ses-export') {
+      api('POST', '/api/sessions', { action: 'export', id: id }).then(function (r) {
+        downloadFile(r.filename || 'dbflow-session.md', r.markdown || '', 'text/markdown;charset=utf-8');
+        toast(L('已导出 Markdown（会话：', 'Exported Markdown (chat: ') + (r.count || 1) + '）');
+      }).catch(fail);
+      return;
+    }
+    if (act === 'ses-export-all') {
+      var fQ = ui.sesSearch.active ? ui.sesSearch.q : '';
+      var fTag = ui.sesSearch.active ? ui.sesSearch.tag : '';
+      var fFav = ui.sesSearch.active ? ui.sesSearch.favOnly : false;
+      api('POST', '/api/sessions', { action: 'export', q: fQ, tag: fTag, favorite: fFav }).then(function (r) {
+        downloadFile(r.filename || 'dbflow-sessions.md', r.markdown || '', 'text/markdown;charset=utf-8');
+        toast(L('已导出 ', 'Exported ') + (r.count || 0) + L(' 个会话（Markdown）', ' session(s) as Markdown'));
+      }).catch(fail);
+      return;
+    }
+    if (act === 'ses-del') {
+      if (typeof window.confirm === 'function' && !window.confirm(L('删除这个已保存会话？（不影响豆包里的对话）', 'Delete this saved session? (Doubao chat is untouched)'))) return;
+      api('POST', '/api/sessions', { action: 'delete', id: id }).then(function (r) {
+        if (remote) remote.sessions = r.sessions || remote.sessions;
+        toast(L('已删除', 'Deleted'));
+        if (ui.sesSearch.active) {
+          runSessionSearch().then(function () { if (ui.tab === 'sessions') renderActive(); }).catch(function () { if (ui.tab === 'sessions') renderActive(); });
+          return;
+        }
+        refresh().then(function () { if (ui.tab === 'sessions') renderActive(); }).catch(function () {});
+      }).catch(fail);
+      return;
+    }
 
     if (act === 'mdl-add') {
       var mn = (body.querySelector('#dd-mdl-name') || {}).value || '';
@@ -3618,24 +3916,15 @@ function pageSide(cfg) {
         });
       }).catch(function (err) { toast(L('导入失败：', 'Import failed: ') + err.message); });
     }
-    if (t && t.id === 'dd-ses-filter') {
-      var q = t.value.trim().toLowerCase();
-      var items = body.querySelectorAll('[data-ses-title]');
-      for (var i = 0; i < items.length; i++) {
-        items[i].style.display = !q || items[i].getAttribute('data-ses-title').indexOf(q) !== -1 ? '' : 'none';
-      }
-    }
   });
 
-  // 会话筛选输入
-  body.addEventListener('input', function (e) {
+  // v1.9.4 会话全文搜索：在搜索框按回车直接搜索（不依赖点按钮）
+  body.addEventListener('keydown', function (e) {
     var t = e.target;
-    if (t && t.id === 'dd-ses-filter') {
-      var q = t.value.trim().toLowerCase();
-      var items = body.querySelectorAll('[data-ses-title]');
-      for (var i = 0; i < items.length; i++) {
-        items[i].style.display = !q || items[i].getAttribute('data-ses-title').indexOf(q) !== -1 ? '' : 'none';
-      }
+    if (e.key === 'Enter' && t && t.id === 'dd-ses-search') {
+      e.preventDefault();
+      ui.sesSearch.q = String(t.value || '').trim();
+      runSessionSearch().catch(function (err) { toast('搜索失败：' + (err && err.message ? err.message : err)); });
     }
   });
 
@@ -3846,6 +4135,7 @@ function pageSide(cfg) {
     findAllowCandidate: findAllowCandidate,
     probeAuthDialog: probeAuthDialog,
     findPendingConfirmChats: findPendingConfirmChats,
+    getPendingQueue: scanPendingQueue,
     openPendingChat: openPendingChat,
     currentChatHref: currentChatHref,
     genericAuthCandidate: genericAuthCandidate,
