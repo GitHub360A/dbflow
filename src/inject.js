@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.7';
+const VERSION = '1.9.8';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.7';
+  var VERSION = '1.9.8';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -2135,6 +2135,89 @@ function pageSide(cfg) {
     return true;
   }
 
+  /* ============ v1.9.8 输入辅助：页面侧分组/搜索/排序/变量渲染/导入导出工具 ============
+   * 与 server.js 同名纯函数等价；页面脚本不能 require Node 模块，故在此实现。
+   */
+  var phraseUI = { group: '', q: '', stagedMode: 'newest', stagedQ: '' };
+
+  function pgNormalizeGroup(g) {
+    var s = String(g == null ? '' : g).trim().replace(/\s+/g, ' ').slice(0, 20);
+    return s || '默认分组';
+  }
+  function pgPhraseGroups(phrases) {
+    var order = [], counts = {};
+    (Array.isArray(phrases) ? phrases : []).forEach(function (p) {
+      if (!p || typeof p !== 'object') return;
+      var g = pgNormalizeGroup(p.group);
+      if (!(g in counts)) { counts[g] = 0; order.push(g); }
+      counts[g]++;
+    });
+    return order.map(function (g) { return { name: g, count: counts[g] }; });
+  }
+  function pgSearchPhrases(phrases, q, group) {
+    var tokens = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    var g = group ? pgNormalizeGroup(group) : '';
+    return (Array.isArray(phrases) ? phrases : []).filter(function (p) {
+      if (!p || typeof p !== 'object') return false;
+      if (g && pgNormalizeGroup(p.group) !== g) return false;
+      if (!tokens.length) return true;
+      var hay = [p.title || '', p.text || '', pgNormalizeGroup(p.group)].join(' ').toLowerCase();
+      return tokens.every(function (t) { return hay.indexOf(t) >= 0; });
+    });
+  }
+  function pgRenderPhraseText(text, vars) {
+    if (typeof text !== 'string') return text;
+    return text.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, function (all, k) {
+      return (vars && Object.prototype.hasOwnProperty.call(vars, k)) ? String(vars[k]) : all;
+    });
+  }
+  function pgBuildPhraseVars() {
+    var d = new Date();
+    var p2 = function (n) { return n < 10 ? '0' + n : '' + n; };
+    var wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+    var acc = ((remote && remote.accounts) || []).find(function (a) { return a && a.active; });
+    return {
+      date: d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()),
+      time: p2(d.getHours()) + ':' + p2(d.getMinutes()),
+      weekday: wd[d.getDay()],
+      account: acc ? (acc.name || '') : '',
+      lastResult: ''
+    };
+  }
+  function pgSortStaged(items, mode) {
+    var arr = (Array.isArray(items) ? items : []).slice();
+    var m = mode || 'newest';
+    arr.sort(function (a, b) {
+      if (m === 'oldest') return (a.createdAt || 0) - (b.createdAt || 0);
+      if (m === 'conversation') {
+        var ca = String(a.conversation || ''), cb = String(b.conversation || '');
+        if (ca !== cb) return ca.localeCompare(cb);
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      }
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    return arr;
+  }
+  function pgSearchStaged(items, q) {
+    var tokens = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+    if (!tokens.length) return Array.isArray(items) ? items.slice() : [];
+    return (Array.isArray(items) ? items : []).filter(function (s) {
+      if (!s || typeof s !== 'object') return false;
+      var hay = [s.text || '', s.conversation || ''].join(' ').toLowerCase();
+      return tokens.every(function (t) { return hay.indexOf(t) >= 0; });
+    });
+  }
+  function pgDownloadJson(name, obj) {
+    try {
+      var blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 1000);
+      return true;
+    } catch (e) { return false; }
+  }
+
   /* ============ 增强：输入框按钮（暂存 / 快捷短语）+ 分叉按钮 ============ */
 
   var composerBar = null;
@@ -2218,7 +2301,9 @@ function pageSide(cfg) {
       item.addEventListener('mouseleave', function () { item.style.background = 'transparent'; });
       item.addEventListener('click', function () {
         var cur = getComposerText();
-        setComposerText(p.text + (cur ? '\n' + cur : ''));
+        // v1.9.8：插入前渲染变量（日期/时间/星期/账号）；未知变量原样保留
+        var rendered = pgRenderPhraseText(p.text, pgBuildPhraseVars());
+        setComposerText(rendered + (cur ? '\n' + cur : ''));
         menu.remove(); phraseMenu = null;
         var c = findComposer(); if (c) c.focus();
       });
@@ -3141,23 +3226,50 @@ function pageSide(cfg) {
     h += '<div class="dd-stats" data-el="resume-state">' + L('本轮已追问 ', 'Sent this task ') + (Number((remote.usage || {}).autoResumes) || 0) + L(' 次（今日）', ' times (today)') + '</div>';
     h += '</div>';
 
-    // 暂存队列
-    h += '<div class="dd-sec">' + L('暂存提示词队列', 'Staged prompts') + ' (' + (remote.staged || []).length + ')</div>';
-    if (!(remote.staged || []).length) h += '<div class="dd-empty">' + L('暂无暂存草稿', 'No staged drafts') + '</div>';
-    (remote.staged || []).forEach(function (st) {
-      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-sub">' + fmtDate(st.createdAt) + ' · ' + esc(String(st.conversation || '').slice(0, 24)) + '</div><div class="dd-item-title">' + esc(st.text.slice(0, 80)) + '</div></div>' +
+    // v1.9.8 暂存队列：排序 + 搜索 + 发送/删除 + 清空 + 导出
+    var stagedAll = remote.staged || [];
+    var stagedView = pgSortStaged(pgSearchStaged(stagedAll, phraseUI.stagedQ), phraseUI.stagedMode);
+    h += '<div class="dd-sec">' + L('暂存提示词队列', 'Staged prompts') + ' (' + stagedAll.length + ')</div>';
+    h += '<div class="dd-card" data-el="staged-tools">';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-staged-q" value="' + esc(phraseUI.stagedQ) + '" placeholder="' + L('搜索暂存（正文/会话）', 'Search drafts') + '" style="margin-top:0;flex:1">' +
+      '<select class="dd-inp" id="dd-staged-sort" style="margin-top:0;width:auto">' +
+      '<option value="newest"' + (phraseUI.stagedMode === 'newest' ? ' selected' : '') + '>' + L('最新优先', 'Newest') + '</option>' +
+      '<option value="oldest"' + (phraseUI.stagedMode === 'oldest' ? ' selected' : '') + '>' + L('最早优先', 'Oldest') + '</option>' +
+      '<option value="conversation"' + (phraseUI.stagedMode === 'conversation' ? ' selected' : '') + '>' + L('按会话', 'By chat') + '</option></select>' +
+      '<button class="dd-btn dd-sm" data-act="staged-clear">' + L('清空', 'Clear') + '</button></div>';
+    if (!stagedView.length) h += '<div class="dd-empty">' + L('暂无暂存草稿', 'No staged drafts') + '</div>';
+    stagedView.forEach(function (st) {
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-sub">' + fmtDate(st.createdAt) + ' · ' + esc(String(st.conversation || '').slice(0, 24)) + '</div><div class="dd-item-title">' + esc(String(st.text || '').slice(0, 80)) + '</div></div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm dd-primary" data-act="staged-send" data-id="' + esc(st.id) + '">' + L('发送', 'Send') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="staged-del" data-id="' + esc(st.id) + '">✕</button></div></div>';
     });
+    h += '</div>';
 
-    // 快捷短语
-    h += '<div class="dd-sec">' + L('快捷短语', 'Quick phrases') + ' (' + (remote.phrases || []).length + ')</div>';
-    (remote.phrases || []).forEach(function (p) {
-      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(p.title || p.text) + '</div><div class="dd-item-sub">' + esc(p.text) + '</div></div>' +
+    // v1.9.8 快捷短语：分组 chips + 搜索 + 变量渲染说明 + 导入导出 + 带分组新增
+    var phrasesAll = remote.phrases || [];
+    var groups = pgPhraseGroups(phrasesAll);
+    var phraseView = pgSearchPhrases(phrasesAll, phraseUI.q, phraseUI.group);
+    h += '<div class="dd-sec">' + L('快捷短语', 'Quick phrases') + ' (' + phrasesAll.length + ')</div>';
+    h += '<div class="dd-card" data-el="phrase-tools">';
+    h += '<div class="dd-inline"><button class="dd-btn dd-sm' + (phraseUI.group === '' ? ' dd-primary' : '') + '" data-act="phrase-group" data-group="">' + L('全部', 'All') + '</button>';
+    groups.forEach(function (g) {
+      h += '<button class="dd-btn dd-sm' + (phraseUI.group === g.name ? ' dd-primary' : '') + '" data-act="phrase-group" data-group="' + esc(g.name) + '">' + esc(g.name) + ' (' + g.count + ')</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-phrase-q" value="' + esc(phraseUI.q) + '" placeholder="' + L('搜索短语（标题/正文/分组）', 'Search phrases') + '" style="margin-top:0;flex:1"></div>';
+    if (!phraseView.length) h += '<div class="dd-empty">' + L('暂无快捷短语', 'No quick phrases') + '</div>';
+    phraseView.forEach(function (p) {
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(p.title || p.text) + ' <span class="dd-tag">' + esc(pgNormalizeGroup(p.group)) + '</span></div><div class="dd-item-sub">' + esc(p.text) + '</div></div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="phrase-use" data-id="' + esc(p.id) + '">' + L('插入', 'Insert') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="phrase-del" data-id="' + esc(p.id) + '">✕</button></div></div>';
     });
-    h += '<div class="dd-inline"><input class="dd-inp" id="dd-phrase-input" placeholder="' + L('输入常用语，回车/点添加', 'New quick phrase') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="phrase-add">' + L('添加', 'Add') + '</button></div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-phrase-title" placeholder="' + L('标题（可留空）', 'Title (optional)') + '" style="margin-top:0;width:96px">' +
+      '<input class="dd-inp" id="dd-phrase-group-input" value="' + esc(phraseUI.group && phraseUI.group !== '' ? phraseUI.group : '') + '" placeholder="' + L('分组', 'Group') + '" style="margin-top:0;width:80px"></div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-phrase-input" placeholder="' + L('输入常用语，支持 {{date}} {{time}} {{weekday}} {{account}} 变量', 'Phrase text, supports variables') + '" style="margin-top:0;flex:1"><button class="dd-btn dd-sm dd-primary" data-act="phrase-add">' + L('添加', 'Add') + '</button></div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><button class="dd-btn dd-sm" data-act="phrase-export">' + L('导出 JSON', 'Export JSON') + '</button>' +
+      '<label class="dd-btn dd-sm" style="cursor:pointer">' + L('导入 JSON', 'Import JSON') + '<input type="file" accept=".json,application/json" id="dd-phrase-import-file" style="display:none" data-act="phrase-import"></label></div>';
+    h += '<div class="dd-desc" style="margin-top:6px">' + L('变量在插入输入框时按当前日期/时间/星期与启用账号自动替换；未知变量原样保留。导入支持本工具导出的 dbflow-phrases/v1 格式或短语数组，重复条目自动跳过。', 'Variables are replaced with current date/time/weekday and active account on insert; unknown variables stay as-is. Import accepts this tool\'s dbflow-phrases/v1 export or a plain array; duplicates are skipped.') + '</div>';
+    h += '</div>';
     return h;
   };
 
@@ -3901,11 +4013,33 @@ function pageSide(cfg) {
       return;
     }
     if (act === 'staged-del') { api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'staged-clear') {
+      api('POST', '/api/staged', { action: 'clear' }).then(function () { done(L('已清空暂存队列', 'Staged queue cleared')); }).catch(fail);
+      return;
+    }
+    if (act === 'phrase-group') {
+      phraseUI.group = el.getAttribute('data-group') || '';
+      renderActive();
+      return;
+    }
+    if (act === 'phrase-export') {
+      api('POST', '/api/phrases/export', {}).then(function (r) {
+        var okDl = pgDownloadJson('dbflow-phrases-' + new Date().toISOString().slice(0, 10) + '.json', r);
+        toast(okDl ? L('已导出 JSON', 'JSON exported') : L('导出失败', 'Export failed'));
+      }).catch(fail);
+      return;
+    }
     if (act === 'phrase-add') {
       var inp = body.querySelector('#dd-phrase-input');
+      var titleInp = body.querySelector('#dd-phrase-title');
+      var groupInp = body.querySelector('#dd-phrase-group-input');
       var txt = inp ? inp.value.trim() : '';
       if (!txt) return toast('请输入短语内容');
-      api('POST', '/api/phrases', { action: 'add', text: txt }).then(function () { done('已添加快捷短语'); }).catch(fail);
+      var payload = { action: 'add', text: txt };
+      if (titleInp && titleInp.value.trim()) payload.title = titleInp.value.trim();
+      if (groupInp && groupInp.value.trim()) payload.group = groupInp.value.trim();
+      else if (phraseUI.group) payload.group = phraseUI.group;
+      api('POST', '/api/phrases', payload).then(function () { done('已添加快捷短语'); }).catch(fail);
       return;
     }
     if (act === 'phrase-del') { api('POST', '/api/phrases', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
@@ -3913,7 +4047,9 @@ function pageSide(cfg) {
       var p = (remote.phrases || []).find(function (x) { return x.id === id; });
       if (!p) return;
       var cur = getComposerText();
-      setComposerText(p.text + (cur ? '\n' + cur : ''));
+      // v1.9.8：插入前渲染变量（用户从增强页点「插入」也走同一逻辑）
+      var rendered = pgRenderPhraseText(p.text, pgBuildPhraseVars());
+      setComposerText(rendered + (cur ? '\n' + cur : ''));
       el.textContent = '✓'; toast('已插入输入框');
       return;
     }
@@ -4288,13 +4424,43 @@ function pageSide(cfg) {
     }
   });
 
-  // v1.9.4 会话全文搜索：在搜索框按回车直接搜索（不依赖点按钮）
+  // v1.9.4 会话全文搜索 + v1.9.8 输入辅助搜索：在搜索框按回车直接搜索（不依赖点按钮）
   body.addEventListener('keydown', function (e) {
     var t = e.target;
     if (e.key === 'Enter' && t && t.id === 'dd-ses-search') {
       e.preventDefault();
       ui.sesSearch.q = String(t.value || '').trim();
       runSessionSearch().catch(function (err) { toast('搜索失败：' + (err && err.message ? err.message : err)); });
+    } else if (e.key === 'Enter' && t && t.id === 'dd-phrase-q') {
+      e.preventDefault();
+      phraseUI.q = String(t.value || '').trim();
+      renderActive();
+    } else if (e.key === 'Enter' && t && t.id === 'dd-staged-q') {
+      e.preventDefault();
+      phraseUI.stagedQ = String(t.value || '').trim();
+      renderActive();
+    }
+  });
+  // v1.9.8 暂存排序下拉切换
+  body.addEventListener('change', function (e) {
+    var t = e.target;
+    if (t && t.id === 'dd-staged-sort') {
+      phraseUI.stagedMode = String(t.value || 'newest');
+      renderActive();
+    } else if (t && t.id === 'dd-phrase-import-file' && t.files && t.files[0]) {
+      var file = t.files[0];
+      if (file.size > 2 * 1024 * 1024) { toast(L('文件过大（上限 2MB）', 'File too large (2MB limit)')); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var payload = String(reader.result || '');
+        api('POST', '/api/phrases', { action: 'import', payload: payload }).then(function () {
+          toast(L('已导入快捷短语（重复项已跳过）', 'Phrases imported (duplicates skipped)'));
+          refresh();
+        }).catch(function (err) { toast(L('导入失败：', 'Import failed: ') + err.message); });
+      };
+      reader.onerror = function () { toast(L('读取文件失败', 'Failed to read file')); };
+      reader.readAsText(file);
+      t.value = '';
     }
   });
 

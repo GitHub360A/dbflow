@@ -2388,6 +2388,97 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await api('POST', '/api/notify', { action: 'clear' });
     await page('(function(){if(window.__e2eOrigNotification)window.Notification=window.__e2eOrigNotification;try{delete window.__e2eOrigNotification;delete window.__e2eNotes;}catch(e){}return true;})()');
 
+    /* ---------- [23] v1.9.8 输入辅助：短语分组/搜索/变量/导入导出 + 暂存排序/搜索 ---------- */
+    console.log('\n[23] 输入辅助：短语分组/搜索/变量/导入导出 + 暂存排序/搜索（v1.9.8）');
+
+    // 23a. 短语分组持久化 + 分组汇总（纯函数经 API 数据）
+    var preState = await api('GET', '/api/state');
+    for (var pi = 0; pi < preState.phrases.length; pi++) {
+      await api('POST', '/api/phrases', { action: 'delete', id: preState.phrases[pi].id });
+    }
+    await api('POST', '/api/phrases', { action: 'add', title: '早会问候', text: '早上好 {{date}} {{weekday}}', group: '工作' });
+    await api('POST', '/api/phrases', { action: 'add', title: '晚安', text: '晚安，好梦', group: '生活' });
+    await api('POST', '/api/phrases', { action: 'add', title: '日报', text: '今日完成\n明日计划', group: '工作' });
+    var phState = await api('GET', '/api/state');
+    assert(phState.phrases.length === 3, '应有 3 条短语');
+    assert(phState.phrases.filter(function (p) { return p.group === '工作'; }).length === 2, '工作分组应有 2 条');
+    assert(phState.phrases.every(function (p) { return !!p.group; }), '所有短语都应有 group 字段');
+    ok('短语分组：add 带 group 持久化，旧数据补齐 group 字段');
+
+    // 23b. 变量渲染：插入带 {{date}} {{weekday}} 的短语时按当前时间替换（页面侧 pgRenderPhraseText）
+    await page('window.__DBFLOW__.setTab("enhance"); true');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !!sr.querySelector("[data-el=phrase-tools]");})()');
+    }, 5000, '短语工具区渲染');
+    var uiCheck = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var t=sr.querySelector("[data-el=phrase-tools]");return JSON.stringify({groups:t.querySelectorAll("[data-act=phrase-group]").length,hasSearch:!!t.querySelector("#dd-phrase-q"),hasExport:!!t.querySelector("[data-act=phrase-export]"),hasImport:!!t.querySelector("#dd-phrase-import-file"),hasVarHint:t.textContent.indexOf("{{date}}")!==-1});})()');
+    var uiObj = JSON.parse(uiCheck);
+    assert(uiObj.groups >= 3 && uiObj.hasSearch && uiObj.hasExport && uiObj.hasImport && uiObj.hasVarHint, '短语工具区应含分组 chips/搜索/导入导出/变量提示: ' + uiCheck);
+    ok('界面：短语分组 chips + 搜索框 + 导入导出按钮 + 变量提示齐全');
+
+    // 23c. 点分组 chip 过滤：点「生活」后列表只剩晚安
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var btns=sr.querySelectorAll("[data-act=phrase-group]");for(var i=0;i<btns.length;i++){if(btns[i].getAttribute("data-group")==="生活"){btns[i].click();return true;}}return false;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var items=sr.querySelectorAll("[data-el=phrase-tools] [data-act=phrase-use]");return items.length===1;})()');
+    }, 4000, '分组过滤后仅 1 条');
+    var filteredTitle = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.querySelector("[data-el=phrase-tools] .dd-item-title").textContent;})()');
+    assert(filteredTitle.indexOf('晚安') !== -1, '生活分组过滤后应剩晚安');
+    ok('界面：点分组 chip 过滤短语列表');
+
+    // 23d. 变量渲染 API + 插入：渲染结果与服务端纯函数一致
+    var rendered = await api('POST', '/api/phrases/render', { text: '日期 {{date}} 星期 {{weekday}} 未知 {{nope}}', vars: { date: '2026-12-21', weekday: '周日' } });
+    assert(rendered.text === '日期 2026-12-21 星期 周日 未知 {{nope}}', '渲染应替换已知变量、保留未知变量: ' + JSON.stringify(rendered));
+    ok('变量渲染 API：已知变量替换、未知变量原样保留');
+
+    // 23e. 导出：返回 dbflow-phrases/v1 格式，不含内部 id
+    var exp = await api('POST', '/api/phrases/export', {});
+    assert(exp.format === 'dbflow-phrases/v1' && exp.version === 1 && exp.count === 3, '导出格式与计数正确: ' + JSON.stringify(exp).slice(0, 200));
+    assert(exp.items.every(function (x) { return !('id' in x) && !!x.group; }), '导出项不含内部 id 且含 group');
+    ok('导出 JSON：dbflow-phrases/v1 格式、计数正确、不含内部 id');
+
+    // 23f. 导入：追加去重（再导入自身导出，不应新增）
+    var afterImport = await api('POST', '/api/phrases', { action: 'import', payload: exp });
+    assert(afterImport.length === 3, '导入自身导出应全部跳过（去重）: ' + afterImport.length);
+    // 导入新条目（含新分组）
+    var afterImport2 = await api('POST', '/api/phrases', { action: 'import', payload: { items: [{ title: '新短语', text: '新的内容', group: '临时' }] } });
+    assert(afterImport2.length === 4 && afterImport2.some(function (p) { return p.group === '临时'; }), '导入新条目应追加并带新分组');
+    ok('导入 JSON：重复项跳过、新条目按分组追加');
+
+    // 23g. 暂存排序 + 搜索：构造 3 条暂存，验证搜索与排序（页面侧与服务端纯函数等价）
+    for (var si = 0; si < preState.staged.length; si++) {
+      await api('POST', '/api/staged', { action: 'delete', id: preState.staged[si].id });
+    }
+    await api('POST', '/api/staged', { action: 'push', text: '甲任务草稿', conversation: '/chat/b' });
+    await sleep(20);
+    await api('POST', '/api/staged', { action: 'push', text: '乙任务草稿', conversation: '/chat/a' });
+    await sleep(20);
+    await api('POST', '/api/staged', { action: 'push', text: '丙任务草稿', conversation: '/chat/a' });
+    var ss = await api('GET', '/api/state');
+    assert(ss.staged.length === 3, '应有 3 条暂存');
+    // 页面侧排序下拉：切到 oldest，检查第一条应为甲（最早）
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var sel=sr.querySelector("#dd-staged-sort");if(!sel)return false;sel.value="oldest";sel.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var c=sr.querySelector("[data-el=staged-tools]");return c && c.textContent.indexOf("甲任务草稿")!==-1;})()');
+    }, 4000, '暂存排序渲染');
+    var firstOldest = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.querySelector("[data-el=staged-tools] .dd-item-title").textContent;})()');
+    assert(firstOldest.indexOf('甲任务草稿') !== -1, '最早优先时第一条应为甲: ' + firstOldest);
+    ok('界面：暂存排序下拉切换（最早优先）生效');
+
+    // 23h. 暂存搜索：回车搜索「乙」，列表仅剩 1 条
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var inp=sr.querySelector("#dd-staged-q");inp.value="乙";inp.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.querySelectorAll("[data-el=staged-tools] [data-act=staged-send]").length===1;})()');
+    }, 4000, '暂存搜索过滤');
+    ok('界面：暂存搜索框回车过滤（命中 1 条）');
+
+    // 清理：恢复短语/暂存为空，避免影响 [18]
+    var cleanState = await api('GET', '/api/state');
+    for (var ci = 0; ci < cleanState.phrases.length; ci++) {
+      await api('POST', '/api/phrases', { action: 'delete', id: cleanState.phrases[ci].id });
+    }
+    for (var cj = 0; cj < cleanState.staged.length; cj++) {
+      await api('POST', '/api/staged', { action: 'delete', id: cleanState.staged[cj].id });
+    }
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');
