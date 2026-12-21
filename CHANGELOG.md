@@ -2,6 +2,16 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.9.8 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **快捷短语分组 / 搜索**：每条短语带 `group`（默认「默认分组」，旧数据自动补齐）；面板「增强」按分组显示 chips，点选筛选；支持按标题 / 正文 / 分组搜索，多词 AND（最多 8 词）。
+- **变量插值**：短语正文支持 `{{date}}` / `{{time}}` / `{{weekday}}` / `{{account}}` / `{{lastResult}}`，从面板「插入」或输入框旁「快捷语」菜单插入时按当前日期 / 时间 / 星期与已启用账号替换，未知变量原样保留。
+- **短语导入导出**：`导出 JSON` 生成 `dbflow-phrases/v1` 文件（含 `version` / `exportedAt` / `count` / `items`，不含内部 id）；`导入 JSON` 兼容该格式与短语裸数组，自动 trim、去重（同分组 + 标题 + 正文），单批上限 500 条、文件上限 2MB。
+- **暂存队列排序 / 搜索 / 清空**：新增最新优先（默认）/ 最早优先 / 按会话三种排序，下拉切换即时生效；支持按正文 / 会话路径搜索（多词 AND）；新增一键清空。
+- **本地 API**：`POST /api/phrases` 的 `add|update` 支持 `group`，新增 `delete-group` / `import` / `replace`；新增 `POST /api/phrases/render`（变量插值）与 `POST /api/phrases/export`（导出载荷）。
+- **测试**：新增 `test/test-v198.js` 11 项全部通过；全量端到端 **188 项全部通过**（新增第 23 组 8 项）；分版本回归 79 项全部通过。
+- **包**：`DBFlow-Portable-1.9.8.zip`，35,649,974 字节，SHA-256 `0b846d9a6033ad292eec180b20a3c7335089e110ca90f20937f246a928a2f46a`。
+
 ## v1.9.7 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **统一通知中心**：守护进程新增 `emitNotice`（通知总开关 / 桌面通知开关 / 免打扰时段 / 五类事件开关 / 按 key 节流 / 内存保留最近 50 条、面板展示最近 30 条 / 单条与全部已读 / 清空）；优先调用页面 `Notification`（标题「豆Flow」，8 秒后自动关闭），页面通知不可用或被拒时自动降级为悬浮球未读角标 + 面板通知列表（`desktop=false`，不阻塞不丢通知）；免打扰时段（`quietStart` / `quietEnd`，默认 22:00–08:00，支持跨零点，起止相同视为不生效）内普通通知仅记入面板（`quiet`），UAC 待确认 / 登录失效等紧急通知（`urgent`）仍穿透弹出。

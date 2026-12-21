@@ -19,6 +19,109 @@ const pkg = require('../package.json');
 const VERSION = pkg.version;
 const MAX_UPDATE_BYTES = 300 * 1024 * 1024;
 
+/* ============ v1.9.8 输入辅助纯函数（快捷短语分组/搜索/变量/导入导出 + 暂存排序/搜索） ============
+ * 页面注入脚本不能 require Node 模块，故这些逻辑在 server.js 以纯函数实现并导出，
+ * 供单测直接覆盖；面板 UI 通过本地 API 调用等价逻辑。全部为本地计算，不上传、不伪造。
+ */
+
+/** 分组名归一化：去空白、合并间隔、限长 20；空值回退「默认分组」 */
+function normalizeGroup(g) {
+  var s = String(g == null ? '' : g).trim().replace(/\s+/g, ' ').slice(0, 20);
+  return s || '默认分组';
+}
+
+/** 快捷短语分组汇总：按首次出现顺序返回 [{ name, count }]，含「全部」以外的真实分组 */
+function phraseGroups(phrases) {
+  var order = [];
+  var counts = {};
+  (Array.isArray(phrases) ? phrases : []).forEach(function (p) {
+    if (!p || typeof p !== 'object') return;
+    var g = normalizeGroup(p.group);
+    if (!(g in counts)) { counts[g] = 0; order.push(g); }
+    counts[g]++;
+  });
+  return order.map(function (g) { return { name: g, count: counts[g] }; });
+}
+
+/** 快捷短语搜索：group='' 表示全部分组；q 分词 AND，命中 title / text / group */
+function searchPhrases(phrases, q, group) {
+  var tokens = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  var g = group ? normalizeGroup(group) : '';
+  return (Array.isArray(phrases) ? phrases : []).filter(function (p) {
+    if (!p || typeof p !== 'object') return false;
+    if (g && normalizeGroup(p.group) !== g) return false;
+    if (!tokens.length) return true;
+    var hay = [p.title || '', p.text || '', normalizeGroup(p.group)].join(' ').toLowerCase();
+    return tokens.every(function (t) { return hay.indexOf(t) >= 0; });
+  });
+}
+
+/** 短语文本变量插值：{{date}} {{time}} {{weekday}} {{account}} {{lastResult}}（未知变量保留原样） */
+function renderPhraseText(text, vars) {
+  if (typeof text !== 'string') return text;
+  return text.replace(/\{\{\s*([A-Za-z][A-Za-z0-9_]*)\s*\}\}/g, function (all, k) {
+    return (vars && Object.prototype.hasOwnProperty.call(vars, k)) ? String(vars[k]) : all;
+  });
+}
+
+/** 暂存队列排序：newest（默认）/ oldest / conversation（按会话名再按时间倒序） */
+function sortStaged(items, mode) {
+  var arr = (Array.isArray(items) ? items : []).slice();
+  var m = mode || 'newest';
+  arr.sort(function (a, b) {
+    if (m === 'oldest') return (a.createdAt || 0) - (b.createdAt || 0);
+    if (m === 'conversation') {
+      var ca = String(a.conversation || ''), cb = String(b.conversation || '');
+      if (ca !== cb) return ca.localeCompare(cb);
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    }
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+  return arr;
+}
+
+/** 暂存搜索：q 分词 AND，命中 text / conversation */
+function searchStaged(items, q) {
+  var tokens = String(q || '').trim().toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (!tokens.length) return Array.isArray(items) ? items.slice() : [];
+  return (Array.isArray(items) ? items : []).filter(function (s) {
+    if (!s || typeof s !== 'object') return false;
+    var hay = [s.text || '', s.conversation || ''].join(' ').toLowerCase();
+    return tokens.every(function (t) { return hay.indexOf(t) >= 0; });
+  });
+}
+
+/** 短语导出格式：dbflow-phrases/v1，含 version/exportedAt/count/items（title/text/group，不含内部 id） */
+function exportPhrases(phrases, nowMs) {
+  var items = (Array.isArray(phrases) ? phrases : []).map(function (p) {
+    return { title: String((p && p.title) || ''), text: String((p && p.text) || ''), group: normalizeGroup(p && p.group) };
+  });
+  return { format: 'dbflow-phrases/v1', version: 1, exportedAt: new Date(nowMs || Date.now()).toISOString(), count: items.length, items: items };
+}
+
+/** 短语导入解析：兼容 v1 载荷与裸数组；校验每项 text，去重（title+text），限长 500 条；返回归一化条目数组 */
+function parsePhrasesImport(input) {
+  var raw = input;
+  if (typeof raw === 'string') raw = JSON.parse(raw);
+  var items = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.items) ? raw.items : null);
+  if (!items) throw new Error('导入格式不正确：缺少短语列表');
+  var seen = Object.create(null);
+  var out = [];
+  for (var i = 0; i < items.length && out.length < 500; i++) {
+    var p = items[i];
+    if (!p || typeof p !== 'object') continue;
+    var text = String(p.text == null ? '' : p.text).trim().slice(0, 500);
+    if (!text) continue;
+    var title = String(p.title == null ? '' : p.title).trim().slice(0, 30) || text.slice(0, 12);
+    var group = normalizeGroup(p.group);
+    var key = group + '\u0000' + title + '\u0000' + text;
+    if (seen[key]) continue;
+    seen[key] = 1;
+    out.push({ title: title, text: text, group: group });
+  }
+  return out;
+}
+
 /* ============ 在线更新检查 ============
  * 从发布页的 version.json 拉取最新版本信息。
  * 可用 DD_UPDATE_URL 环境变量覆盖（便于测试 / 自建发布源）。
@@ -438,6 +541,8 @@ class ApiServer {
         if (p === '/api/notify') return send(200, await self.onNotify(body));
         if (p === '/api/theme') return send(200, await self.onTheme(body));
         if (p === '/api/phrases') return send(200, self.onPhrases(body));
+        if (p === '/api/phrases/render') return send(200, { text: renderPhraseText(body.text, body.vars || {}) });
+        if (p === '/api/phrases/export') return send(200, exportPhrases(store.load().phrases, Date.now()));
         if (p === '/api/staged') return send(200, self.onStaged(body));
         if (p === '/api/accounts') return send(200, await self.onAccounts(body));
         if (p === '/api/accounts/export') return send(200, self.onAccountsExport(body));
@@ -618,14 +723,45 @@ class ApiServer {
       if (act === 'add') {
         const text = String(body.text || '').trim();
         if (!text) throw new Error('短语内容不能为空');
-        db.phrases.push({ id: 'ph-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), title: String(body.title || text.slice(0, 12)), text: text.slice(0, 500) });
+        db.phrases.push({
+          id: 'ph-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+          title: String(body.title || text.slice(0, 12)).slice(0, 30),
+          text: text.slice(0, 500),
+          group: normalizeGroup(body.group)
+        });
       } else if (act === 'update') {
         const item = db.phrases.find(function (x) { return x.id === body.id; });
         if (!item) throw new Error('短语不存在');
         if (body.text != null) item.text = String(body.text).slice(0, 500);
         if (body.title != null) item.title = String(body.title).slice(0, 30);
+        if (body.group != null) item.group = normalizeGroup(body.group);
       } else if (act === 'delete') {
         db.phrases = db.phrases.filter(function (x) { return x.id !== body.id; });
+      } else if (act === 'delete-group') {
+        var g = normalizeGroup(body.group);
+        db.phrases = db.phrases.filter(function (x) { return normalizeGroup(x && x.group) !== g; });
+      } else if (act === 'import') {
+        var incoming = parsePhrasesImport(body.payload);
+        // 追加模式：跳过与现有完全相同的条目（title+text+group）
+        var existing = Object.create(null);
+        db.phrases.forEach(function (x) {
+          existing[normalizeGroup(x && x.group) + '\u0000' + String(x && x.title || '') + '\u0000' + String(x && x.text || '')] = 1;
+        });
+        var added = 0;
+        incoming.forEach(function (p) {
+          var key = p.group + '\u0000' + p.title + '\u0000' + p.text;
+          if (existing[key]) return;
+          existing[key] = 1;
+          db.phrases.push({ id: 'ph-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) + added, title: p.title, text: p.text, group: p.group });
+          added++;
+        });
+        db.phrases.slice(0, 500);
+      } else if (act === 'replace') {
+        // 整包替换（导入时选择覆盖）
+        var incomingAll = parsePhrasesImport(body.payload);
+        db.phrases = incomingAll.map(function (p, i) {
+          return { id: 'ph-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) + i, title: p.title, text: p.text, group: p.group };
+        });
       }
       return db.phrases;
     });
@@ -1363,4 +1499,14 @@ class ApiServer {
   }
 }
 
-module.exports = { ApiServer: ApiServer, VERSION: VERSION };
+module.exports = {
+  ApiServer: ApiServer, VERSION: VERSION,
+  normalizeGroup: normalizeGroup,
+  phraseGroups: phraseGroups,
+  searchPhrases: searchPhrases,
+  renderPhraseText: renderPhraseText,
+  sortStaged: sortStaged,
+  searchStaged: searchStaged,
+  exportPhrases: exportPhrases,
+  parsePhrasesImport: parsePhrasesImport
+};
