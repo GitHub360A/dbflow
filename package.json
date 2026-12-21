@@ -1,6 +1,6 @@
 {
   "name": "dbflow",
-  "version": "1.9.10",
+  "version": "1.10.0",
   "description": "豆Flow（DBFlow）— 豆包桌面端自动化控制台（CDP 注入）：授权免打扰 + 账号/主题/会话/模型/自动化/电脑等全套增强",
   "bin": {
     "dbflow": "bin/dbflow.js"
@@ -13,7 +13,10 @@
     "status": "node bin/dbflow.js status",
     "test": "node test/run-mock-test.js",
     "test:docker": "bash test/run-docker-vm-test.sh",
-    "build:portable": "bash scripts/build-win-portable.sh"
+    "version:check": "node scripts/version.js check",
+    "version:sync": "node scripts/version.js sync",
+    "build:portable": "bash scripts/build-win-portable.sh",
+    "release:build": "bash scripts/release-build.sh"
   },
   "engines": {
     "node": ">=22"

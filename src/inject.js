@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.10';
+const VERSION = '1.10.0';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.10';
+  var VERSION = '1.10.0';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -336,7 +336,8 @@ function pageSide(cfg) {
     '.dd-litem.dd-auto .dd-msg{color:var(--dd-ok-t);}',
     '.dd-litem.dd-info .dd-msg{color:var(--dd-mut);}',
     '.dd-empty{color:var(--dd-dim);font-size:.92em;padding:4px 0;}',
-    '.dd-fab{position:relative;width:46px;height:46px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));box-shadow:var(--dd-fab-shadow);display:flex;align-items:center;justify-content:center;padding:0;transition:background .2s,box-shadow .2s;}',
+    '.dd-fab{position:relative;width:46px;height:46px;border-radius:50%;border:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));box-shadow:var(--dd-fab-shadow);display:flex;align-items:center;justify-content:center;padding:0;transition:background .2s,box-shadow .2s;}',
+    '.dd-wrap.dd-fab-dragging .dd-fab{cursor:grabbing;transition:none;}',
     '.dd-fab-dot{position:absolute;right:1px;bottom:1px;width:10px;height:10px;border-radius:50%;background:var(--dd-dim);border:2px solid var(--dd-bg);box-sizing:border-box;}',
     '.dd-fab-badge{display:none;position:absolute;right:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-warn);color:#2a1a00;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
     '.dd-fab-n{display:none;position:absolute;left:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-accent);color:#04221c;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
@@ -476,6 +477,7 @@ function pageSide(cfg) {
     dom.panel.style.width = nw + 'px';
     dom.panel.style.height = nh + 'px';
     dom.panel.style.maxHeight = 'none';
+    try { if (typeof placePanel === 'function') placePanel(); } catch (e) { /* ignore */ }
   }
 
   /* ============ 工具 ============ */
@@ -1570,6 +1572,49 @@ function pageSide(cfg) {
     return { count: active + pending, current: active, pending: pending, loading: loading };
   }
 
+  /**
+   * v1.10：当前会话自身是否在运行（停更自愈判断用，区分「别的会话在跑、当前页其实空闲」）。
+   * 依据：① 当前会话计时递增中；② 页面内授权弹窗可见；③ 侧边栏 loading 指示器属于当前会话；
+   *      ④ 主区域可见停止按钮 / 生成中标记（不含侧边栏）。
+   */
+  function currentChatBusy(ticking) {
+    if (ticking === true) return true;
+    try { if (probeAuthDialog()) return true; } catch (e) { /* ignore */ }
+    var href = '';
+    try { href = currentChatHref(); } catch (e) { href = ''; }
+    try {
+      var marks = document.querySelectorAll('[data-testid="conversation-list-v2-status-loading"]');
+      for (var i = 0; i < marks.length; i++) {
+        var el = marks[i];
+        if (el.closest && el.closest('#dbflow-host')) continue;
+        if (!isVisible(el)) continue;
+        var a = el.closest ? el.closest('a[href*="/chat/"]') : null;
+        var item = el.closest ? (el.closest('[data-testid="conversation-list-v2-item"]') || el.closest('[data-conversation-id]')) : null;
+        var h = a ? String(a.getAttribute('href') || '') : '';
+        var id = item ? String(item.getAttribute('data-conversation-id') || '') : '';
+        if (href && ((h && h.indexOf(href) >= 0) || (id && href.indexOf(id) >= 0))) return true;
+        if (!href && !h && !id) return true; // 拿不到任何标识时按旧行为保守处理
+      }
+    } catch (e) { /* ignore */ }
+    try {
+      var btns = document.querySelectorAll('button, [role="button"], [aria-label]');
+      for (var b = 0; b < btns.length; b++) {
+        var btn = btns[b];
+        if (btn.closest && (btn.closest('#dbflow-host') || btn.closest('aside'))) continue;
+        if (!isVisible(btn)) continue;
+        var label = labelOf(btn) || String(btn.getAttribute('aria-label') || '').replace(/\s+/g, '');
+        if (label && label.length <= 14 && (STOP_RUN_RE.test(label) || STOP_WITH_RUN_RE.test(label))) return true;
+      }
+      var mm = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [data-testid="chat_input_local_break_button"], [class*="generating"], [class*="streaming"]');
+      for (var j = 0; j < mm.length; j++) {
+        var m = mm[j];
+        if (m.closest && (m.closest('#dbflow-host') || m.closest('aside'))) continue;
+        if (isVisible(m)) return true;
+      }
+    } catch (e) { /* ignore */ }
+    return false;
+  }
+
   /** 用户手动改动总开关/规则时调用：此后不再由自动逻辑接管 */
   function manualOverride() {
     state.autoArmed = false;
@@ -1821,7 +1866,8 @@ function pageSide(cfg) {
     // v1.9.4：每轮顺带产出待确认队列快照（供守护进程汇总到 /api/state 与策略判断）；
     // 自动化任务运行中同样视为忙碌 —— 自动切换绝不打断正在生成的会话或正在执行的任务
     var q = scanPendingQueue({ expand: false, throttleDeep: true, busy: pageRunSignal() > 0 || (typeof extRunningTasks === 'number' && extRunningTasks > 0) });
-    var base = { master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending, queue: q.items.slice(0, 20), queueBusy: q.busy, progress: pageProgressSig() };
+    var ticking = liveElapsedTicking();
+    var base = { master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending, queue: q.items.slice(0, 20), queueBusy: q.busy, progress: pageProgressSig(), liveTicking: ticking, currentBusy: currentChatBusy(ticking) };
     if (r === state.running) return Object.assign({ running: r, changed: false }, base);
     state.running = r;
     if (r) {
@@ -2490,7 +2536,7 @@ function pageSide(cfg) {
   } catch (e) { /* ignore */ }
 
   var fab = mk('button', 'dd-fab');
-  fab.setAttribute('title', '豆Flow · 点击展开面板');
+  fab.setAttribute('title', '豆Flow · 点击展开面板（按住可拖动）');
   fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
   fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>' +
     '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span><span class="dd-fab-n">0</span>';
@@ -2557,15 +2603,141 @@ function pageSide(cfg) {
     } else renderActive();
   });
 
+  /* ---------- 悬浮球可拖动（v1.10 位置记忆 + 还原；面板越界自动夹紧在视口内） ---------- */
+  var FAB_MARGIN = 6;
+  var FAB_DEFAULT_RIGHT = 18, FAB_DEFAULT_BOTTOM = 18;
+  var FAB_POS_KEY = 'dbflow_fab_pos_v1';
+  var fabDrag = null;
+  var fabDraggedAt = 0;
+  function fabViewport() { return { w: window.innerWidth || 0, h: window.innerHeight || 0 }; }
+  function clampFabPos(pos) {
+    var vp = fabViewport();
+    var r = Math.round(Number(pos && pos.right));
+    var b = Math.round(Number(pos && pos.bottom));
+    if (!isFinite(r) || !isFinite(b)) return { right: FAB_DEFAULT_RIGHT, bottom: FAB_DEFAULT_BOTTOM };
+    var size = (fab && fab.offsetWidth) || 46;
+    var maxR = Math.max(FAB_MARGIN, vp.w - size - FAB_MARGIN);
+    var maxB = Math.max(FAB_MARGIN, vp.h - size - FAB_MARGIN);
+    return { right: Math.max(FAB_MARGIN, Math.min(maxR, r)), bottom: Math.max(FAB_MARGIN, Math.min(maxB, b)) };
+  }
+  function loadFabPos() {
+    try {
+      var raw = localStorage.getItem(FAB_POS_KEY);
+      if (!raw) return null;
+      var p = JSON.parse(raw);
+      return (p && typeof p === 'object') ? p : null;
+    } catch (e) { return null; }
+  }
+  function saveFabPos(pos) {
+    try {
+      if (pos) localStorage.setItem(FAB_POS_KEY, JSON.stringify(pos));
+      else localStorage.removeItem(FAB_POS_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  function applyFabPos() {
+    var saved = loadFabPos();
+    if (saved) {
+      var p = clampFabPos(saved);
+      host.style.right = p.right + 'px';
+      host.style.bottom = p.bottom + 'px';
+    } else {
+      host.style.right = FAB_DEFAULT_RIGHT + 'px';
+      host.style.bottom = FAB_DEFAULT_BOTTOM + 'px';
+    }
+    host.style.left = '';
+    host.style.top = '';
+  }
+  function resetPanelPlacement() {
+    if (!panel) return;
+    panel.style.position = '';
+    panel.style.left = '';
+    panel.style.top = '';
+    panel.style.right = '';
+    panel.style.bottom = '';
+  }
+  /** 面板默认在球上方并右对齐（flex 布局）；球被拖到靠上/靠左时越界改为 fixed 定位并夹紧在视口内 */
+  function placePanel() {
+    if (!panel || !panel.classList.contains('open')) { resetPanelPlacement(); return; }
+    resetPanelPlacement();
+    var pr = panel.getBoundingClientRect();
+    var fr = fab.getBoundingClientRect();
+    var vp = fabViewport(), m = 8, gap = 10;
+    if (pr.top >= m && pr.left >= m && pr.right <= vp.w - m) return;
+    var w = pr.width, h = pr.height;
+    var top = fr.top - gap - h;
+    if (top < m) top = fr.bottom + gap;                         // 上方放不下 → 放到球下方
+    if (top + h > vp.h - m) top = Math.max(m, vp.h - m - h);    // 下方也放不下 → 夹在视口内
+    var left = fr.right - w;
+    if (left < m) left = Math.max(m, Math.min(fr.left, vp.w - m - w));
+    if (left + w > vp.w - m) left = Math.max(m, vp.w - m - w);
+    panel.style.position = 'fixed';
+    panel.style.left = Math.round(left) + 'px';
+    panel.style.top = Math.round(top) + 'px';
+    panel.style.right = 'auto';
+    panel.style.bottom = 'auto';
+  }
+  function resetFabPos() {
+    saveFabPos(null);
+    applyFabPos();
+    if (panel.classList.contains('open')) placePanel();
+  }
+  function getFabPos() {
+    var saved = loadFabPos();
+    return { custom: !!saved, saved: saved || null, right: host.style.right, bottom: host.style.bottom };
+  }
+  function onFabPointerDown(e) {
+    if (!e) return;
+    if (e.pointerType === 'mouse' && typeof e.button === 'number' && e.button !== 0) return;
+    var r = fab.getBoundingClientRect();
+    fabDrag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+    try { if (fab.setPointerCapture && e.pointerId !== undefined) fab.setPointerCapture(e.pointerId); } catch (e2) { /* 合成事件无捕获 */ }
+  }
+  function onFabPointerMove(e) {
+    if (!fabDrag || !e) return;
+    if (fabDrag.id !== undefined && e.pointerId !== undefined && e.pointerId !== fabDrag.id) return;
+    var mx = e.clientX - fabDrag.sx, my = e.clientY - fabDrag.sy;
+    if (!fabDrag.moved && Math.abs(mx) + Math.abs(my) < 5) return;
+    if (!fabDrag.moved) { fabDrag.moved = true; wrap.classList.add('dd-fab-dragging'); }
+    var vp = fabViewport(), size = fab.offsetWidth || 46, m = FAB_MARGIN;
+    var left = Math.max(m, Math.min(Math.max(m, vp.w - size - m), e.clientX - fabDrag.dx));
+    var top = Math.max(m, Math.min(Math.max(m, vp.h - size - m), e.clientY - fabDrag.dy));
+    host.style.left = '';
+    host.style.top = '';
+    host.style.right = Math.round(vp.w - (left + size)) + 'px';
+    host.style.bottom = Math.round(vp.h - (top + size)) + 'px';
+    if (panel.classList.contains('open')) placePanel();
+  }
+  function endFabDrag() {
+    if (!fabDrag) return;
+    var moved = fabDrag.moved;
+    fabDrag = null;
+    wrap.classList.remove('dd-fab-dragging');
+    if (!moved) return;
+    fabDraggedAt = Date.now();
+    try {
+      var r = fab.getBoundingClientRect(), vp = fabViewport();
+      saveFabPos(clampFabPos({ right: vp.w - r.right, bottom: vp.h - r.bottom }));
+      applyFabPos();
+    } catch (e2) { /* ignore */ }
+    if (panel.classList.contains('open')) placePanel();
+  }
+  fab.addEventListener('pointerdown', onFabPointerDown);
+  document.addEventListener('pointermove', onFabPointerMove, true);
+  document.addEventListener('pointerup', endFabDrag, true);
+  document.addEventListener('pointercancel', endFabDrag, true);
+  applyFabPos();
+
   fab.addEventListener('click', function () {
+    if (Date.now() - fabDraggedAt < 350) return; // 拖动松手不当作点击
     var opening = !panel.classList.contains('open');
     panel.classList.toggle('open');
     if (opening) {
-      loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); }).catch(function () { renderHead(); renderTabs(); renderActive(); });
+      placePanel();
+      loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); placePanel(); }).catch(function () { renderHead(); renderTabs(); renderActive(); placePanel(); });
       api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
-    }
+    } else resetPanelPlacement();
   });
-  closeBtn.addEventListener('click', function () { panel.classList.remove('open'); });
+  closeBtn.addEventListener('click', function () { panel.classList.remove('open'); resetPanelPlacement(); });
 
   // Esc 收起面板（登录方式对话框优先由它自己处理）
   function onDocKeydown(e) {
@@ -2574,6 +2746,7 @@ function pageSide(cfg) {
     if (dom.loginModal && dom.loginModal.style.display !== 'none' && dom.loginModal.style.display !== '') return;
     if (panel.classList.contains('open')) {
       panel.classList.remove('open');
+      resetPanelPlacement();
       e.stopPropagation();
     }
   }
@@ -3712,6 +3885,8 @@ function pageSide(cfg) {
     h += '</div>';
     h += '<div class="dd-sec">' + L('导航布局', 'Navigation') + '</div>';
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('经典九标签导航', 'Classic 9-tab navigation') + '</div><div class="dd-desc">' + L('回退到 v1.7 的九标签布局；关闭则使用五组导航（首页 / 运行 / 资产 / 自动化 / 系统）', 'Fall back to the v1.7 nine-tab layout; off uses 5 groups (Home / Run / Assets / Automation / System)') + '</div></div>' + sw('ui-classic', !!ui.classic) + '</div></div>';
+    h += '<div class="dd-sec">' + L('悬浮球位置', 'Floating button') + '</div>';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('移动悬浮球', 'Move the floating button') + '</div><div class="dd-desc">' + L('按住悬浮球可拖到任意位置，位置会记住（面板会自动避开屏幕边缘）；这里可还原到默认右下角。', 'Drag the floating button anywhere; its position is remembered and the panel stays inside the window. Reset it to the default bottom-right corner here.') + '</div></div><button class="dd-btn dd-sm" data-act="fab-reset">' + L('还原位置', 'Reset') + '</button></div></div>';
     h += '<div class="dd-sec">' + L('语言', 'Language') + '</div>';
     h += '<div class="dd-chips"><button class="dd-chip' + (ui.lang !== 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="zh">中文</button><button class="dd-chip' + (ui.lang === 'en' ? ' on' : '') + '" data-act="set-lang" data-lang="en">English</button></div>';
     h += '<div class="dd-sec">' + L('通知与免打扰时段', 'Notifications & quiet hours') + '</div>';
@@ -3792,7 +3967,7 @@ function pageSide(cfg) {
   /* ---------- 交互 ---------- */
 
   function refresh(keepTab) {
-    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); }).catch(function (e) { toast('刷新失败：' + e.message); });
+    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e) { /* ignore */ } }).catch(function (e) { toast('刷新失败：' + e.message); });
   }
 
   /** v1.9.4 会话全文搜索：无关键词/筛选时回到全部列表；否则请求服务端搜索并重绘会话页 */
@@ -4050,6 +4225,7 @@ function pageSide(cfg) {
     if (act === 'ui-appearance') { ui.appearance = el.getAttribute('data-v') || 'system'; saveUiPrefs(); applyUiPrefs(); renderActive(); return; }
     if (act === 'ui-fs') { ui.fontScale = Number(el.getAttribute('data-v')) || 0; saveUiPrefs(); applyUiPrefs(); renderActive(); return; }
     if (act === 'ui-density') { ui.density = el.getAttribute('data-v') === 'compact' ? 'compact' : 'comfortable'; saveUiPrefs(); applyUiPrefs(); renderActive(); return; }
+    if (act === 'fab-reset') { resetFabPos(); renderActive(); toast(L('已还原悬浮球位置', 'Floating button position reset')); return; }
     if (act === 'upd-download') {
       el.disabled = true; el.textContent = L('下载校验中…', 'Downloading…');
       api('POST', '/api/update', { action: 'download' }).then(function (r) {
@@ -4613,13 +4789,46 @@ function pageSide(cfg) {
     enhanceForkButtons();
   }
 
-  function onWindowResize() { if (!disposed) positionComposerBar(); }
+  function onWindowResize() {
+    if (disposed) return;
+    positionComposerBar();
+    try { applyFabPos(); if (panel.classList.contains('open')) placePanel(); } catch (e) { /* ignore */ }
+  }
   function onDocScroll() { if (!disposed) positionComposerBar(); }
 
-  intervals.push(setInterval(function () {
+  /* ---------- 页面侧增强的副作用（v1.10：DOM 变化事件驱动 + 去抖，低频心跳兜底） ----------
+   * 旧实现固定 1200ms 轮询 DOM；现改为 MutationObserver（childList 子树）去抖 220ms 触发，
+   * 页面无变化时只保留 2000ms 兜底心跳（应对观察器不可用、或框架异步渲染晚于变更回调）。 */
+  var sideTimer = null;
+  var sideObserver = null;
+  function runSideEffects() {
     if (disposed) return;
     try { enhanceComposer(); positionComposerBar(); enhanceForkButtons(); } catch (e) { /* ignore */ }
-  }, 1200));
+  }
+  function scheduleSideEffects() {
+    if (disposed || sideTimer) return;
+    sideTimer = setTimeout(function () { sideTimer = null; runSideEffects(); }, 220);
+  }
+  function onSideVisibility() { if (!disposed && document.visibilityState === 'visible') scheduleSideEffects(); }
+  function startSideEffects() {
+    try {
+      if (typeof MutationObserver !== 'undefined' && document.body) {
+        sideObserver = new MutationObserver(function (list) {
+          for (var i = 0; i < list.length; i++) {
+            var t = list[i].target;
+            if (t && t.closest && t.closest('#dbflow-host')) continue;
+            scheduleSideEffects();
+            return;
+          }
+        });
+        sideObserver.observe(document.body, { childList: true, subtree: true });
+      }
+    } catch (e) { sideObserver = null; }
+    intervals.push(setInterval(runSideEffects, 2000));
+    try { document.addEventListener('visibilitychange', onSideVisibility); } catch (e) { /* ignore */ }
+    runSideEffects();
+  }
+  startSideEffects();
   window.addEventListener('resize', onWindowResize);
   document.addEventListener('scroll', onDocScroll, true);
 
@@ -4681,6 +4890,13 @@ function pageSide(cfg) {
         try { clearInterval(intervals[i]); } catch (e) { /* ignore */ }
       }
       intervals.length = 0;
+      try { if (sideTimer) { clearTimeout(sideTimer); sideTimer = null; } } catch (e) { /* ignore */ }
+      try { if (sideObserver) { sideObserver.disconnect(); sideObserver = null; } } catch (e) { /* ignore */ }
+      try { document.removeEventListener('visibilitychange', onSideVisibility); } catch (e) { /* ignore */ }
+      try { fab.removeEventListener('pointerdown', onFabPointerDown); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('pointermove', onFabPointerMove, true); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('pointerup', endFabDrag, true); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('pointercancel', endFabDrag, true); } catch (e) { /* ignore */ }
       try { window.removeEventListener('resize', onWindowResize); } catch (e) { /* ignore */ }
       try { document.removeEventListener('scroll', onDocScroll, true); } catch (e) { /* ignore */ }
       try { document.removeEventListener('keydown', onDocKeydown, true); } catch (e) { /* ignore */ }
@@ -4804,10 +5020,13 @@ function pageSide(cfg) {
     getResumeState: getResumeState,
     openPanel: function () {
       panel.classList.add('open');
-      loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); }).catch(function () { renderTabs(); renderActive(); });
+      try { placePanel(); } catch (e) { /* ignore */ }
+      loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e2) { /* ignore */ } }).catch(function () { renderTabs(); renderActive(); });
       return true;
     },
-    closePanel: function () { panel.classList.remove('open'); return true; },
+    closePanel: function () { panel.classList.remove('open'); try { resetPanelPlacement(); } catch (e) { /* ignore */ } return true; },
+    getFabPos: function () { return getFabPos(); },
+    resetFabPos: function () { resetFabPos(); return getFabPos(); },
     getPanel: function () {
       var tabs = [];
       var groups = [];

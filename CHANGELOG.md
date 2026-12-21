@@ -2,6 +2,17 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.0 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **停更自愈防误触发**：页面侧 `autoEnhanceTick` 新增 `liveTicking`（「已处理 X 分 Y 秒」计时递增中）与 `currentBusy`（当前会话自身是否在运行）；守护侧 `shouldResyncPage` 增守卫——计时器还在走（长任务静默段）绝不重载，运行的是别的会话（当前页空闲）也不重载，字段缺失按旧行为；真正停更仍照旧重载恢复。
+- **事件驱动页面增强**：注入脚本的 1200ms 固定副作用轮询改为 `MutationObserver`（body 子树，忽略宿主内变更）去抖 220ms + `visibilitychange` 触发 + 2000ms 低频兜底心跳，`teardown` 一并清理。
+- **自适应轮询**：守护主循环按状态取间隔——忙碌 400ms（页面任务运行 / 待确认 / 自动化执行）、空闲 1600ms、连续空闲 ≥4 轮退避 2000ms；显式 `cycleMs` 的测试/调试保持固定。基准（模拟页空闲 15s）：tick 84 次/分 → 32 次/分（−62%），Node 进程 CPU 188ms → 47ms（−75%）。
+- **优雅退出日志**：`stopGraceful` 写入「[退出] 收到停止请求，正在退出守护进程（豆包客户端保持运行）」，可与外部结束区分。
+- **版本单一来源**：新增 `scripts/version.js`（`check [--release] | sync | set`，校验 package / inject×2 / main.go / server.js / cli.js 与发布物 zip·SHA256SUMS·站点本机文件）；新增 `scripts/release-build.sh`（校验 → 打包 → zip 完整性与包内版本核对 → SHA-256 → 追加 `release/SHA256SUMS`）；`package.json` 增 `version:check` / `version:sync` / `release:build`。
+- **悬浮球可拖动**：按住悬浮球移动 ≥5px 即拖动（Pointer Events，鼠标 / 触屏通用），松手后位置写入 `localStorage`（`dbflow_fab_pos_v1`）下次打开保持，拖动松手不误触发展开；打开的面板越界时自动改 `fixed` 定位避让并夹紧在视口内（留 8px 边距），拖动中实时跟随、窗口缩放重新夹紧；面板「系统 → 设置 → 悬浮球位置 → 还原位置」清除记忆回右下角 18px；新增页面 API `getFabPos()` / `resetFabPos()`，`teardown` 解绑指针监听。
+- **测试**：新增 `test/test-v110.js` 6 项全部通过；全量端到端 **203 项全部通过**（新增第 25 组 4 项、第 26 组悬浮球拖动 4 项 + 优雅退出日志断言）；分版本回归 103 项全部通过；E2E 清理在 Windows 下改用 `taskkill /T /F` 结束整棵测试浏览器进程树，避免残留子进程占住调试端口。
+- **包**：`DBFlow-Portable-1.10.0.zip`，35,659,124 字节，SHA-256 `dc99e89fc7184e715497129fa5298fdcbf98960aa3a6ad35732c9266383ea5a6`。
+
 ## v1.9.10 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **模型标签增强**：模型条目新增「标签」内联编辑（逗号分隔、最多 6 个，保存即持久化），页面扫描来的模型可直接打标签并参与筛选；全部无标签时筛选区显示入口提示，不再整块隐藏。

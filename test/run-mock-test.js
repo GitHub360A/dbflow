@@ -18,7 +18,7 @@
  * 运行：node test/run-mock-test.js
  */
 
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -41,7 +41,18 @@ const store = require('../src/store');
 const PORT = Number(process.env.MOCK_CDP_PORT || 9460);
 const API_PORT = Number(process.env.MOCK_API_PORT || 47850);
 const PAGE_PORT = Number(process.env.MOCK_PAGE_PORT || 9461);
-const PROFILE = path.join(os.tmpdir(), 'dbflow-mock-profile');
+// 每次运行使用独立 profile 目录：Windows 上上一轮若残留 msedge（Edge 会重新拉起进程，chrome.pid 可能已不是真正的主进程），
+// 复用同一个 --user-data-dir 时新进程会把 URL 交给僵尸实例并立刻退出，导致新页面一直 about:blank、注入超时
+const PROFILE = process.env.E2E_FIXED_PROFILE ? path.join(os.tmpdir(), 'dbflow-mock-profile') : path.join(os.tmpdir(), 'dbflow-mock-profile-' + process.pid + '-' + Date.now());
+const PROFILE_BASE = 'dbflow-mock-profile';
+// 只结束命令行里带测试 profile 名的 msedge（不影响用户自己的浏览器）
+function killMockBrowsers() {
+  if (process.platform !== 'win32') return;
+  try {
+    const cmd = "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*" + PROFILE_BASE + "*' -or $_.CommandLine -like '*remote-debugging-port=" + PORT + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
+    spawnSync('powershell', ['-NoProfile', '-Command', cmd], { stdio: 'ignore', timeout: 8000 });
+  } catch (e) { /* ignore */ }
+}
 const MOCK_FILE = path.resolve(__dirname, 'mock-doubao.html');
 const REAL_MOCK_FILE = path.resolve(__dirname, 'mock-real-doubao.html');
 
@@ -66,6 +77,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
   const chromium = process.env.CHROMIUM || 'chromium';
   fs.rmSync(PROFILE, { recursive: true, force: true });
   fs.rmSync(HOME_DIR, { recursive: true, force: true });
+  if (!process.env.E2E_FIXED_PROFILE) { try { killMockBrowsers(); } catch (e) { /* ignore */ } await sleep(300); } // 清掉上一轮可能残留的测试浏览器，避免占住 9460/9461
 
   // 1) 本地 HTTP 提供模拟页面（保证 localStorage 行为与真实站点一致）
   const pageServer = http.createServer(function (req, res) {
@@ -144,7 +156,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
   function cleanup() {
     try { if (daemon) daemon.stop(); } catch (e) { /* ignore */ }
     try { if (cdp) cdp.close(); } catch (e) { /* ignore */ }
-    try { chrome.kill('SIGKILL'); } catch (e) { /* ignore */ }
+    // Windows 下 chrome.kill 只结束主进程，子进程（GPU/渲染器）会残留并继续占用调试端口（Edge 还可能重新拉起进程使 chrome.pid 失效）；
+    // 先 taskkill /T，再按本轮的独立 profile 名兜底清理所有属于本次运行的 msedge
+    try {
+      if (process.platform === 'win32' && chrome && chrome.pid) spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore', timeout: 5000 });
+      else chrome.kill('SIGKILL');
+    } catch (e) { /* ignore */ }
+    try { killMockBrowsers(); } catch (e) { /* ignore */ }
     try { pageServer.close(); } catch (e) { /* ignore */ }
     try { repoServer.close(); } catch (e) { /* ignore */ }
     try { updateServer.close(); } catch (e) { /* ignore */ }
@@ -176,7 +194,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
   }
 
   try {
-    await waitForPort(PORT, 15000);
+    await waitForPort(PORT, 40000); // 冷启动 headless Edge 在杀毒扫描/高负载下可能超过 15 秒才暴露调试端口
     console.log('✓ 模拟豆包客户端已启动（CDP 端口 ' + PORT + '，页面 ' + PAGE_URL + '）');
 
     let target = null;
@@ -186,6 +204,14 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return !!target;
     }, 8000, '找到模拟页面 target');
     cdp = await new CDP(target.webSocketDebuggerUrl).connect();
+    // 等页面真正完成首次导航再启动守护（target 的 url 在导航提交前就已显示目标地址；慢机器上先注入会打进 about:blank 然后丢失）
+    await waitFor(async function () {
+      try {
+        const href = await page('location.href');
+        const rs = await page('document.readyState');
+        return href.indexOf('/mock-doubao.html') !== -1 && rs === 'complete';
+      } catch (e) { return false; }
+    }, 25000, '模拟页面加载完成');
 
     daemon = new Daemon({
       port: PORT, apiPort: API_PORT, cycleMs: 300,
@@ -2201,6 +2227,9 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await page('(function(){var t=document.getElementById("transcript");t.innerHTML="";var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="继续做任务";t.appendChild(u);var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.textContent=' + JSON.stringify(text) + ';t.appendChild(d);return true;})()');
       await page(addStop2);
       await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).lastRunning === true; }, 5000, '识别任务运行中');
+      // v1.10 自适应轮询空闲时最长 2000ms 一轮：等守护进程真正观察到「运行中」再撤掉停止按钮，
+      // 否则短暂的运行窗口可能落在两轮轮询之间（真实任务持续数秒以上不会出现），造成用例偶发超时
+      await waitFor(async function () { const s = await api('GET', '/api/state'); return s.runtime && s.runtime.pageRunning === true; }, 6000, '守护进程观察到运行中');
       await page(rmStop2);
     };
     const logsBeforeCls = logs.length;
@@ -2454,11 +2483,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await api('POST', '/api/staged', { action: 'push', text: '丙任务草稿', conversation: '/chat/a' });
     var ss = await api('GET', '/api/state');
     assert(ss.staged.length === 3, '应有 3 条暂存');
-    // 页面侧排序下拉：切到 oldest，检查第一条应为甲（最早）
+    // 页面侧排序下拉：切到 oldest，检查第一条应为甲（最早）。注：面板 remote 状态由 5 秒兜底同步刷新，等待窗口须大于一个同步周期
     await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var sel=sr.querySelector("#dd-staged-sort");if(!sel)return false;sel.value="oldest";sel.dispatchEvent(new Event("change",{bubbles:true}));return true;})()');
     await waitFor(async function () {
       return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var c=sr.querySelector("[data-el=staged-tools]");return c && c.textContent.indexOf("甲任务草稿")!==-1;})()');
-    }, 4000, '暂存排序渲染');
+    }, 9000, '暂存排序渲染');
     var firstOldest = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.querySelector("[data-el=staged-tools] .dd-item-title").textContent;})()');
     assert(firstOldest.indexOf('甲任务草稿') !== -1, '最早优先时第一条应为甲: ' + firstOldest);
     ok('界面：暂存排序下拉切换（最早优先）生效');
@@ -2467,7 +2496,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var inp=sr.querySelector("#dd-staged-q");inp.value="乙";inp.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));return true;})()');
     await waitFor(async function () {
       return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.querySelectorAll("[data-el=staged-tools] [data-act=staged-send]").length===1;})()');
-    }, 4000, '暂存搜索过滤');
+    }, 9000, '暂存搜索过滤');
     ok('界面：暂存搜索框回车过滤（命中 1 条）');
 
     // 清理：恢复短语/暂存为空，避免影响 [18]
@@ -2548,10 +2577,96 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     }
     await page('window.__DBFLOW__.setTab("home"); true');
 
+    /* ---------- [25] v1.10 停更自愈防误触发信号 + 事件驱动页面增强 ---------- */
+    console.log('\n[25] 停更自愈防误触发信号 + 事件驱动页面增强（v1.10）');
+    await page('window.__DBFLOW__.clearComposer(); window.__DBFLOW__.setAll(false); true');
+
+    // 25a. autoEnhanceTick 空闲时产出 liveTicking=false / currentBusy=false
+    const tickIdle = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(tickIdle && tickIdle.liveTicking === false && tickIdle.currentBusy === false, '空闲时应 liveTicking=false currentBusy=false: ' + JSON.stringify(tickIdle).slice(0, 200));
+    ok('autoEnhanceTick 产出 liveTicking / currentBusy，空闲时均为 false');
+
+    // 25b. 侧边栏 loading 属于「别的会话」→ running=true 但 currentBusy=false（不触发停更重载）
+    await page('(function(){var it=document.createElement("div");it.id="e2e-other-load";it.setAttribute("data-testid","conversation-list-v2-item");it.setAttribute("data-conversation-id","otherconv1");it.style.cssText="display:flex;align-items:center;width:120px;height:24px";var a=document.createElement("a");a.setAttribute("href","/chat/otherconv1");a.style.cssText="display:flex;align-items:center;width:120px;height:24px";var sp=document.createElement("span");sp.setAttribute("data-testid","conversation-list-v2-status-loading");sp.style.cssText="display:inline-block;width:16px;height:16px";a.appendChild(sp);it.appendChild(a);(document.querySelector("aside.sidebar")||document.querySelector("aside")||document.body).appendChild(it);return true;})()');
+    const tickOther = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(tickOther.running === true && tickOther.currentBusy === false, '别的会话在跑时 running=true 但 currentBusy=false: ' + JSON.stringify(tickOther).slice(0, 220));
+    await page('(function(){var it=document.getElementById("e2e-other-load");if(it)it.remove();return true;})()');
+    ok('别的会话在跑：running=true 但 currentBusy=false（当前页自身空闲，不触发停更重载）');
+
+    // 25c. 当前会话「已处理 X 分 Y 秒」递增 → liveTicking=true 且 currentBusy=true
+    await page('(function(){var t=document.getElementById("transcript");t.innerHTML="";var u=document.createElement("div");u.className="message-item";u.setAttribute("data-message-role","user");u.textContent="开始任务";t.appendChild(u);var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.id="e2e-timer-msg2";d.textContent="已处理 0 分 2 秒 正在执行";t.appendChild(d);return true;})()');
+    await page('window.__DBFLOW__.autoEnhanceTick(0); true');
+    await sleep(320);
+    await page('(function(){var d=document.getElementById("e2e-timer-msg2");d.textContent="已处理 0 分 3 秒 正在执行";return true;})()');
+    const tickRun = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.autoEnhanceTick(0))'));
+    assert(tickRun.liveTicking === true && tickRun.currentBusy === true, '计时递增时应 liveTicking=true currentBusy=true: ' + JSON.stringify(tickRun).slice(0, 220));
+    ok('当前会话计时递增：liveTicking=true、currentBusy=true（长任务静默段不会被判停更重载）');
+    await page('(function(){var d=document.getElementById("e2e-timer-msg2");if(d)d.remove();return true;})()');
+
+    // 25d. 事件驱动页面增强：移除输入框增强条后由 DOM 变更回调（去抖 220ms）迅速挂回，不等 2000ms 兜底心跳
+    await api('POST', '/api/enhance', { patch: { stagedPrompt: true, quickPhrases: true } });
+    await waitFor(async function () { return await page('!!document.getElementById("dbflow-composer-bar")'); }, 7000, '输入框增强条出现（等待远程同步）');
+    const readdMs = [];
+    for (let t = 0; t < 3; t++) {
+      const t0 = Date.now();
+      await page('(function(){var b=document.getElementById("dbflow-composer-bar");if(b)b.remove();return true;})()');
+      await waitFor(async function () { return await page('!!document.getElementById("dbflow-composer-bar")'); }, 1800, '增强条经事件回调重新挂回');
+      readdMs.push(Date.now() - t0);
+      await sleep(120);
+    }
+    assert(readdMs.some(function (v) { return v < 900; }), '至少一次在 900ms 内重新挂回（说明走事件去抖而非 2000ms 兜底心跳）: ' + readdMs.join(','));
+    ok('事件驱动页面增强：输入框增强条被移除后经 MutationObserver 去抖迅速恢复（' + readdMs.join('/') + ' ms）');
+
+    /* ---------- [26] v1.10 悬浮球可拖动（位置记忆 · 面板越界夹紧 · 还原） ---------- */
+    console.log('\n[26] 悬浮球可拖动（位置记忆 · 面板越界夹紧 · 还原）');
+    const dragFab = async function (tx, ty) {
+      await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var f=sr.querySelector(".dd-fab");var r=f.getBoundingClientRect();var opt={bubbles:true,pointerId:1,isPrimary:true,pointerType:"mouse",button:0};f.dispatchEvent(new PointerEvent("pointerdown",Object.assign({clientX:r.left+20,clientY:r.top+20},opt)));document.dispatchEvent(new PointerEvent("pointermove",Object.assign({clientX:' + tx + ',clientY:' + ty + '},opt)));document.dispatchEvent(new PointerEvent("pointerup",Object.assign({clientX:' + tx + ',clientY:' + ty + '},opt)));return true;})()');
+      await sleep(80);
+    };
+    const fabPos0 = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.getFabPos())'));
+    assert(fabPos0.custom === false && fabPos0.right === '18px' && fabPos0.bottom === '18px', '默认悬浮球在右下角 18px: ' + JSON.stringify(fabPos0));
+
+    // 26a. 拖动到页面中部：位置更新、持久化到 localStorage、球落在目标处（跟随指针偏移 20px）
+    await dragFab(200, 300);
+    const fabPos1 = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.getFabPos())'));
+    assert(fabPos1.custom === true && fabPos1.saved && typeof fabPos1.saved.right === 'number' && typeof fabPos1.saved.bottom === 'number', '拖动后位置应保存: ' + JSON.stringify(fabPos1));
+    const stored1 = JSON.parse(await page('localStorage.getItem("dbflow_fab_pos_v1")'));
+    assert(stored1 && stored1.right === fabPos1.saved.right && stored1.bottom === fabPos1.saved.bottom, 'localStorage 应记住悬浮球位置: ' + JSON.stringify(stored1));
+    const rect1 = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var r=sr.querySelector(".dd-fab").getBoundingClientRect();return JSON.stringify({l:Math.round(r.left),t:Math.round(r.top),w:Math.round(r.width)});})()'));
+    assert(Math.abs(rect1.l - 180) <= 3 && Math.abs(rect1.t - 280) <= 3, '悬浮球应落在拖动目标处（180,280）: ' + JSON.stringify(rect1));
+    ok('悬浮球可拖动：拖动后位置生效、写入 localStorage，松手后停在目标位置 ' + rect1.l + ',' + rect1.t);
+
+    // 26b. 拖动后打开面板：面板仍在视口内；球不因面板展开而移动
+    await page('window.__DBFLOW__.openPanel(); true');
+    await sleep(350);
+    const after1 = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var p=sr.querySelector(".dd-panel").getBoundingClientRect();var f=sr.querySelector(".dd-fab").getBoundingClientRect();return JSON.stringify({p:{l:Math.round(p.left),t:Math.round(p.top),r:Math.round(p.right),b:Math.round(p.bottom)},f:{l:Math.round(f.left),t:Math.round(f.top)},vw:window.innerWidth,vh:window.innerHeight});})()'));
+    assert(after1.p.l >= 0 && after1.p.t >= 0 && after1.p.r <= after1.vw && after1.p.b <= after1.vh, '拖动后打开的面板应在视口内: ' + JSON.stringify(after1));
+    assert(Math.abs(after1.f.l - 180) <= 3 && Math.abs(after1.f.t - 280) <= 3, '面板展开时悬浮球不应移动: ' + JSON.stringify(after1.f));
+    ok('拖动后打开面板：面板完整显示在视口内，悬浮球位置不跳动');
+
+    // 26c. 拖到左上角：面板自动改到球下方并夹紧在视口内（不再被裁掉）
+    await dragFab(40, 40);
+    await sleep(250);
+    const after2 = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var p=sr.querySelector(".dd-panel").getBoundingClientRect();var f=sr.querySelector(".dd-fab").getBoundingClientRect();return JSON.stringify({p:{l:Math.round(p.left),t:Math.round(p.top),r:Math.round(p.right),b:Math.round(p.bottom)},f:{l:Math.round(f.left),t:Math.round(f.top)},vw:window.innerWidth,vh:window.innerHeight,pos:sr.querySelector(".dd-panel").style.position});})()'));
+    assert(after2.p.l >= 0 && after2.p.t >= 0 && after2.p.r <= after2.vw && after2.p.b <= after2.vh, '拖到左上角后面板仍应在视口内: ' + JSON.stringify(after2));
+    assert(after2.f.t <= 60, '悬浮球应留在左上角附近: ' + JSON.stringify(after2.f));
+    ok('拖到左上角：面板自动避让（' + after2.pos + ' 定位）并夹紧在视口内，不被裁掉');
+
+    // 26d. 还原默认位置：清除记忆、回到右下角 18px、面板仍正常
+    await page('window.__DBFLOW__.closePanel(); window.__DBFLOW__.resetFabPos(); true');
+    await sleep(120);
+    const fabPos2 = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.getFabPos())'));
+    assert(fabPos2.custom === false && fabPos2.right === '18px' && fabPos2.bottom === '18px', '还原后应回到右下角 18px: ' + JSON.stringify(fabPos2));
+    assert((await page('localStorage.getItem("dbflow_fab_pos_v1")')) === null, '还原后应清除 localStorage 记忆');
+    const fabRectDef = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var f=sr.querySelector(".dd-fab").getBoundingClientRect();return JSON.stringify({r:Math.round(window.innerWidth-f.right),b:Math.round(window.innerHeight-f.bottom)});})()'));
+    assert(Math.abs(fabRectDef.r - 18) <= 1 && Math.abs(fabRectDef.b - 18) <= 1, '还原后悬浮球距右/下边应约 18px: ' + JSON.stringify(fabRectDef));
+    ok('还原悬浮球位置：清除本地记忆并回到默认右下角 18px');
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');
     await daemon.stopGraceful();
+    assert(logs.some(function (l) { return /收到停止请求/.test(l); }), '优雅退出应写「收到停止请求」日志（v1.10 便于事后区分优雅停止与异常退出）');
     await sleep(180);
     const leftRaw = await page('JSON.stringify({hosts:document.querySelectorAll("#dbflow-host").length,api:typeof window.__DBFLOW__,pageStyle:!!document.getElementById("dbflow-page-style"),themeStyle:!!document.getElementById("dbflow-theme"),wall:!!document.getElementById("dbflow-wallpaper"),phrase:!!document.getElementById("dbflow-phrase-menu"),fork:document.querySelectorAll(".dd-fork-btn").length,cls:document.documentElement.className})');
     const left = JSON.parse(leftRaw);

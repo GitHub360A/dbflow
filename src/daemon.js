@@ -117,12 +117,17 @@ function resyncPolicyOf(enh) {
  * 是否需要重载页面自愈。背景：豆包桌面端偶发「仍显示运行中，但聊天流不再更新、新的授权审批面板也挂不出来」，
  * 此时页面上没有任何「允许一次/拒绝」按钮可点，自动放行无从下手，任务会卡在等待授权（手机端却能看到卡片）。
  * 规则：运行中 + 无候选允许按钮 + 进展指纹与上次相同且持续 ≥ stuckSec + 距上次自愈 ≥ 冷却时间。
- * ctx: { running, hasCandidate, sig, lastSig, unchangedMs, stuckSec, now, lastResyncAt, cooldownSec }
+ * v1.10 防误触发（真机 2026-12-21 实测：长任务静默段计时器在走但聊天气泡不变，被误判停更而重载）：
+ *   - liveTicking === true：页面「已处理 X 分 Y 秒」还在递增 = 任务真在跑，绝不重载；
+ *   - currentBusy === false：运行的是别的会话、当前页自身并未在跑，重载当前页毫无意义。
+ * ctx: { running, hasCandidate, sig, lastSig, unchangedMs, stuckSec, now, lastResyncAt, cooldownSec, liveTicking?, currentBusy? }
  */
 function shouldResyncPage(ctx) {
   ctx = ctx || {};
   if (ctx.running !== true) return false;
   if (ctx.hasCandidate === true) return false;
+  if (ctx.liveTicking === true) return false;
+  if (ctx.currentBusy === false) return false;
   if (!ctx.sig || ctx.sig !== ctx.lastSig) return false;
   const stuckSec = Number(ctx.stuckSec) || 0;
   if (stuckSec <= 0) return false;
@@ -262,6 +267,26 @@ async function defaultConsentCheck() {
   return null;
 }
 
+/* ============ v1.10 自适应轮询周期（纯函数，便于单测与基准） ============
+ * 空闲：idleMs（默认 1600ms），连续空闲 ≥4 轮退避到 idleMaxMs（默认 2000ms）；
+ * 忙碌（页面任务运行 / 待确认 / 自动化执行）：activeMs（默认 400ms），反应更快。
+ * 仅当未显式传入 cycleMs 时启用（测试与调试传 cycleMs 保持固定周期）。
+ */
+function adaptiveCycleMs(ctx) {
+  ctx = ctx || {};
+  const clamp = function (v, min, max, dflt) {
+    const n = Number(v);
+    if (!isFinite(n)) return dflt;
+    return Math.min(max, Math.max(min, Math.round(n)));
+  };
+  const activeMs = clamp(ctx.activeMs, 200, 2000, 400);
+  const idleMs = clamp(ctx.idleMs, 800, 4000, 1600);
+  const idleMaxMs = Math.max(idleMs, clamp(ctx.idleMaxMs, 800, 6000, 2000));
+  if (ctx.busy === true) return activeMs;
+  const idleTicks = Math.max(0, Math.floor(Number(ctx.idleTicks) || 0));
+  return idleTicks >= 4 ? idleMaxMs : idleMs;
+}
+
 class Daemon {
   constructor(opts) {
     opts = opts || {};
@@ -269,6 +294,13 @@ class Daemon {
     this.cdpHost = opts.host || process.env.DBFLOW_CDP_HOST || '127.0.0.1';
     this.targetMatch = String(opts.target || '').toLowerCase();
     this.cycleMs = Number(opts.cycleMs || 700);
+    // v1.10 自适应轮询：显式传入 cycleMs（测试 / 调试）时保持固定周期；默认按页面状态自适应
+    this.adaptivePoll = opts.adaptivePoll !== false && opts.cycleMs === undefined;
+    this.pollActiveMs = opts.pollActiveMs;
+    this.pollIdleMs = opts.pollIdleMs;
+    this.pollIdleMaxMs = opts.pollIdleMaxMs;
+    this._pollBusy = true;
+    this._pollIdleTicks = 0;
     this.logger = typeof opts.logger === 'function'
       ? opts.logger
       : function () { console.log.apply(console, arguments); };
@@ -629,13 +661,15 @@ class Daemon {
 
           // v1.9.4 页面停更自愈：豆包桌面端偶发「仍显示运行中，但聊天流不再更新、审批面板挂不出来」，
           // 页面上没有可点的「允许一次」→ 自动重载页面重建会话（服务端任务不中断），恢复授权面板后再自动放行。
+          // v1.10 防误触发：页面计时器仍在递增（liveTicking）或当前会话自身并未在运行（currentBusy=false）时不重载。
           if (pageTk && pageTk.running && !cand) {
             const rp = resyncPolicyOf(enhance);
             const nowR = Date.now();
             if (shouldResyncPage({
               running: true, hasCandidate: false, sig: pageTk.progress, lastSig: conn.progSig,
               unchangedMs: nowR - (conn.progAt || nowR), stuckSec: rp.stuckSec, now: nowR,
-              lastResyncAt: conn.resyncAt || 0, cooldownSec: rp.cooldownSec
+              lastResyncAt: conn.resyncAt || 0, cooldownSec: rp.cooldownSec,
+              liveTicking: pageTk.liveTicking === true, currentBusy: pageTk.currentBusy !== false
             })) {
               conn.resyncAt = nowR;
               const stuckFor = Math.round((nowR - (conn.progAt || nowR)) / 1000);
@@ -821,6 +855,10 @@ class Daemon {
       // v1.9.2：idle 事件（连续空闲 ≥60 秒触发一次）与登录失效巡检（约每 10 秒）
       try {
         const busy = this.engine.running.size > 0 || this.pageRunningCount > 0 || this.pendingConfirmCount > 0 || !!this.pageRunning;
+        // v1.10 自适应轮询：按本轮是否忙碌决定下一轮间隔（忙碌 400ms；空闲 1600ms，连续空闲 4 轮后 2000ms）
+        this._pollBusy = busy;
+        if (busy) this._pollIdleTicks = 0;
+        else this._pollIdleTicks = Math.min(1000, (this._pollIdleTicks || 0) + 1);
         if (busy) {
           this._idleSinceTs = 0;
           this._idleEventFired = false;
@@ -850,6 +888,9 @@ class Daemon {
         this.downAnnounced = true;
         this.log('[等待] 无法访问调试端口 ' + this.port + '：' + e.message);
       }
+      // v1.10：CDP 不可达按空闲处理（降频重试），豆包恢复后由守护自愈与下一轮 tick 接管
+      this._pollBusy = false;
+      this._pollIdleTicks = Math.min(1000, (this._pollIdleTicks || 0) + 1);
     } finally {
       this.tickBusy = false;
     }
@@ -1651,11 +1692,18 @@ class Daemon {
     this.stopped = false;
     const loop = () => {
       if (this.stopped) return;
-      this.tick().then(() => {
-        if (!this.stopped) this.timer = setTimeout(loop, this.cycleMs);
-      }).catch(() => {
-        if (!this.stopped) this.timer = setTimeout(loop, this.cycleMs);
-      });
+      const next = () => {
+        if (this.stopped) return;
+        let ms = this.cycleMs;
+        if (this.adaptivePoll) {
+          ms = adaptiveCycleMs({
+            busy: this._pollBusy, idleTicks: this._pollIdleTicks,
+            activeMs: this.pollActiveMs, idleMs: this.pollIdleMs, idleMaxMs: this.pollIdleMaxMs
+          });
+        }
+        this.timer = setTimeout(loop, ms);
+      };
+      this.tick().then(next).catch(next);
     };
     const begin = this.serve && !this.server ? this.startServer() : Promise.resolve(this.server);
     return begin.then(() => { loop(); return this; });
@@ -1687,6 +1735,8 @@ class Daemon {
   async stopGraceful() {
     if (this.stopping || this.stopped) return;
     this.stopping = true;
+    // v1.10：优雅退出留一行日志，便于事后区分「被正常停止（dbflow stop / 面板停止）」与「被外部结束」
+    try { this.log('[退出] 收到停止请求，正在退出守护进程（豆包客户端保持运行）'); } catch (e) { /* ignore */ }
     try { await this.teardownPages(); } catch (e) { /* ignore */ }
     this.stop();
   }
@@ -1782,6 +1832,7 @@ module.exports = {
   Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR,
   queuePolicyOf: queuePolicyOf, pickQueueSwitchCandidate: pickQueueSwitchCandidate,
   resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage,
+  adaptiveCycleMs: adaptiveCycleMs,
   classifyLoginProbe: classifyLoginProbe, classifyResumeReply: classifyResumeReply,
   parseHM: parseHM, inQuietHours: inQuietHours, classifyNotify: classifyNotify
 };
