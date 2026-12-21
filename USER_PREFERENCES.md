@@ -4,6 +4,8 @@
 
 用户要求：产品对外统一使用 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`）；README 与文档标题用 `DBFlow`，中文介绍首句写「豆Flow（DBFlow）」；不得再出现旧品牌词或其他旧叫法。
 
+用户补充要求：**对外可见处（GitHub 仓库文件/路径、Release 标题与说明、Release 附件名、CHANGELOG/docs/站点）不得残留任何旧品牌字**。历史版本安装包、文档与 Release 仅做归档保留，文件名与文案中的旧品牌统一改写为 `DBFlow` / `dbflow`；代码中仅数据迁移所需的旧目录名以编码常量保存，不出现明文。
+
 ## 强制规则：每次回复结尾必须附下载链接
 
 用户要求：**每次回答结束时，回复里都要带上下载链接**，不要让用户每次都重复提醒。
@@ -26,7 +28,7 @@
 
 每次发新版本时必须同步维护：
 
-1. `release/DBFlow-Portable-<新版本>.zip` 新包与旧包都留在 `release/`（历史归档文件名保持不变，不删除；站点 `downloads/`、`backup/` 保留最近三版直链）。
+1. `release/DBFlow-Portable-<新版本>.zip` 新包与旧包都留在 `release/`（历史归档保留不删除，文件名统一为 `DBFlow-Portable-<版本>.zip`；站点 `downloads/`、`backup/` 保留最近三版直链）。
 2. `release/SHA256SUMS` 追加/更新全部版本校验值。
 3. `CHANGELOG.md` 顶部追加新版本条目。
 4. `docs/RELEASES.md` 版本总表追加新行；新增 `docs/releases/v<新版本>.md`（可直接作为 GitHub Release 说明）。
