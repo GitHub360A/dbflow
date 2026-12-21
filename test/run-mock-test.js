@@ -1475,7 +1475,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(fs.readFileSync(auditFileV18, 'utf8').indexOf('"type":"uac-cleared"') !== -1, '应写入 uac-cleared 审计');
     await page('window.__DBFLOW__.refresh()');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var a=sr.querySelector(".dd-alert");return !a || !a.classList.contains("show");})()');
+      // v1.9.7 起：UAC 提示消失后若存在未读通知，提示条会切换为未读通知提醒（非 UAC）
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var a=sr.querySelector(".dd-alert");return !a || !a.classList.contains("show") || a.textContent.indexOf("UAC")===-1;})()');
     }, 6000, 'UAC 提示消失');
     ok('UAC 解除：写入 uac-cleared 审计，提示条与徽标恢复正常');
 
@@ -1795,10 +1796,15 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('放行后侧边栏待确认标记同步消失');
 
     // ④ 识别不到时不再静默：写 auto-allow-missed 审计并附按钮文案快照
+    //    v1.9.7：前置放行后可能已有一条更早的漏检记录，这里按「查看详情」快照定位本次用例的审计
     await page('window.__showMissedCard()');
-    await waitFor(async function () { return (await api('GET', '/api/audit?limit=50&type=auto-allow-missed')).items.length >= 1; }, 12000, '漏检告警审计');
-    const miss = (await api('GET', '/api/audit?limit=50&type=auto-allow-missed')).items[0];
-    assert(/查看详情/.test(miss.buttons || '') && /授权/.test(miss.signal || ''), '漏检审计应带按钮与信号快照: ' + JSON.stringify(miss));
+    await waitFor(async function () {
+      const r = await api('GET', '/api/audit?limit=50&type=auto-allow-missed');
+      return r.items.some(function (e) { return /查看详情/.test(e.buttons || ''); });
+    }, 12000, '漏检告警审计');
+    const missAll = (await api('GET', '/api/audit?limit=50&type=auto-allow-missed')).items;
+    const miss = missAll.find(function (e) { return /查看详情/.test(e.buttons || ''); });
+    assert(miss && /授权/.test(miss.signal || ''), '漏检审计应带按钮与信号快照: ' + JSON.stringify(miss));
     assert(logs.some(function (l) { return /授权漏检/.test(l); }), '漏检应写守护日志');
     ok('漏检可观测：识别不到允许按钮时留证并告警，不再静默跳过');
     await page('window.__hideMissedCard()');
@@ -2224,6 +2230,163 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3, resumeSkipWords: '' } });
     await page('window.__DBFLOW__.setAll(false); window.__DBFLOW__.clearComposer(); true');
+
+    /* ---------- [22] v1.9.7 通知中心与免打扰时段 ---------- */
+    console.log('\n[22] 通知中心与免打扰时段（v1.9.7）');
+
+    // 22a. 默认配置与状态
+    let stN = await api('GET', '/api/state');
+    assert(stN.notify && stN.notify.enabled !== false && stN.notify.desktop !== false && stN.notify.quietEnabled !== true && stN.notify.quietStart === '22:00' && stN.notify.quietEnd === '08:00', '默认通知配置应齐全: ' + JSON.stringify(stN.notify));
+    assert(stN.notify.events && ['login', 'uac', 'missed', 'power', 'automation'].every(function (k) { return stN.notify.events[k] === true; }), '默认五类事件开关应全开: ' + JSON.stringify(stN.notify.events));
+    assert(stN.notifications && typeof stN.notifications.unread === 'number' && Array.isArray(stN.notifications.items) && stN.notifications.quietActive === false, '/api/state 应含 notifications 状态: ' + JSON.stringify(stN.notifications));
+    ok('/api/state 通知配置默认值（总开关/桌面/免打扰关 22:00–08:00/五类事件开）与 notifications 状态');
+
+    // 22b. config 校验与持久化
+    const cfgN = await api('POST', '/api/notify', { action: 'config', patch: { quietStart: '23:30', quietEnd: '07:15', quietEnabled: true } });
+    assert(cfgN.ok === true && cfgN.notify.quietStart === '23:30' && cfgN.notify.quietEnd === '07:15' && cfgN.notify.quietEnabled === true, 'config 应更新免打扰时段: ' + JSON.stringify(cfgN.notify));
+    let badT = null;
+    try { await api('POST', '/api/notify', { action: 'config', patch: { quietStart: '25:99' } }); } catch (e) { badT = e; }
+    assert(badT && badT.status === 400 && /HH:MM/.test(badT.message || ''), '非法时间应 400 拒绝: ' + (badT && badT.message));
+    let badAct = null;
+    try { await api('POST', '/api/notify', { action: 'nope' }); } catch (e) { badAct = e; }
+    assert(badAct && badAct.status === 400, '未知通知操作应 400 拒绝');
+    stN = await api('GET', '/api/state');
+    assert(stN.notify.quietStart === '23:30' && stN.notify.quietEnd === '07:15' && stN.notify.quietEnabled === true, '非法更新不应改动已保存配置: ' + JSON.stringify(stN.notify));
+    await api('POST', '/api/notify', { action: 'config', patch: { quietEnabled: false, quietStart: '22:00', quietEnd: '08:00' } });
+    ok('通知配置：更新免打扰时段持久化；非法 HH:MM / 未知操作返回 400 且不改动已保存配置');
+
+    // 22c. 页面桌面通知可用 → 弹桌面并记录
+    const notiChk = await page('(function(){window.__e2eNotes=[];window.__e2eOrigNotification=window.Notification;window.Notification=function(t,o){window.__e2eNotes.push({t:t,b:(o&&o.body)||""});this.close=function(){};};return typeof window.Notification;})()');
+    assert(notiChk === 'function', '页面应可 stub Notification: ' + notiChk);
+    await api('POST', '/api/notify', { action: 'clear' });
+    const tOk = await api('POST', '/api/notify', { action: 'test', text: 'E2E 桌面通知成功' });
+    assert(tOk.ok === true && tOk.recorded === true && tOk.desktop === true && tOk.quiet === false && tOk.reason === 'ok', '测试通知应弹桌面成功: ' + JSON.stringify(tOk));
+    await sleep(120);
+    const notesOk = JSON.parse(await page('JSON.stringify(window.__e2eNotes)'));
+    assert(notesOk.length >= 1 && notesOk[notesOk.length - 1].b.indexOf('E2E 桌面通知成功') !== -1 && notesOk[notesOk.length - 1].t === '豆Flow', '页面应收到桌面通知: ' + JSON.stringify(notesOk));
+    stN = await api('GET', '/api/state');
+    assert(stN.notifications.unread >= 1 && stN.notifications.items[0].text.indexOf('E2E 桌面通知成功') !== -1 && stN.notifications.items[0].desktop === true, '通知应记入面板并标 desktop=true: ' + JSON.stringify(stN.notifications.items[0]));
+    assert(logs.some(function (l) { return /\[通知\] 已弹桌面通知：E2E 桌面通知成功/.test(l); }), '应写已弹桌面通知日志');
+    ok('页面桌面通知可用：/api/notify test 弹桌面通知（new Notification("豆Flow")）并记入面板，日志写入');
+
+    // 22d. 桌面通知不可用 → 降级面板
+    await page('window.Notification=function(){throw new Error("not allowed");}; true');
+    const tDown = await api('POST', '/api/notify', { action: 'test', text: 'E2E 降级面板通知' });
+    assert(tDown.ok === true && tDown.recorded === true && tDown.desktop === false && tDown.reason === 'ok', '桌面不可用应降级记录: ' + JSON.stringify(tDown));
+    stN = await api('GET', '/api/state');
+    assert(stN.notifications.items[0].text.indexOf('E2E 降级面板通知') !== -1 && stN.notifications.items[0].desktop === false && stN.notifications.unread >= 2, '降级通知应出现在面板列表且 desktop=false: ' + JSON.stringify(stN.notifications.items[0]));
+    assert(logs.some(function (l) { return /\[通知\] 桌面通知不可用，已记入面板：E2E 降级面板通知/.test(l); }), '应写降级日志');
+    ok('页面桌面通知不可用：自动降级记入面板（desktop=false）不阻塞不丢通知');
+
+    // 22e. 免打扰时段（覆盖当前时间 ±5 分钟）+ 紧急穿透
+    const hmOf = function (ms) { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const qsNow = hmOf(Date.now() - 5 * 60000), qeNow = hmOf(Date.now() + 5 * 60000);
+    await page('window.__e2eNotes=[];window.Notification=function(t,o){window.__e2eNotes.push({t:t,b:(o&&o.body)||""});this.close=function(){};}; true');
+    await api('POST', '/api/notify', { action: 'config', patch: { quietEnabled: true, quietStart: qsNow, quietEnd: qeNow } });
+    stN = await api('GET', '/api/state');
+    assert(stN.notifications.quietActive === true, '当前应处于免打扰时段: ' + JSON.stringify({ qs: qsNow, qe: qeNow, quietActive: stN.notifications.quietActive }));
+    const tQuiet = await api('POST', '/api/notify', { action: 'test', text: 'E2E 免打扰普通通知' });
+    assert(tQuiet.ok === true && tQuiet.recorded === true && tQuiet.quiet === true && tQuiet.desktop === false && tQuiet.reason === 'quiet', '免打扰普通通知应仅记面板: ' + JSON.stringify(tQuiet));
+    await sleep(120);
+    let notesQ = JSON.parse(await page('JSON.stringify(window.__e2eNotes)'));
+    assert(notesQ.length === 0, '免打扰时段不应调用页面桌面通知: ' + JSON.stringify(notesQ));
+    const tUrgent = await api('POST', '/api/notify', { action: 'test', text: 'E2E 免打扰紧急通知', urgent: true });
+    assert(tUrgent.ok === true && tUrgent.recorded === true && tUrgent.desktop === true && tUrgent.quiet === false && tUrgent.reason === 'urgent-quiet', '紧急通知应穿透免打扰: ' + JSON.stringify(tUrgent));
+    await sleep(120);
+    notesQ = JSON.parse(await page('JSON.stringify(window.__e2eNotes)'));
+    assert(notesQ.length === 1 && notesQ[0].b.indexOf('E2E 免打扰紧急通知') !== -1, '紧急通知应实际弹桌面: ' + JSON.stringify(notesQ));
+    assert(logs.some(function (l) { return /\[通知\] 免打扰时段，仅记入面板：E2E 免打扰普通通知/.test(l); }), '应写免打扰仅记面板日志');
+    await api('POST', '/api/notify', { action: 'config', patch: { quietEnabled: false, quietStart: '22:00', quietEnd: '08:00' } });
+    ok('免打扰时段：普通通知不弹桌面仅记面板（quiet=true），紧急通知（UAC/登录失效）穿透并弹出');
+
+    // 22f. 事件开关与总开关
+    await api('POST', '/api/notify', { action: 'clear' });
+    await api('POST', '/api/notify', { action: 'config', patch: { events: { automation: false } } });
+    const tOffEv = await api('POST', '/api/notify', { action: 'test', text: '事件关闭不应记录' });
+    assert(tOffEv.ok === false && tOffEv.recorded === false && tOffEv.reason === 'event-off', '事件开关关闭应跳过: ' + JSON.stringify(tOffEv));
+    stN = await api('GET', '/api/state');
+    assert(stN.notifications.items.length === 0, '事件关闭时不应记录通知');
+    await api('POST', '/api/notify', { action: 'config', patch: { events: { automation: true } } });
+    await api('POST', '/api/notify', { action: 'config', patch: { enabled: false } });
+    const tOffAll = await api('POST', '/api/notify', { action: 'test', text: '总开关关闭不应记录' });
+    assert(tOffAll.ok === false && tOffAll.recorded === false && tOffAll.reason === 'disabled', '总开关关闭应跳过: ' + JSON.stringify(tOffAll));
+    stN = await api('GET', '/api/state');
+    assert(stN.notify.enabled === false && stN.notifications.items.length === 0, '总开关关闭时不应记录通知');
+    await api('POST', '/api/notify', { action: 'config', patch: { enabled: true, desktop: true, quietEnabled: false, quietStart: '22:00', quietEnd: '08:00', events: { login: true, uac: true, missed: true, power: true, automation: true } } });
+    await page('window.__e2eNotes=[];window.Notification=function(t,o){window.__e2eNotes.push({t:t,b:(o&&o.body)||""});this.close=function(){};}; true');
+    ok('事件开关（automation=false → event-off）与总开关关闭（disabled）均不记录不弹桌面，恢复后正常');
+
+    // 22g. UI：首页通知中心卡片、悬浮球未读角标、顶部提示条
+    await api('POST', '/api/notify', { action: 'test', text: 'E2E 面板角标通知一' });
+    await api('POST', '/api/notify', { action: 'test', text: 'E2E 面板角标通知二' });
+    await page('window.__DBFLOW__.openPanel(); window.__DBFLOW__.setTab("home"); window.__DBFLOW__.refresh(); true');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var h=sr.querySelector("[data-el=home-notify]");var f=sr.querySelector(".dd-fab");var nb=f&&f.querySelector(".dd-fab-n");var ab=sr.querySelector(".dd-alert");return !!h && h.textContent.indexOf("通知中心")!==-1 && h.textContent.indexOf("未读 2")!==-1 && h.textContent.indexOf("E2E 面板角标通知二")!==-1 && !!f && f.classList.contains("has-notice") && !!nb && nb.textContent==="2" && !!ab && ab.classList.contains("show") && ab.textContent.indexOf("2 条未读通知")!==-1 && ab.textContent.indexOf("全部已读")!==-1;})()');
+    }, 8000, '首页通知卡片/悬浮球角标/顶部未读提示条');
+    ok('界面：首页通知中心卡片显示未读 2 与最近通知、悬浮球显示未读角标 2、顶部提示条提示「2 条未读通知」并带全部已读');
+
+    // 22h. 设置页通知与免打扰时段渲染 + 界面操作
+    await page('window.__DBFLOW__.setTab("settings"); window.__DBFLOW__.refresh(); true');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var c=sr.querySelector("[data-el=notify-config]");if(!c)return false;var qs=c.querySelector("#dd-notify-qs");var qe=c.querySelector("#dd-notify-qe");var st=c.querySelector("[data-el=notify-state]");return !!qs && !!qe && qs.value==="22:00" && qe.value==="08:00" && !!c.querySelector("[data-act=notify-toggle][data-key=enabled]") && !!c.querySelector("[data-act=notify-toggle][data-key=desktop]") && !!c.querySelector("[data-act=notify-toggle][data-key=quietEnabled]") && !!c.querySelector("[data-act=notify-event][data-cat=automation]") && !!st && st.textContent.indexOf("未读 2")!==-1 && st.textContent.indexOf("当前未在免打扰时段")!==-1 && c.querySelectorAll("[data-notify-id]").length===2;})()');
+    }, 8000, '设置页通知与免打扰时段渲染');
+    ok('界面：设置页「通知与免打扰时段」渲染（总开关/桌面/免打扰/五类事件/时间输入/未读 2/2 条通知列表）');
+
+    // 单条已读（未读 2 → 1）
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var c=sr.querySelector("[data-el=notify-config]");c.querySelector("[data-act=notify-read]").click();return true;})()');
+    await waitFor(async function () { return (await api('GET', '/api/state')).notifications.unread === 1; }, 6000, '界面单条已读后未读 1');
+    ok('界面：「已读」按钮单条标记已读（未读 2 → 1）');
+
+    // 桌面通知开关切换（关→开）；每次点击前等待界面重渲染出对应勾选状态
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-el=notify-config] [data-act=notify-toggle][data-key=desktop]").click();return true;})()');
+    await waitFor(async function () { return (await api('GET', '/api/state')).notify.desktop === false; }, 6000, '界面关闭桌面通知');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var el=sr.querySelector("[data-el=notify-config] [data-act=notify-toggle][data-key=desktop]");return !!el && el.checked === false;})()');
+    }, 6000, '桌面通知开关渲染为关闭');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-el=notify-config] [data-act=notify-toggle][data-key=desktop]").click();return true;})()');
+    await waitFor(async function () { return (await api('GET', '/api/state')).notify.desktop === true; }, 6000, '界面重新开启桌面通知');
+    ok('界面：设置页「桌面通知」开关切换（关 → state.desktop=false，再开 → true）');
+
+    // 修改并保存免打扰时段
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("#dd-notify-qs").value="21:30";sr.querySelector("#dd-notify-qe").value="06:45";sr.querySelector("[data-act=notify-save]").click();return true;})()');
+    await waitFor(async function () { const st = await api('GET', '/api/state'); return st.notify.quietStart === '21:30' && st.notify.quietEnd === '06:45'; }, 6000, '界面保存免打扰时段');
+    ok('界面：设置页修改并保存免打扰时段（21:30–06:45）持久化到 /api/state');
+
+    // 界面发送测试通知 → 桌面 stub 成功 → 面板未读变 2
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("#dd-notify-test").value="E2E 界面测试通知";sr.querySelector("[data-act=notify-test]").click();return true;})()');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      return st.notifications.items[0] && st.notifications.items[0].text === 'E2E 界面测试通知' && st.notifications.items[0].desktop === true && st.notifications.items[0].read === false && st.notifications.unread === 2 && st.notify.quietStart === '21:30';
+    }, 6000, '界面发送测试通知成功');
+    ok('界面：「发送测试通知」按钮发出通知（desktop=true，未读变 2）');
+
+    // 全部已读 → 角标与提示条消失
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-el=notify-config] [data-act=notify-read-all]").click();return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var f=sr.querySelector(".dd-fab");var ab=sr.querySelector(".dd-alert");return !!f && !f.classList.contains("has-notice") && (!ab || ab.textContent.indexOf("未读通知")===-1);})()') && (await api('GET', '/api/state')).notifications.unread === 0;
+    }, 7000, '全部已读后角标与未读提示条清除');
+    ok('界面：全部已读后未读归零，悬浮球角标与顶部未读提示条同步消失');
+
+    // 清空通知
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("[data-el=notify-config] [data-act=notify-clear]").click();return true;})()');
+    await waitFor(async function () {
+      const st = await api('GET', '/api/state');
+      return st.notifications.items.length === 0 && await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var c=sr.querySelector("[data-el=notify-config]");return !!c && c.textContent.indexOf("暂无通知记录")!==-1;})()');
+    }, 6000, '清空通知后列表为空');
+    ok('界面：「清空通知」清空列表并显示「暂无通知记录」');
+
+    // 22i. 自动化 notify 步骤走统一通知中心（返回结构化结果 + 面板记录）
+    await api('POST', '/api/notify', { action: 'clear' });
+    const nsRes = await daemon.notifyStep('E2E 自动化 notify 步骤');
+    assert(nsRes && nsRes.ok === true && nsRes.desktop === true && nsRes.quiet === false && nsRes.reason === 'ok', 'notifyStep 应返回结构化成功结果: ' + JSON.stringify(nsRes));
+    stN = await api('GET', '/api/state');
+    assert(stN.notifications.items.length === 1 && stN.notifications.items[0].text === 'E2E 自动化 notify 步骤' && stN.notifications.items[0].category === 'automation', '自动化 notify 步骤应记入面板: ' + JSON.stringify(stN.notifications.items));
+    ok('自动化 notify 步骤：经统一通知中心（结构化结果 ok/desktop/quiet/reason）并记入面板');
+
+    // 清理：恢复通知默认配置与页面 Notification
+    await api('POST', '/api/notify', { action: 'config', patch: { enabled: true, desktop: true, quietEnabled: false, quietStart: '22:00', quietEnd: '08:00', events: { login: true, uac: true, missed: true, power: true, automation: true } } });
+    await api('POST', '/api/notify', { action: 'clear' });
+    await page('(function(){if(window.__e2eOrigNotification)window.Notification=window.__e2eOrigNotification;try{delete window.__e2eOrigNotification;delete window.__e2eNotes;}catch(e){}return true;})()');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');

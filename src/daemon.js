@@ -184,6 +184,47 @@ function classifyResumeReply(text, ctx) {
   return { action: 'skip', reason: '', why: 'complete' };
 }
 
+/* ============ v1.9.7 通知与免打扰时段（纯函数，便于单测） ============ */
+
+/** 解析 HH:MM 为当天分钟数；非法返回 -1 */
+function parseHM(v) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(v == null ? '' : v).trim());
+  if (!m) return -1;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/**
+ * 当前时刻是否处于免打扰时段。
+ * 支持跨零点（如 22:00–08:00）；起止相同视为未启用（避免整天静默）；非法时间返回 false。
+ */
+function inQuietHours(cfg, nowMs) {
+  cfg = cfg || {};
+  if (cfg.quietEnabled !== true) return false;
+  const s = parseHM(cfg.quietStart);
+  const e = parseHM(cfg.quietEnd);
+  if (s < 0 || e < 0 || s === e) return false;
+  const d = new Date(Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now());
+  const cur = d.getHours() * 60 + d.getMinutes();
+  return s < e ? (cur >= s && cur < e) : (cur >= s || cur < e);
+}
+
+/**
+ * 通知投递决策：总开关 → 免打扰时段（紧急通知可穿透）→ 是否尝试桌面通知。
+ * 返回 { action: 'skip' | 'defer' | 'notify', reason, quiet, desktop }
+ *   - skip/disabled：通知总开关关闭，不记录也不弹
+ *   - defer/quiet：免打扰时段，不弹桌面通知，仅记入面板（由调用方写入通知列表）
+ *   - notify：尝试桌面通知；desktop=false 时仅写入面板（页面通知不可用的降级）
+ */
+function classifyNotify(cfg, opts) {
+  cfg = cfg || {};
+  opts = opts || {};
+  if (cfg.enabled === false) return { action: 'skip', reason: 'disabled', quiet: false, desktop: false };
+  const quiet = inQuietHours(cfg, opts.now);
+  const desktopWanted = cfg.desktop !== false && opts.desktop !== false;
+  if (quiet && opts.urgent !== true) return { action: 'defer', reason: 'quiet', quiet: true, desktop: false };
+  return { action: 'notify', reason: quiet ? 'urgent-quiet' : 'ok', quiet: quiet, desktop: desktopWanted };
+}
+
 function ensureDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* ignore */ }
 }
@@ -278,6 +319,11 @@ class Daemon {
     this._loginCheckTick = 0;
     // v1.9.5 账号登录态健康：最近一次页面探测结果（status: ok/expired/unknown）
     this.accountHealth = { status: 'unknown', reason: '', evidence: '', uid: '', at: 0, since: 0, lastOkAt: 0, lastExpiredAt: 0, lastRestoredAt: 0 };
+    // v1.9.7 通知中心：内存最近 50 条（面板展示 + 未读角标），桌面通知不可用时降级到面板
+    this.notices = [];
+    this._noticeSeq = 0;
+    this._noticeThrottle = {};
+    this.notifyDesktopFn = typeof opts.notifyDesktopFn === 'function' ? opts.notifyDesktopFn : null;
     this.idleSince = null;
     this._idleConfirmTicks = 0;  // v1.9：空闲关机二次确认计数
     this.pendingPower = null;
@@ -509,6 +555,7 @@ class Daemon {
                 conn.lastMissAt = Date.now();
                 this.audit({ type: 'auto-allow-missed', page: conn.title, signal: msig, buttons: (snap.buttons || []).join(' / ').slice(0, 200) });
                 this.log('[授权漏检] 页面有授权等待但未能定位允许按钮，按钮=' + (snap.buttons || []).join('/').slice(0, 120));
+                this.emitNotice({ category: 'missed', text: '页面有授权等待但未识别到允许按钮，请查看审计（' + (snap.signal || '授权信号') + '）', key: 'missed:' + conn.title, throttleMs: 60000 }).catch(function () {});
               }
             }
           }
@@ -573,6 +620,7 @@ class Daemon {
                 } catch (e) { /* ignore */ }
                 this.audit({ type: 'auto-allow-failed', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, tried: attempts, background: bgPage });
                 this.log('[需人工] 授权弹窗自动点击未生效（桌面端可能要求手机端确认） 弹窗=' + String(cand.text || '').slice(0, 60));
+                this.emitNotice({ category: 'missed', text: '授权弹窗自动点击未生效（桌面端可能要求手机端确认），请人工处理：' + String(cand.text || '').slice(0, 60), key: 'allow-failed:' + conn.title, throttleMs: 60000 }).catch(function () {});
                 // 延长冷却，避免每轮重复尝试/刷日志（~10s 后再试）
                 conn.lastSigAt = Date.now() + 8000;
               }
@@ -826,16 +874,108 @@ class Daemon {
     return await conn.cdp.evaluate(expr);
   }
 
-  /** v1.9.2：自动化 notify 步骤的页面通知（不可用时返回 false，由引擎记录降级） */
-  async notifyUser(text) {
+  /** v1.9.7：页面桌面通知（优先）；页面 Notification 不可用/被拒时返回 false，由 emitNotice 降级到面板 */
+  async desktopNotify(text) {
     const msg = String(text || '').slice(0, 200);
     if (!msg) return false;
+    if (this.notifyDesktopFn) {
+      try { return !!(await this.notifyDesktopFn(msg)); } catch (e) { return false; }
+    }
     try {
       const r = await this.pageEval('(function(m){try{if(typeof Notification!=="undefined"){var n=null;try{n=new Notification("豆Flow",{body:m});}catch(e){}if(n){setTimeout(function(){try{n.close();}catch(e){}},8000);return true;}}}catch(e){}return false;})(' + JSON.stringify(msg) + ')');
       return r === true || r === 'true';
     } catch (e) {
       return false;
     }
+  }
+
+  /**
+   * v1.9.7 通知中心统一入口：
+   *   - 事件开关细粒度控制（events.login / uac / missed / power / automation）
+   *   - 总开关关闭 → 不记录也不弹；免打扰时段 → 不弹桌面通知，仅记入面板（urgent 可穿透）
+   *   - 桌面通知失败 → 仍记入面板并返回 desktop=false（悬浮球角标 + 面板提示即降级通道）
+   * input: { category, text, urgent?, key?, throttleMs?, desktop?, log? }
+   * 返回 { ok, recorded, id?, desktop, quiet, reason, action }
+   */
+  async emitNotice(input) {
+    input = input || {};
+    const text = String(input.text == null ? '' : input.text).replace(/\s+/g, ' ').trim().slice(0, 200);
+    const category = String(input.category || 'general').slice(0, 30);
+    if (!text) return { ok: false, recorded: false, desktop: false, quiet: false, reason: 'empty', action: 'skip' };
+    const cfg = store.load().notify || {};
+    if (cfg.events && cfg.events[category] === false) {
+      return { ok: false, recorded: false, desktop: false, quiet: false, reason: 'event-off', action: 'skip' };
+    }
+    const now = Number(input.now) || Date.now();
+    const key = String(input.key || '');
+    const throttleMs = Number(input.throttleMs) || 0;
+    if (key && throttleMs > 0) {
+      const last = this._noticeThrottle[key] || 0;
+      if (now - last < throttleMs) return { ok: true, recorded: false, desktop: false, quiet: false, reason: 'throttled', action: 'skip' };
+      this._noticeThrottle[key] = now;
+    }
+    const dec = classifyNotify(cfg, { now: now, urgent: input.urgent === true, desktop: input.desktop });
+    if (dec.action === 'skip') {
+      return { ok: false, recorded: false, desktop: false, quiet: false, reason: dec.reason, action: 'skip' };
+    }
+    let desktop = false;
+    if (dec.action === 'notify' && dec.desktop) desktop = await this.desktopNotify(text);
+    this._noticeSeq += 1;
+    const item = {
+      id: 'nt-' + now.toString(36) + '-' + this._noticeSeq,
+      at: now, category: category, text: text,
+      quiet: dec.action === 'defer', desktop: desktop, read: false
+    };
+    this.notices.unshift(item);
+    if (this.notices.length > 50) this.notices.length = 50;
+    if (input.log !== false) {
+      const head = dec.action === 'defer' ? '[通知] 免打扰时段，仅记入面板：' : (desktop ? '[通知] 已弹桌面通知：' : '[通知] 桌面通知不可用，已记入面板：');
+      this.log(head + text.slice(0, 80));
+    }
+    return { ok: true, recorded: true, id: item.id, desktop: desktop, quiet: dec.action === 'defer', reason: dec.reason, action: dec.action };
+  }
+
+  /** v1.9.7 自动化 notify 步骤：返回结构化结果，便于引擎说明降级/免打扰/关闭原因 */
+  async notifyStep(text) {
+    const r = await this.emitNotice({ category: 'automation', text: text });
+    return {
+      ok: !!(r && r.ok), desktop: !!(r && r.desktop), quiet: !!(r && r.quiet),
+      reason: (r && r.reason) || 'unknown', action: (r && r.action) || 'skip'
+    };
+  }
+
+  /** 兼容旧调用：自动化 notify 步骤关心是否真的弹出了桌面通知 */
+  async notifyUser(text) {
+    const r = await this.notifyStep(text);
+    return !!r.desktop;
+  }
+
+  /** v1.9.7 通知中心状态（给 /api/state 与面板）：未读数 + 最近 30 条 + 当前是否处于免打扰时段 */
+  notifyStatus(now) {
+    const cfg = store.load().notify || {};
+    const nowMs = Number(now) || Date.now();
+    let unread = 0;
+    for (let i = 0; i < this.notices.length; i++) if (!this.notices[i].read) unread++;
+    return {
+      unread: unread,
+      items: this.notices.slice(0, 30).map(function (n) { return Object.assign({}, n); }),
+      quietActive: inQuietHours(cfg, nowMs),
+      quietEnabled: cfg.quietEnabled === true
+    };
+  }
+
+  /** 标记已读：传 id 只标该条，否则全部已读 */
+  markNoticesRead(id) {
+    let n = 0;
+    this.notices.forEach(function (x) {
+      if (!x.read && (!id || x.id === id)) { x.read = true; n++; }
+    });
+    return n;
+  }
+
+  clearNotices() {
+    this.notices = [];
+    return true;
   }
 
   async pushTheme() {
@@ -912,6 +1052,7 @@ class Daemon {
       this.audit({ type: 'login-expired', reason: c.reason || '', evidence: String(c.evidence || '').slice(0, 80), page: page || '' });
       try { this.engine.emitEvent('login-expired').catch(function () {}); } catch (e) { /* ignore */ }
       this.log('[人工介入] 检测到豆包登录态失效（' + (c.reason || 'unknown') + '）：' + (c.evidence || '无附加迹象') + '，需人工重新登录');
+      this.emitNotice({ category: 'login', text: '豆包登录态已失效，请重新登录账号（' + (c.reason || '页面探测') + '）', urgent: true }).catch(function () {});
     } else if (becameOk) {
       this._loginExpired = false;
       h.lastRestoredAt = now;
@@ -1330,6 +1471,7 @@ class Daemon {
     // 当前命令已改 /t 8 规避；若仍出现，给出可操作的排查方向而不是一句笼统失败。
     if (r.code === 5) hint = '（拒绝访问：多为后台进程立即关机被系统拒绝；请确认已升级到含 /t 8 修复的版本，并检查安全软件/组策略）';
     this.log('[电脑] 自动电源命令未成功：' + String(r.error || '未知错误').slice(0, 160) + hint);
+    this.emitNotice({ category: 'power', text: '自动电源命令未成功：' + String(r.error || '未知错误').slice(0, 100) + hint, key: 'power-fire-fail', throttleMs: 30000 }).catch(function () {});
   }
 
   /**
@@ -1356,6 +1498,7 @@ class Daemon {
     this.log('[电脑] 关机未生效：' + (detail ||
       ('已执行 ' + (st.lastMode || '') + '，' + Math.round((now - st.lastFiredAt) / 1000) + ' 秒后守护仍在运行')) +
       '（动作=' + (st.lastAction || '') + '，场景=' + (st.lastReason || '') + '）');
+    this.emitNotice({ category: 'power', text: '自动关机/重启未生效（' + (st.lastAction || '') + '），将强制重试一次，请检查是否有应用阻止关机', key: 'power-verify-fail', throttleMs: 30000 }).catch(function () {});
 
     // v1.8.7：旧判断 `!st.lastFireForce` 在 forceShutdown 默认开启时恒为 false，重试成死代码。
     // 改为按「本轮是否已重试过」判断，确保未生效时真正补一次强制动作。
@@ -1436,6 +1579,7 @@ class Daemon {
         this.audit({ type: 'uac-pending', note: '检测到 Windows 管理员授权弹窗（UAC），需人工确认；不会自动点击' });
         this.engine.emitEvent('uac-pending').catch(function () {});
         this.log('[人工介入] 检测到 Windows 管理员授权弹窗（UAC）：请手动确认；已暂停自动电源动作');
+        this.emitNotice({ category: 'uac', text: '检测到 Windows 管理员弹窗（UAC），请手动确认（不会自动点击）', urgent: true }).catch(function () {});
         if (this.power.shutdownStatus().scheduled) {
           this.cancelPowerSchedule('uac-pending');
         }
@@ -1638,5 +1782,6 @@ module.exports = {
   Daemon: Daemon, DATA_DIR: DATA_DIR, AUDIT_DIR: AUDIT_DIR,
   queuePolicyOf: queuePolicyOf, pickQueueSwitchCandidate: pickQueueSwitchCandidate,
   resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage,
-  classifyLoginProbe: classifyLoginProbe, classifyResumeReply: classifyResumeReply
+  classifyLoginProbe: classifyLoginProbe, classifyResumeReply: classifyResumeReply,
+  parseHM: parseHM, inQuietHours: inQuietHours, classifyNotify: classifyNotify
 };
