@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.10.0';
+const VERSION = '1.10.1';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.10.0';
+  var VERSION = '1.10.1';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -1469,6 +1469,21 @@ function pageSide(cfg) {
    * 长任务 / 工具执行等待段停止按钮可能被豆包隐藏，计时递增即说明任务仍在跑。
    * 只在“递增”时刷新时间戳，任务结束后计时停住，6 秒后自动失效。
    */
+  /* v1.10.1：解析「已处理 X 小时 Y 分 Z 秒」/「已处理 Y 分 Z 秒」/「已处理 Z 秒」等全部计时写法（真机超过 1 小时后
+     会变成「X 小时 Y 分 Z 秒」，旧正则只认「Y 分 Z 秒」→ 长任务被误判停更）。返回秒数，未命中返回 -1。 */
+  function parseElapsedSec(text) {
+    var m = /已处理\s*((?:\d+\s*(?:小时|时|分钟|分|秒)\s*)+)/.exec(String(text || ''));
+    if (!m) return -1;
+    var total = 0, hit = false, re = /(\d+)\s*(小时|时|分钟|分|秒)/g, pm;
+    while ((pm = re.exec(m[1]))) {
+      hit = true;
+      var v = Number(pm[1]), u = pm[2];
+      if (u === '小时' || u === '时') total += v * 3600;
+      else if (u === '分' || u === '分钟') total += v * 60;
+      else total += v;
+    }
+    return hit ? total : -1;
+  }
   var _liveTimerSec = -1;
   var _liveTimerAt = 0;
   function liveElapsedTicking() {
@@ -1482,12 +1497,7 @@ function pageSide(cfg) {
         var role = n.getAttribute('data-message-role') || (n.classList && n.classList.contains('assistant') ? 'assistant' : 'user');
         if (role !== 'assistant') continue;
         var t = String(n.innerText || n.textContent || '');
-        var m = t.match(/已处理\s*(\d+)\s*分\s*(\d+)\s*秒/);
-        if (m) sec = Number(m[1]) * 60 + Number(m[2]);
-        else {
-          var s2 = t.match(/已处理\s*(\d+)\s*秒/);
-          if (s2) sec = Number(s2[1]);
-        }
+        sec = parseElapsedSec(t);
         break;
       }
     } catch (e) { sec = -1; }
@@ -1849,11 +1859,12 @@ function pageSide(cfg) {
    */
   function pageProgressSig() {
     var sc = null;
-    try { sc = document.querySelector('[class*="v_list_scroller"]') || document.querySelector('[data-testid="message-list"]'); } catch (e) { sc = null; }
+    try { sc = document.querySelector('[class*="v_list_scroller"]') || document.querySelector('[data-testid="message-list"]') || document.getElementById('transcript'); } catch (e) { sc = null; }
     if (!sc) return '';
     var txt = '';
     try { txt = String(sc.textContent || ''); } catch (e) { txt = ''; }
-    txt = txt.replace(/\d+\s*(?:小时|分钟|分)\s*\d+\s*秒/g, '#').replace(/\s+/g, ' ');
+    // v1.10.1：把「已处理/共用时/用时」后面的完整计时串（含「X 小时 Y 分 Z 秒」）整体归一，避免小时数残留或秒数未剔除
+    txt = txt.replace(/(已处理|共用时|用时)\s*\d+\s*(?:小时|时|分钟|分|秒)(?:\s*\d+\s*(?:分钟|分|秒))?(?:\s*\d+\s*秒)?/g, '$1#').replace(/\s+/g, ' ');
     var h = 5381;
     for (var i = 0; i < txt.length; i++) h = ((h << 5) + h + txt.charCodeAt(i)) >>> 0;
     return txt.length + ':' + h;
