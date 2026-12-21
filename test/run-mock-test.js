@@ -2529,6 +2529,18 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     }, 4000, '标签过滤后渲染');
     ok('界面：点标签 chip 过滤模型列表');
 
+    // 24g. v1.9.10 UI：模型条目标签编辑（内联输入保存后标签 chips 出现）
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var bs=sr.querySelectorAll("[data-act=mdl-tags]");if(!bs.length)return false;bs[bs.length-1].click();return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !!sr.querySelector("#dd-mdl-tags-edit");})()');
+    }, 4000, '标签内联编辑框渲染');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var inp=sr.querySelector("#dd-mdl-tags-edit");inp.value="快答, 英文";var b=sr.querySelector("[data-act=mdl-tags-save]");b.click();return true;})()');
+    await waitFor(async function () {
+      var st = await api('GET', '/api/state');
+      return st.models.some(function (m) { return m.name === '测试模型Z' && Array.isArray(m.tags) && m.tags.indexOf('快答') >= 0 && m.tags.indexOf('英文') >= 0; });
+    }, 5000, '保存模型标签持久化');
+    ok('界面：模型条目标签内联编辑保存后持久化');
+
     // 清理：删除测试模型，恢复备用序号，避免影响 [18] 与默认态
     var cleanModels = await api('GET', '/api/state');
     for (var cm = 0; cm < cleanModels.models.length; cm++) {

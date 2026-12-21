@@ -64,6 +64,20 @@ function renderPhraseText(text, vars) {
   });
 }
 
+/** v1.9.10 内置短语变量（与页面侧 pgBuildPhraseVars 保持一致）；API 调用方传入的 vars 优先覆盖 */
+function builtinPhraseVars(now, accountName) {
+  var d = (now instanceof Date) ? now : new Date();
+  var p2 = function (n) { return n < 10 ? '0' + n : '' + n; };
+  var wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  return {
+    date: d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()),
+    time: p2(d.getHours()) + ':' + p2(d.getMinutes()),
+    weekday: wd[d.getDay()],
+    account: accountName || '',
+    lastResult: ''
+  };
+}
+
 /** 暂存队列排序：newest（默认）/ oldest / conversation（按会话名再按时间倒序） */
 function sortStaged(items, mode) {
   var arr = (Array.isArray(items) ? items : []).slice();
@@ -220,7 +234,13 @@ function fallbackDecision(models, availableNames) {
   if (!all.length) reason = '清单为空，请先添加模型';
   else if (!availableNames || !availableNames.length) reason = '页面未扫描到模型，无法判断可用性（可先在面板点「从页面读取模型」）';
   else if (primaryAvailable) reason = '主用模型在页面可用';
-  else if (chosen) reason = '主用模型当前不可用，已按备用顺序降级到「' + chosen.name + '」';
+  else if (chosen) {
+    // v1.9.10：只有落到显式备用序号上才说「按备用顺序降级」；未设备用时如实说明
+    var viaBackup = /^backup-/.test(String(chosen.role || ''));
+    reason = viaBackup
+      ? '主用模型当前不可用，已按备用顺序降级到「' + chosen.name + '」'
+      : '主用模型当前不可用，且未设置备用顺序，暂用页面可用的「' + chosen.name + '」';
+  }
   else reason = '页面可用列表中未匹配到清单里的任何模型，请从页面读取后校准名称';
   return { chain: chain, primaryAvailable: primaryAvailable, chosen: chosen, degraded: degraded, reason: reason };
 }
@@ -630,6 +650,10 @@ class ApiServer {
         if (req.method === 'GET' && p === '/api/state') {
           return send(200, self.state());
         }
+        // v1.9.10 只读查询当前配置（POST 仍用于更新）
+        if (req.method === 'GET' && p === '/api/config') {
+          return send(200, self.state().config);
+        }
         if (req.method === 'GET' && p === '/api/audit') {
           return send(200, self.readAudit(url.searchParams.get('limit'), url.searchParams.get('type')));
         }
@@ -644,7 +668,13 @@ class ApiServer {
         if (p === '/api/notify') return send(200, await self.onNotify(body));
         if (p === '/api/theme') return send(200, await self.onTheme(body));
         if (p === '/api/phrases') return send(200, self.onPhrases(body));
-        if (p === '/api/phrases/render') return send(200, { text: renderPhraseText(body.text, body.vars || {}) });
+        if (p === '/api/phrases/render') {
+          // v1.9.10：未传 vars 时自动注入内置变量（date/time/weekday/account/lastResult），与页面「插入」行为一致
+          var activeAcc = null;
+          try { activeAcc = self.loadAccounts().find(function (a) { return a && a.active; }) || null; } catch (e) { /* ignore */ }
+          var pvars = Object.assign(builtinPhraseVars(new Date(), activeAcc ? (activeAcc.name || '') : ''), body.vars || {});
+          return send(200, { text: renderPhraseText(body.text, pvars), vars: pvars });
+        }
         if (p === '/api/phrases/export') return send(200, exportPhrases(store.load().phrases, Date.now()));
         if (p === '/api/staged') return send(200, self.onStaged(body));
         if (p === '/api/accounts') return send(200, await self.onAccounts(body));
@@ -1630,6 +1660,7 @@ module.exports = {
   phraseGroups: phraseGroups,
   searchPhrases: searchPhrases,
   renderPhraseText: renderPhraseText,
+  builtinPhraseVars: builtinPhraseVars,
   sortStaged: sortStaged,
   searchStaged: searchStaged,
   exportPhrases: exportPhrases,
