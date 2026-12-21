@@ -2,6 +2,15 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.9.5 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **账号登录态健康检查**：注入页新增 `probeLoginState()`（登录失效弹窗 → `expired/login-lost-dialog`；有聊天输入框 → `ok/composer-visible`，近 3 分钟有 401 时标 `composer-visible-401`；无输入框时按登录页路径 `login-page-url`、登录表单文案 `login-page-form`、401 迹象 `http-401` 判失效，其余 `unknown`；`uid` 从 `localStorage` 读取）与 fetch/XHR 401 观察器（只记最近 6 条 `{at, url}`，不改请求）；守护进程约每 10 秒检查一次（`classifyLoginProbe` + `checkLoginHealth` / `applyLoginHealth`），边沿处理：首次失效写 `login-expired` 审计、触发 `login-expired` 事件与日志，持续不重复，`unknown` 不解除也不误报，恢复写 `login-restored` 审计与日志；`/api/state` 新增 `accountHealth`（状态/原因/证据/uid/时间戳），`/api/accounts` 新增 `health` 立即检查动作。
+- **切换账号前自动快照**：`switchAccount` 恢复目标账号前自动保存当前页面（cookies/storage/uid/url），无页面、切当前账号、登录态失效时跳过；当前账号与激活账号 uid 一致或为快照槽位时更新激活账号，否则另存/覆盖「切号前自动快照」槽位并设为激活；写 `account-auto-snapshot` 审计与日志，失败不阻断切换；账号条目新增 `autoSnapshotAt` / `updatedAt`。
+- **账号导出格式版本化**：导出明文载荷新增 `version: 1`、`exportedAt`、`count`（`format` 仍为 `dbflow-accounts/v1`，外层加密信封不变）；导入兼容无 `version` 的旧版 v1 文件，未知 `format` / `version` 明确拒绝。
+- **界面与审计**：首页状态台新增第 6 张卡「账号健康」；账号页新增登录态健康卡与「立即检查」按钮，账号条目显示 uid 与切号前自动快照时间；审计类型新增「登录已恢复」「切号前自动快照」，审计中心新增「登录失效」筛选项（共 15 项）；审计汇总新增 `loginRestored`。
+- **测试**：新增 `test/test-v195.js` 6 项全部通过；全量端到端 **160 项全部通过**（新增第 20 组 7 项）；`test-v194` / `test-v193` / `test-v192` / `test-v191` / `test-v19` 无回归。
+- **包**：`DBFlow-Portable-1.9.5.zip`，35,635,461 字节，SHA-256 `425dcf2c5ac4d053b990b1c9fcba1050e2f4c809db2ffe7a45325ea655e93a8d`。
+
 ## v1.9.4 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **多会话待确认队列（默认关闭）**：`/api/state` 新增 `pendingQueue`（待确认会话、href、等待秒数、当前会话、忙碌状态）；首页新增「待确认队列」卡片（列表、等待秒数、当前会话标记、每条「前往」、队列设置入口）；增强页新增队列配置（开关、等待秒数默认 20 可设 5~600、最小切换间隔默认 30 可设 10~3600、今日切换次数）；守护进程策略：等待满才纳入候选、等待最久的优先、限频、同会话 300 秒冷却、页面忙碌（生成中/自动化运行中）绝不打断并记 `queue-switch-deferred`，成功切换记 `queue-switch` 审计与日志；审计中心新增「待确认队列切换」筛选项（共 14 项）。

@@ -131,7 +131,8 @@ function isFutureLocalDateTime(v) {
 function accountSummary(a) {
   return {
     id: a.id, name: a.name, note: a.note || '', uid: a.uid || '',
-    createdAt: a.createdAt, active: !!a.active, cookieCount: (a.cookies || []).length
+    createdAt: a.createdAt, updatedAt: a.updatedAt || a.createdAt || '', autoSnapshotAt: a.autoSnapshotAt || '',
+    active: !!a.active, cookieCount: (a.cookies || []).length
   };
 }
 
@@ -340,6 +341,10 @@ class ApiServer {
         items: (this.daemon && Array.isArray(this.daemon.pendingQueue)) ? this.daemon.pendingQueue : [],
         updatedAt: (this.daemon && this.daemon.pendingQueueAt) || 0
       },
+      // v1.9.5 账号登录态健康：守护进程最近一次页面探测结果（只读快照，不含 cookie / 令牌）
+      accountHealth: (this.daemon && this.daemon.accountHealth)
+        ? this.daemon.accountHealth
+        : { status: 'unknown', reason: '', evidence: '', uid: '', at: 0, since: 0, lastOkAt: 0, lastExpiredAt: 0, lastRestoredAt: 0 },
       doubao: this.daemon && this.daemon.doubaoStatus
         ? this.daemon.doubaoStatus()
         : { autoRestart: !!(db.config && db.config.autoRestartDoubao), running: null },
@@ -659,13 +664,27 @@ class ApiServer {
       this.writeAccount(target);
       return { accounts: this.loadAccounts().map(accountSummary) };
     }
+    // v1.9.5 立即检查登录态（页面登录标识 / 登录页 / 401 迹象）
+    if (act === 'health' || act === 'checkHealth') {
+      if (!this.daemon) throw new Error('守护进程未连接');
+      if (typeof this.daemon.checkLoginHealth !== 'function') throw new Error('当前守护进程不支持登录态检查（请升级到 v1.9.5 及以上）');
+      const h = await this.daemon.checkLoginHealth();
+      return { accountHealth: h, accounts: this.loadAccounts().map(accountSummary) };
+    }
     throw new Error('未知操作: ' + act);
   }
 
   onAccountsExport(body) {
     const list = this.loadAccounts();
     if (!list.length) throw new Error('还没有备份任何账号');
-    return security.encryptJSON({ format: 'dbflow-accounts/v1', accounts: list }, String(body.password || ''));
+    // v1.9.5：保持 dbflow-accounts/v1 载荷兼容，补记 version / exportedAt / count；旧版本仍可解密导入
+    return security.encryptJSON({
+      format: 'dbflow-accounts/v1',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: list.length,
+      accounts: list
+    }, String(body.password || ''));
   }
 
   onAccountsImport(body) {
@@ -674,6 +693,14 @@ class ApiServer {
       try { blob = JSON.parse(blob); } catch (e) { throw new Error('导入内容不是合法 JSON'); }
     }
     const data = security.decryptJSON(blob, String(body.password || ''));
+    if (!data || typeof data !== 'object') throw new Error('导入内容不是有效账号导出');
+    // v1.9.5：兼容 v1（无 version 字段的旧导出同样接受）；拒绝未知的新格式/新版本，避免误导入坏数据
+    if (data.format !== undefined && data.format !== 'dbflow-accounts/v1') {
+      throw new Error('不支持的账号导出格式: ' + String(data.format).slice(0, 40));
+    }
+    if (data.version !== undefined && Number(data.version) !== 1) {
+      throw new Error('不支持的账号导出版本: ' + String(data.version).slice(0, 20));
+    }
     const accounts = Array.isArray(data.accounts) ? data.accounts : [];
     let added = 0;
     accounts.forEach(function (a) {
@@ -681,7 +708,10 @@ class ApiServer {
       this.writeAccount(a);
       added++;
     }, this);
-    return { imported: added, accounts: this.loadAccounts().map(accountSummary) };
+    return {
+      imported: added, format: 'dbflow-accounts/v1', version: 1,
+      exportedAt: data.exportedAt || '', accounts: this.loadAccounts().map(accountSummary)
+    };
   }
 
   async onSessions(body) {
@@ -1048,7 +1078,7 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, queueSwitch: 0, pageResync: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, autoShutdownIdleConfirmed: 0, uacPending: 0, uacCleared: 0, doubaoAutoRestart: 0, doubaoAutoRestartFailed: 0, guardSelftest: 0, guardSelftestFailed: 0, loginExpired: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, queueSwitch: 0, pageResync: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, autoShutdownIdleConfirmed: 0, uacPending: 0, uacCleared: 0, doubaoAutoRestart: 0, doubaoAutoRestartFailed: 0, guardSelftest: 0, guardSelftestFailed: 0, loginExpired: 0, loginRestored: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed', 'auto-allow-missed': 'autoAllowMissed', 'chat-patrol': 'chatPatrol',
       'queue-switch': 'queueSwitch', 'page-resync': 'pageResync',
@@ -1058,7 +1088,7 @@ class ApiServer {
       'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared',
       'doubao-auto-restart': 'doubaoAutoRestart', 'doubao-auto-restart-failed': 'doubaoAutoRestartFailed',
       'guard-selftest': 'guardSelftest',
-      'login-expired': 'loginExpired'
+      'login-expired': 'loginExpired', 'login-restored': 'loginRestored'
     };
     const all = this._auditTail(512 * 1024);
     // v1.9.1 R3：最近 30 分钟的异常事件聚合（首页顶部告警条用），不受"今天"边界限制
