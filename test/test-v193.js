@@ -56,7 +56,7 @@ function walk(dir, exts, out) {
   assert(!fs.existsSync(path.join(ROOT, 'scripts', 'Start-' + LEGACY_DIR + '.cmd')), '旧启动脚本应已移除');
   const build = read('scripts/build-win-portable.sh');
   assert(build.includes('DBFlowLauncher.exe') && build.includes('DBFlow.portable') && build.includes('DBFlow-Portable-${VERSION}.zip'), '构建脚本产物名应为 DBFlow');
-  ok('三处版本一致 + 启动/停止脚本与构建产物统一 DBFlow 命名');
+  ok('三处版本一致 + 启动/停止脚本与构建产物均为 DBFlow 命名');
 
   console.log('\n[C] 健康检查与 CLI');
   const server = read('src/server.js');
@@ -64,7 +64,7 @@ function walk(dir, exts, out) {
   assert(!server.includes('codename'), '健康接口不应再带 codename（避免再混用旧代号）');
   const help = spawnSync(process.execPath, [path.join(ROOT, 'bin', 'dbflow.js'), '--help'], { encoding: 'utf8' });
   assert(help.status === 0 && help.stdout.includes('豆Flow（DBFlow）') && help.stdout.includes('dbflow start'), 'CLI 帮助首行应为 豆Flow（DBFlow）且命令为 dbflow');
-  ok('健康字段 app=dbflow/product=DBFlow/name=豆Flow；CLI 帮助统一 豆Flow（DBFlow）+ dbflow');
+  ok('健康字段 app=dbflow/product=DBFlow/name=豆Flow；CLI 帮助为 豆Flow（DBFlow）+ dbflow');
 
   console.log('\n[D] 数据目录与旧目录只读迁移');
   assert(read('src/store.js').includes("path.join(appData, 'DBFlow')"), '默认数据目录应为 %APPDATA%\\DBFlow');
