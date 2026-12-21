@@ -96,7 +96,7 @@ RID=$("$GH" api repos/GitHub360A/dbflow/releases/tags/v1.9.3 --jq '.id')
 python - <<'PY'
 import json
 body = open('docs/releases/v1.9.3.md', encoding='utf-8').read()
-json.dump({'name': 'v1.9.3 — 对外命名统一为 DBFlow / 豆Flow / dbflow', 'body': body}, open('.rel-payload.json','w',encoding='utf-8'), ensure_ascii=False)
+json.dump({'name': 'v1.9.3 — DBFlow / 豆Flow / dbflow', 'body': body}, open('.rel-payload.json','w',encoding='utf-8'), ensure_ascii=False)
 PY
 "$GH" api --method PATCH "repos/GitHub360A/dbflow/releases/$RID" --input .rel-payload.json
 
@@ -124,7 +124,7 @@ PY
 - **`gh release download` 可能长时间无输出**（代理卡住）：小文件直接用 `gh api -H "Accept: application/octet-stream"` 取。
 - **`gh release upload --clobber` 按文件名覆盖**：本地文件要叫 `SHA256SUMS` 才会覆盖同名附件，叫别的名字会新增附件。
 - **`gh release create` / `PATCH` 后要回查**：确认 `isDraft=false`、附件 `size` 与 `digest:sha256:...` 和本地 `sha256sum` 一致。
-- **不要在 GitHub 公开页面写旧称或相关措辞**：公开文件里统一称「对外命名 / 命名」，旧称清单见本机 `USER_PREFERENCES.md`（该文件与 `dbflow-site/version.json` 已加入 `.gitignore`，不随仓库提交）；`src/server.js` 的更新源默认地址以 base64 保存，运行时解码。
+- **不要在 GitHub 公开页面写旧称或额外修饰措辞**：公开文件里一律直接写名称（如 `v1.9.3 — DBFlow / 豆Flow / dbflow`），标题与正文只写名称和改动内容；旧称清单见本机 `USER_PREFERENCES.md`（该文件与 `dbflow-site/version.json` 已加入 `.gitignore`，不随仓库提交）；`src/server.js` 的更新源默认地址以 base64 保存，运行时解码。
 - **发布内容检查**：推送前跑 `node test/test-v193.js`；它包含「可发布内容零旧称」扫描（历史迁移目录名以编码常量放行）。
 - **历史资产不删除**：`release/` 下所有版本 ZIP 与 `release/SHA256SUMS` 全部保留；新版本只追加。
 - **在线发布页**：由本机 `workbuddy_sites_deploy` 发布，站点目录 `dbflow-site/`；发布页链接与 `sharecode` 只保存在本机 `USER_PREFERENCES.md`，不在 GitHub 页面出现。

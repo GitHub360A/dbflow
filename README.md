@@ -5,7 +5,7 @@
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
-> **v1.9.3 对外命名统一**：本版本起对外名称统一为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
 
 ---
 
@@ -227,7 +227,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
-node test/test-v193.js             # v1.9.3 对外命名统一：命名/入口/版本/健康字段/旧数据只读迁移/可发布内容零旧称（5 项）
+node test/test-v193.js             # v1.9.3 命名回归：命名/入口/版本/健康字段/旧数据只读迁移/可发布内容零旧称（5 项）
 node test/test-v192.js             # v1.9.2 自动化 2.0 引擎（11 项）
 node test/test-v191.js             # v1.9.1 可靠性加固（6 项）
 node test/test-v19.js              # v1.9.0 首页/审计/关机提醒（7 项）
@@ -355,7 +355,7 @@ dbflow/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
 │   ├── run-mock-test.js        本机全功能端到端（144 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
-│   ├── test-v193.js            对外命名统一回归（命名 / 版本 / 健康字段 / 旧数据只读迁移 / 零旧称）
+│   ├── test-v193.js            命名回归（命名 / 版本 / 健康字段 / 旧数据只读迁移 / 零旧称）
 │   ├── test-v192.js            自动化 2.0 引擎回归
 │   ├── test-v191.js / test-v19.js / test-guard-selfheal.js   分版本回归
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
@@ -370,7 +370,7 @@ dbflow/
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.9.3.zip   当前版本绿色版成品（历史版本 ZIP 均已统一为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.9.3.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

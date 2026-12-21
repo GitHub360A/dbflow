@@ -1,4 +1,4 @@
-// v1.9.3 对外命名统一（DBFlow / 豆Flow / dbflow）针对性测试：
+// v1.9.3 对外命名（DBFlow / 豆Flow / dbflow）针对性测试：
 // 包名与入口、版本一致性、健康检查字段、旧数据目录只读复制迁移、可发布内容零旧称。
 const assert = require('assert');
 const fs = require('fs');
@@ -125,7 +125,7 @@ function walk(dir, exts, out) {
   assert(read('README.md').split(/\r?\n/)[0].includes('DBFlow'), 'README 标题应使用 DBFlow');
   ok('README/CHANGELOG/docs/站点/配置/源码 均无旧称字样与旧代号（store.js 历史目录名仅以编码常量保存）');
 
-  console.log('\n通过 ' + pass + ' 项 v1.9.3 对外命名统一检查');
+  console.log('\n通过 ' + pass + ' 项 v1.9.3 对外命名检查');
 })().catch(function (e) {
   console.error('失败：' + (e && e.message ? e.message : e));
   process.exit(1);
