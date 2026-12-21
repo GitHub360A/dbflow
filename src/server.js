@@ -122,6 +122,109 @@ function parsePhrasesImport(input) {
   return out;
 }
 
+/* ============ v1.9.9 模型标签与主备降级纯函数 ============
+ * 模型功能已有「主用 / 启停 / 备注 / 扫描 / 切换」。本版补三点：
+ *   ① 多标签（逗号分隔、汇总、筛选）  ② 明确的备用顺序 backupOrder
+ *   ③ 页面模型不可用时按备用链降级提示——仅依据页面扫描结果 availableNames 匹配，
+ *      不调用官方 API、不伪造探测结果；匹配不到时如实说明「页面未发现该模型」。
+ * 纯函数便于单测直接覆盖；面板 UI 通过本地 API 得到等价结果。
+ */
+
+/** 单个标签归一化：去首尾空白与前置 #，折叠空白，限长 12；空返回 '' */
+function normalizeModelTag(t) {
+  return String(t == null ? '' : t).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 12);
+}
+
+/** 标签串解析：逗号（含中文逗号）或空格分词 → 去重标签数组（最多 6 个，兼容数组入参） */
+function parseModelTags(input) {
+  var parts = Array.isArray(input) ? input.slice() : String(input == null ? '' : input).split(/[,，\s]+/);
+  var out = [];
+  var seen = Object.create(null);
+  for (var i = 0; i < parts.length && out.length < 6; i++) {
+    var tag = normalizeModelTag(parts[i]);
+    if (tag && !seen[tag]) { seen[tag] = 1; out.push(tag); }
+  }
+  return out;
+}
+
+/** 标签汇总：按首次出现顺序返回 [{ name, count }]，统计所有模型 tags */
+function modelTagList(models) {
+  var order = [], counts = Object.create(null);
+  (Array.isArray(models) ? models : []).forEach(function (m) {
+    if (!m || typeof m !== 'object') return;
+    (Array.isArray(m.tags) ? m.tags : parseModelTags(m.tags || '')).forEach(function (t) {
+      var tag = normalizeModelTag(t);
+      if (!tag) return;
+      if (!(tag in counts)) { counts[tag] = 0; order.push(tag); }
+      counts[tag]++;
+    });
+  });
+  return order.map(function (t) { return { name: t, count: counts[t] }; });
+}
+
+/** 按标签筛选模型：tag='' 返回全部副本；否则命中任一标签 */
+function filterModelsByTag(models, tag) {
+  var t = normalizeModelTag(tag);
+  var arr = Array.isArray(models) ? models.slice() : [];
+  if (!t) return arr;
+  return arr.filter(function (m) {
+    var tags = (m && Array.isArray(m.tags)) ? m.tags : parseModelTags(m && m.tags);
+    return tags.some(function (x) { return normalizeModelTag(x) === t; });
+  });
+}
+
+/** 模型名归一化：去空格与常见符号、小写，用于页面模型名匹配 */
+function normModelName(s) {
+  return String(s == null ? '' : s).replace(/[\s·•\-_()（）.]/g, '').replace(/^v/i, '').toLowerCase();
+}
+
+/** 判断某模型是否在页面扫描到的可用列表中（归一化后相等或前缀包含；短名仅精确匹配） */
+function matchAvailable(model, availableNames) {
+  var want = normModelName(model && model.name);
+  if (!want) return false;
+  var names = Array.isArray(availableNames) ? availableNames : [];
+  for (var i = 0; i < names.length; i++) {
+    var have = normModelName(names[i]);
+    if (!have) continue;
+    if (want === have) return true;
+    if (want.length >= 2 && have.length >= 2 && (have.indexOf(want) === 0 || want.indexOf(have) === 0)) return true;
+  }
+  return false;
+}
+
+/**
+ * 主备降级决策：按「主用 → backupOrder 升序（1,2,3…）→ 其余」排成链，
+ * 依据页面可用列表标记每项 available，选出第一个可用的作为 chosen。
+ * 不访问官方 API、不伪造探测；availableNames 为空则所有项 available=false。
+ * 返回 { chain, primaryAvailable, chosen, degraded, reason }。
+ */
+function fallbackDecision(models, availableNames) {
+  var all = (Array.isArray(models) ? models : []).slice();
+  all.sort(function (a, b) {
+    if (!!a.primary !== !!b.primary) return a.primary ? -1 : 1;
+    var oa = Number(a.backupOrder || 0) || 0, ob = Number(b.backupOrder || 0) || 0;
+    if (!!oa !== !!ob) return oa ? -1 : 1; // 有备用序号的排在无序号之前
+    if (oa !== ob) return oa - ob;
+    return 0;
+  });
+  var chain = all.map(function (m) {
+    var bo = Number(m.backupOrder || 0) || 0;
+    var role = m.primary ? 'primary' : (bo ? 'backup-' + bo : 'other');
+    return { id: m.id, name: String(m.name || ''), role: role, enabled: m.enabled !== false, available: !!m.enabled && matchAvailable(m, availableNames) };
+  });
+  var primaryItem = chain.filter(function (x) { return x.role === 'primary'; })[0] || null;
+  var primaryAvailable = !!(primaryItem && primaryItem.available);
+  var chosen = chain.filter(function (x) { return x.available; })[0] || null;
+  var degraded = !!(chosen && primaryItem && !primaryAvailable);
+  var reason;
+  if (!all.length) reason = '清单为空，请先添加模型';
+  else if (!availableNames || !availableNames.length) reason = '页面未扫描到模型，无法判断可用性（可先在面板点「从页面读取模型」）';
+  else if (primaryAvailable) reason = '主用模型在页面可用';
+  else if (chosen) reason = '主用模型当前不可用，已按备用顺序降级到「' + chosen.name + '」';
+  else reason = '页面可用列表中未匹配到清单里的任何模型，请从页面读取后校准名称';
+  return { chain: chain, primaryAvailable: primaryAvailable, chosen: chosen, degraded: degraded, reason: reason };
+}
+
 /* ============ 在线更新检查 ============
  * 从发布页的 version.json 拉取最新版本信息。
  * 可用 DD_UPDATE_URL 环境变量覆盖（便于测试 / 自建发布源）。
@@ -1021,7 +1124,7 @@ class ApiServer {
       if (!name) throw new Error('模型名不能为空');
       return store.update(function (db) {
         if (db.models.some(function (m) { return m.name === name; })) throw new Error('模型已存在');
-        db.models.push({ id: 'model-' + Date.now().toString(36), name: name.slice(0, 40), enabled: true, primary: false, note: String(body.note || '') });
+        db.models.push({ id: 'model-' + Date.now().toString(36), name: name.slice(0, 40), enabled: true, primary: false, backupOrder: Math.max(0, Math.min(99, Number(body.backupOrder) || 0)), tags: parseModelTags(body.tags || ''), note: String(body.note || '').slice(0, 80) });
         return db.models;
       });
     }
@@ -1052,8 +1155,30 @@ class ApiServer {
         if (!m) throw new Error('模型不存在');
         if (body.name) m.name = String(body.name).slice(0, 40);
         if (body.note != null) m.note = String(body.note).slice(0, 80);
+        if (body.tags != null) m.tags = parseModelTags(body.tags);
+        if (body.backupOrder != null) m.backupOrder = Math.max(0, Math.min(99, Number(body.backupOrder) || 0));
         return db.models;
       });
+    }
+    if (act === 'backup') {
+      return store.update(function (db) {
+        const m = db.models.find(function (x) { return x.id === body.id; });
+        if (!m) throw new Error('模型不存在');
+        const order = Math.max(1, Math.min(99, Number(body.order) || 1));
+        // 备用序号唯一：若已有模型占用该序号，与其交换，避免出现两个「备用 1」
+        const clash = db.models.find(function (x) { return x.id !== body.id && (Number(x.backupOrder) || 0) === order; });
+        if (clash) clash.backupOrder = Number(m.backupOrder) || 0;
+        m.backupOrder = order;
+        m.primary = false;
+        return db.models;
+      });
+    }
+    if (act === 'decide') {
+      // 降级决策：仅依据页面扫描到的模型名匹配，不调官方 API、不伪造探测
+      if (!this.daemon) throw new Error('守护进程未连接');
+      const scanned = await this.daemon.pageEval('window.__DBFLOW__ ? window.__DBFLOW__.scanModels() : []');
+      const available = Array.isArray(scanned) ? scanned : [];
+      return fallbackDecision(store.load().models, available);
     }
     if (act === 'test') {
       if (!this.daemon) throw new Error('守护进程未连接');
@@ -1071,7 +1196,7 @@ class ApiServer {
         found.forEach(function (name) {
           if (!name) return;
           if (db.models.some(function (m) { return m.name === name || m.name.indexOf(name) === 0; })) return;
-          db.models.push({ id: 'model-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), name: String(name).slice(0, 40), enabled: true, primary: false, note: '来自页面' });
+          db.models.push({ id: 'model-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), name: String(name).slice(0, 40), enabled: true, primary: false, backupOrder: 0, tags: [], note: '来自页面' });
           added++;
         });
       });
@@ -1508,5 +1633,12 @@ module.exports = {
   sortStaged: sortStaged,
   searchStaged: searchStaged,
   exportPhrases: exportPhrases,
-  parsePhrasesImport: parsePhrasesImport
+  parsePhrasesImport: parsePhrasesImport,
+  normalizeModelTag: normalizeModelTag,
+  parseModelTags: parseModelTags,
+  modelTagList: modelTagList,
+  filterModelsByTag: filterModelsByTag,
+  normModelName: normModelName,
+  matchAvailable: matchAvailable,
+  fallbackDecision: fallbackDecision
 };

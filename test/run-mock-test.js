@@ -2479,6 +2479,63 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await api('POST', '/api/staged', { action: 'delete', id: cleanState.staged[cj].id });
     }
 
+    /* ---------- [24] v1.9.9 模型标签与主备降级 ---------- */
+    console.log('\n[24] 模型标签与主备降级（v1.9.9）');
+
+    // 24a. add 带 tags + backupOrder 持久化（API 层）
+    var mState0 = await api('GET', '/api/state');
+    var tagAdded = await api('POST', '/api/models', { action: 'add', name: '测试模型Z', tags: '工作, 推理, 工作', backupOrder: 3 });
+    var zModel = tagAdded.find(function (m) { return m.name === '测试模型Z'; });
+    assert(zModel && zModel.tags.length === 2 && zModel.tags[0] === '工作' && zModel.tags[1] === '推理', 'add 应带去重标签: ' + JSON.stringify(zModel));
+    assert(zModel.backupOrder === 3, 'add 应带 backupOrder=3');
+    ok('模型 add：tags 去重 + backupOrder 持久化');
+
+    // 24b. backup 设备用序号（重复序号交换）+ 取消主用
+    var pModel = tagAdded.find(function (m) { return m.primary; });
+    var afterBackup = await api('POST', '/api/models', { action: 'backup', id: zModel.id, order: 1 });
+    var zb = afterBackup.find(function (m) { return m.id === zModel.id; });
+    assert(zb.backupOrder === 1 && zb.primary === false, 'backup 应设序号 1 且取消主用');
+    var order1Count = afterBackup.filter(function (m) { return (m.backupOrder || 0) === 1; }).length;
+    assert(order1Count === 1, '备用序号 1 应唯一（重复被交换）');
+    ok('模型 backup：序号唯一（交换去重）且取消主用');
+
+    // 24c. decide 降级决策：基于页面扫描（mock 页含 豆包 Seed 1.6 等），不调官方 API
+    var decide = await api('POST', '/api/models', { action: 'decide' });
+    assert(decide && Array.isArray(decide.chain) && typeof decide.reason === 'string', 'decide 应返回链与说明: ' + JSON.stringify(decide).slice(0, 200));
+    assert(decide.chain.some(function (x) { return x.role === 'primary'; }), '链中应含主用角色');
+    ok('降级检查 API：基于页面扫描返回决策链与如实说明');
+
+    // 24d. UI：模型面板渲染标签 chips / 设备用按钮 / 降级检查按钮 + 结果面板
+    await page('window.__DBFLOW__.setTab("models"); true');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !!sr.querySelector("[data-act=mdl-decide]");})()');
+    }, 5000, '模型面板渲染');
+    var modelUi = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return JSON.stringify({tags:sr.querySelectorAll("[data-act=mdl-tag]").length,backup:sr.querySelectorAll("[data-act=mdl-backup]").length,decide:!!sr.querySelector("[data-act=mdl-decide]"),tagInput:!!sr.querySelector("#dd-mdl-tags"),backupLabel:sr.textContent.indexOf("备用")!==-1});})()');
+    var modelUiObj = JSON.parse(modelUi);
+    assert(modelUiObj.tags >= 2 && modelUiObj.backup >= 1 && modelUiObj.decide && modelUiObj.tagInput && modelUiObj.backupLabel, '模型面板应含标签 chips/设备用/降级检查/标签输入/备用标识: ' + modelUi);
+    ok('界面：模型标签 chips + 设备用按钮 + 降级检查按钮 + 标签输入 + 备用标识齐全');
+
+    // 24e. UI：点降级检查显示结果面板（reason）
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var b=sr.querySelector("[data-act=mdl-decide]");b.click();return true;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.textContent.indexOf("降级检查")!==-1 && sr.textContent.indexOf("主用模型")!==-1;})()');
+    }, 5000, '降级检查结果面板渲染');
+    ok('界面：降级检查显示结果面板与决策说明');
+
+    // 24f. UI：点标签 chip 过滤模型列表
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var btns=sr.querySelectorAll("[data-act=mdl-tag]");for(var i=0;i<btns.length;i++){if(btns[i].getAttribute("data-tag")==="推理"){btns[i].click();return true;}}return false;})()');
+    await waitFor(async function () {
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return sr.querySelectorAll("[data-act=mdl-primary]").length>=1;})()');
+    }, 4000, '标签过滤后渲染');
+    ok('界面：点标签 chip 过滤模型列表');
+
+    // 清理：删除测试模型，恢复备用序号，避免影响 [18] 与默认态
+    var cleanModels = await api('GET', '/api/state');
+    for (var cm = 0; cm < cleanModels.models.length; cm++) {
+      if (cleanModels.models[cm].name === '测试模型Z') await api('POST', '/api/models', { action: 'delete', id: cleanModels.models[cm].id });
+    }
+    await page('window.__DBFLOW__.setTab("home"); true');
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');

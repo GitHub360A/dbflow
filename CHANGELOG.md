@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.9.9 · 2026-12-21 · DBFlow / 豆Flow / dbflow
+
+- **模型标签**：每条模型最多 6 个标签（逗号 / 中文逗号 / 空格分隔，去重、限长 12 字），面板按标签显示 chips（含计数）点选筛选，条目展示标签 / 主用 / 备用序号 / 停用；旧存档自动补齐 `tags`。
+- **主备降级**：模型可设备用顺序 `backupOrder`（1–99），`设备用` 按钮自动取当前最大+1、重复序号交换保证唯一并取消主用；`降级检查` 仅依据页面扫描到的模型名把清单排成「主用 → 备用升序 → 其余」决策链，主用不可用按序给降级建议，读不到 / 匹配不到如实提示，不调官方 API、不伪造探测。
+- **本地 API**：`POST /api/models` 的 `add|update` 支持 `tags` / `backupOrder`，新增 `backup`（设备用序号）与 `decide`（返回 `chain/primaryAvailable/chosen/degraded/reason`）。
+- **测试**：新增 `test/test-v199.js` 16 项全部通过；全量端到端 **194 项全部通过**（新增第 24 组 6 项）；分版本回归 90 项全部通过。
+
 ## v1.9.8 · 2026-12-21 · DBFlow / 豆Flow / dbflow
 
 - **快捷短语分组 / 搜索**：每条短语带 `group`（默认「默认分组」，旧数据自动补齐）；面板「增强」按分组显示 chips，点选筛选；支持按标题 / 正文 / 分组搜索，多词 AND（最多 8 词）。

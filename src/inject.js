@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.9.8';
+const VERSION = '1.9.9';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.9.8';
+  var VERSION = '1.9.9';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -2218,6 +2218,45 @@ function pageSide(cfg) {
     } catch (e) { return false; }
   }
 
+  /* ============ v1.9.9 模型标签：页面侧标签解析/汇总/筛选（等价 server.js）============ */
+  var modelUI = { tag: '', decision: null };
+
+  function pgNormalizeModelTag(t) {
+    return String(t == null ? '' : t).trim().replace(/^#+/, '').replace(/\s+/g, ' ').slice(0, 12);
+  }
+  function pgParseModelTags(input) {
+    var parts = Array.isArray(input) ? input.slice() : String(input == null ? '' : input).split(/[,，\s]+/);
+    var out = [], seen = {};
+    for (var i = 0; i < parts.length && out.length < 6; i++) {
+      var tag = pgNormalizeModelTag(parts[i]);
+      if (tag && !seen[tag]) { seen[tag] = 1; out.push(tag); }
+    }
+    return out;
+  }
+  function pgModelTagList(models) {
+    var order = [], counts = {};
+    (Array.isArray(models) ? models : []).forEach(function (m) {
+      if (!m || typeof m !== 'object') return;
+      var tags = Array.isArray(m.tags) ? m.tags : pgParseModelTags(m.tags || '');
+      tags.forEach(function (t) {
+        var tag = pgNormalizeModelTag(t);
+        if (!tag) return;
+        if (!(tag in counts)) { counts[tag] = 0; order.push(tag); }
+        counts[tag]++;
+      });
+    });
+    return order.map(function (t) { return { name: t, count: counts[t] }; });
+  }
+  function pgFilterModelsByTag(models, tag) {
+    var t = pgNormalizeModelTag(tag);
+    var arr = Array.isArray(models) ? models.slice() : [];
+    if (!t) return arr;
+    return arr.filter(function (m) {
+      var tags = (m && Array.isArray(m.tags)) ? m.tags : pgParseModelTags(m && m.tags);
+      return tags.some(function (x) { return pgNormalizeModelTag(x) === t; });
+    });
+  }
+
   /* ============ 增强：输入框按钮（暂存 / 快捷短语）+ 分叉按钮 ============ */
 
   var composerBar = null;
@@ -3382,21 +3421,56 @@ function pageSide(cfg) {
   };
 
   RENDER.models = function () {
-    var list = remote.models || [];
+    var all = remote.models || [];
     var h = '';
-    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="mdl-scan">' + L('从页面读取模型', 'Scan page models') + '</button></div>';
-    h += '<div class="dd-inline"><input class="dd-inp" id="dd-mdl-name" placeholder="' + L('添加模型名…', 'Add model name…') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="mdl-add">' + L('添加', 'Add') + '</button></div>';
-    h += '<div class="dd-sec">' + L('模型与备选', 'Models & backups') + ' (' + list.length + ')</div>';
+    h += '<div class="dd-btnrow"><button class="dd-btn" data-act="mdl-scan">' + L('从页面读取模型', 'Scan page models') + '</button>' +
+      '<button class="dd-btn dd-primary" data-act="mdl-decide">' + L('降级检查', 'Check fallback') + '</button></div>';
+
+    // v1.9.9 降级决策结果面板（仅依据页面扫描，不调官方 API）
+    if (modelUI.decision) {
+      var d = modelUI.decision;
+      h += '<div class="dd-note" style="border-left:3px solid var(--dd-accent);padding-left:8px">' +
+        '<b>' + L('降级检查', 'Fallback check') + '</b> · ' + esc(d.reason || '') +
+        '<div style="margin-top:4px">' + (d.chain || []).map(function (x) {
+          var mark = x.available ? '✓' : '✗';
+          return '<span class="dd-tag ' + (x.available ? 'on' : 'warn') + '" style="margin-right:4px">' + mark + ' ' + esc(x.name) + '（' + esc(x.role) + '）</span>';
+        }).join('') + '</div></div>';
+    }
+
+    // 标签筛选 chips（全部 + 各标签带计数）
+    var tagList = pgModelTagList(all);
+    if (tagList.length) {
+      h += '<div class="dd-inline" style="margin-top:8px"><button class="dd-btn dd-sm' + (modelUI.tag === '' ? ' dd-primary' : '') + '" data-act="mdl-tag" data-tag="">' + L('全部', 'All') + '</button>';
+      tagList.forEach(function (t) {
+        h += '<button class="dd-btn dd-sm' + (modelUI.tag === t.name ? ' dd-primary' : '') + '" data-act="mdl-tag" data-tag="' + esc(t.name) + '">' + esc(t.name) + ' (' + t.count + ')</button>';
+      });
+      h += '</div>';
+    }
+
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-mdl-name" placeholder="' + L('添加模型名…', 'Add model name…') + '" style="margin-top:0;flex:1">' +
+      '<input class="dd-inp" id="dd-mdl-tags" placeholder="' + L('标签（逗号分隔）', 'Tags (comma sep)') + '" style="margin-top:0;width:120px">' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="mdl-add">' + L('添加', 'Add') + '</button></div>';
+
+    var list = pgFilterModelsByTag(all, modelUI.tag);
+    h += '<div class="dd-sec">' + L('模型与备选', 'Models & backups') + ' (' + list.length + (modelUI.tag ? ' / ' + all.length : '') + ')</div>';
     list.forEach(function (m) {
-      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(m.name) + (m.primary ? '<span class="dd-tag on">' + L('主用', 'primary') + '</span>' : '') + (!m.enabled ? '<span class="dd-tag warn">' + L('已停用', 'off') + '</span>' : '') + '</div>' +
-        '<div class="dd-item-sub">' + esc(m.note || m.id) + '</div></div>' +
+      var bo = Number(m.backupOrder || 0) || 0;
+      var tagHtml = (Array.isArray(m.tags) ? m.tags : pgParseModelTags(m.tags || '')).map(function (t) {
+        return '<span class="dd-tag">' + esc(pgNormalizeModelTag(t)) + '</span>';
+      }).join('');
+      h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(m.name) +
+        (m.primary ? '<span class="dd-tag on">' + L('主用', 'primary') + '</span>' : '') +
+        (bo ? '<span class="dd-tag">' + L('备用', 'backup') + ' ' + bo + '</span>' : '') +
+        (!m.enabled ? '<span class="dd-tag warn">' + L('已停用', 'off') + '</span>' : '') + '</div>' +
+        '<div class="dd-item-sub">' + tagHtml + ' ' + esc(m.note || m.id) + '</div></div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="mdl-primary" data-id="' + esc(m.id) + '">' + L('主用', 'Primary') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="mdl-backup" data-id="' + esc(m.id) + '">' + L('设备用', 'Set backup') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-test" data-id="' + esc(m.id) + '">' + L('测试', 'Test') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-toggle" data-id="' + esc(m.id) + '">' + (m.enabled ? L('停用', 'Disable') : L('启用', 'Enable')) + '</button>' +
         '<button class="dd-btn dd-sm" data-act="mdl-copy" data-id="' + esc(m.id) + '">' + L('复制', 'Copy') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="mdl-del" data-id="' + esc(m.id) + '">✕</button></div></div>';
     });
-    h += '<div class="dd-note">' + L('「测试」会尝试在豆包页面的模型选择器里匹配该模型名并切换，同时验证页面可达；不是调用官方 API。', '"Test" tries to match and switch the model in Doubao\'s model picker; it does not call an official API.') + '</div>';
+    h += '<div class="dd-note">' + L('「标签」逗号分隔、最多 6 个；「设备用」按顺序编号（重复序号自动交换）。「降级检查」只依据「从页面读取模型」扫描到的名称判断可用性，不调用官方 API、不伪造探测；匹配不到会如实提示。', 'Tags are comma-separated (max 6); "Set backup" assigns an order (duplicate orders swap). "Check fallback" judges availability only from names scanned via "Scan page models"; it never calls an official API or fakes detection, and reports honestly when nothing matches.') + '</div>';
     return h;
   };
 
@@ -4272,12 +4346,29 @@ function pageSide(cfg) {
 
     if (act === 'mdl-add') {
       var mn = (body.querySelector('#dd-mdl-name') || {}).value || '';
+      var mt = (body.querySelector('#dd-mdl-tags') || {}).value || '';
       if (!mn.trim()) return toast('请输入模型名');
-      api('POST', '/api/models', { action: 'add', name: mn.trim() }).then(function () { done('已添加模型'); }).catch(fail);
+      api('POST', '/api/models', { action: 'add', name: mn.trim(), tags: mt }).then(function () { done('已添加模型'); }).catch(fail);
       return;
     }
     if (act === 'mdl-scan') { api('POST', '/api/models', { action: 'scan' }).then(function (r) { done('页面读到 ' + (r.found || []).length + ' 个模型，新增 ' + r.added); }).catch(fail); return; }
+    if (act === 'mdl-decide') {
+      el.disabled = true;
+      api('POST', '/api/models', { action: 'decide' }).then(function (r) {
+        el.disabled = false;
+        modelUI.decision = r;
+        toast((r && r.reason) || '降级检查完成');
+        renderActive();
+      }).catch(function (err) { el.disabled = false; fail(err); });
+      return;
+    }
+    if (act === 'mdl-tag') { modelUI.tag = el.getAttribute('data-tag') || ''; renderActive(); return; }
     if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done('已设为主用模型'); }).catch(fail); return; }
+    if (act === 'mdl-backup') {
+      var maxOrder = (remote.models || []).reduce(function (mx, m) { return Math.max(mx, Number(m && m.backupOrder) || 0); }, 0);
+      api('POST', '/api/models', { action: 'backup', id: id, order: Math.min(99, maxOrder + 1) }).then(function () { done('已设为备用 ' + Math.min(99, maxOrder + 1)); }).catch(fail);
+      return;
+    }
     if (act === 'mdl-toggle') { api('POST', '/api/models', { action: 'toggle', id: id }).then(function () { done(); }).catch(fail); return; }
     if (act === 'mdl-copy') { api('POST', '/api/models', { action: 'copy', id: id }).then(function () { done('已复制模型'); }).catch(fail); return; }
     if (act === 'mdl-del') { api('POST', '/api/models', { action: 'delete', id: id }).then(function () { done('已删除'); }).catch(fail); return; }
