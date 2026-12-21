@@ -1,15 +1,17 @@
-# 豆包Daddy（doubao-daddy）v1.8.6
+# DBFlow v1.9.3 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.8.6-2ea44f)](https://github.com/GitHub360A/doubao-daddy/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-142%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.9.3-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-144%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-> 豆包桌面端外挂 · CDP 注入 · 不改官方安装包  
-> 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「外挂面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
+> 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
+> 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
+
+> **v1.9.3 品牌统一**：本版本起对外名称统一为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
 
 ---
 
 ## 这是什么
 
-豆包桌面端是 Chromium 内核，可用 `--remote-debugging-port` 启动。**豆包Daddy** 不修改豆包安装包一个字节：从外部通过 CDP（Chrome DevTools Protocol）连上豆包页面，在右下角注入一个机器人按钮 + **五组导航控制台面板**（首页 / 运行 / 资产 / 自动化 / 系统，可在设置里切换回经典九标签），并承担：
+豆包桌面端是 Chromium 内核，可用 `--remote-debugging-port` 启动。**豆Flow** 不修改豆包安装包一个字节：从外部通过 CDP（Chrome DevTools Protocol）连上豆包页面，在右下角注入一个机器人按钮 + **五组导航控制台面板**（首页 / 运行 / 资产 / 自动化 / 系统，可在设置里切换回经典九标签），并承担：
 
 - **首页状态台**：自动授权、人工待确认（含 Windows UAC）、今日防护计数、自动化 4 张状态卡，头部状态胶囊与顶部提示条；悬浮球分状态样式与徽标；自动行为统一由「增强 → 免打扰总开关 + 任务/项目运行时自动开启」控制（对齐 WorkDaddy，不设单独的紧急暂停）
 - **授权免打扰**：识别授权确认弹窗，按规则自动点「允许」，写审计日志；支持**关键词黑名单**拦截不想自动放行的弹窗；页面在后台（被其它窗口遮挡 / 切到后台标签 / 最小化，`visibilityState=hidden`）时优先 DOM 直点，不依赖前台焦点
@@ -25,21 +27,21 @@
 
 ```
 ┌───────────────────────────────┐          ┌──────────────────────────────┐
-│        豆包桌面端/客户机        │          │        豆包Daddy 外挂机        │
+│        豆包桌面端/客户机        │          │        豆Flow 外挂机        │
 │  (Chromium 147 · 页面 DOM)     │  CDP WS  │  daemon.js                   │
-│  右下角 [🤖 豆包Daddy] 面板     │ ◄──────► │   · 注入 inject.js            │
+│  右下角 [🤖 豆Flow] 面板     │ ◄──────► │   · 注入 inject.js            │
 │  授权弹窗 / 输入框 / 会话列表    │  9222    │   · 轮询弹窗 + 真实鼠标点击     │
 │                               │          │   · 本地 API 127.0.0.1:47832  │
 └───────────────────────────────┘          │   · 自动化引擎 / 休眠控制       │
-                                           │   · ~/.doubao-daddy/ 本机数据   │
+                                           │   · ~/.dbflow/ 本机数据   │
                                            └──────────────────────────────┘
 ```
 
 ---
 
-## 功能对照（WorkDaddy → 豆包Daddy）
+## 功能对照（WorkDaddy → 豆Flow）
 
-| 标签 | 豆包Daddy 能做什么 | 实现方式 / 与 WorkDaddy 的差异 |
+| 标签 | 豆Flow 能做什么 | 实现方式 / 与 WorkDaddy 的差异 |
 |---|---|---|
 | **首页 · 审计 · 校准**（v1.8 新增） | 首页 4 张状态卡（自动授权 / 人工待确认 / 今日防护 / 自动化）＋ 头部守护·豆包·UAC 状态胶囊 ＋ 顶部提示条；审计中心按类型筛选、刷新、导出最近事件（`GET /api/audit?limit&type`）；校准中心逐项检查 12 个页面选择器并显示命中 / 按需未出现 / 未命中与样本，可复制诊断包 | 只读总览优先、高频动作一步到达；UAC 只检测 `consent.exe` 提醒并暂停自动电源动作（不阻断页面自动授权 / 续接），不点击不提权；自动动作统一由增强总开关 + 运行自动开启控制（v1.8.2 起移除单独的紧急暂停） |
 | **增强** | 免打扰总开关 + 5 条规则（沙箱外写文件 / 常用命令 / 批量删除 / 系统工具 / 兜底 autoApprove）——**默认待命：有任务或项目在运行时自动全开，结束自动还原；也可随时手动开启（手动开启后一直保持）**；识别「确定 / 始终允许 / Allow / 允许一次 Ctrl+Enter」等多种文案（自动剥离快捷键后缀），支持内联确认卡片与 Shadow DOM；三级点击兜底（真实鼠标 → DOM 直点 → Ctrl+Enter 快捷键）；**关键词黑名单**（命中弹窗不自动放行）；异常中断自动续接；会话分支按钮；暂存提示词；快捷短语；切换账号自动复制开关 | 豆包没有公开的 `settings.json sandbox` 配置通道，5 条规则统一走「页面内识别授权弹窗 → CDP 真实鼠标事件点允许」（相当于 WorkDaddy 的 autoApprove 思路）；运行检测：页面出现「停止生成/停止回答/停止任务/Stop」等按钮，或外挂自动化任务在跑 |
@@ -60,10 +62,11 @@
 
 ## 下载与文档
 
-- **GitHub 仓库**：https://github.com/GitHub360A/doubao-daddy
-- **GitHub Releases（全部版本）**：https://github.com/GitHub360A/doubao-daddy/releases
+- **GitHub 仓库**：https://github.com/GitHub360A/dbflow
+- **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **发布页**：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 / v1.1.0 / v1.2.0 / v1.3.0 / v1.4.0 / v1.5.0 / v1.6.0 / v1.6.1 / v1.6.2 / v1.7.0 / v1.7.1 / v1.7.2 / v1.7.3 / v1.7.4 / v1.7.5 / v1.8.0 / v1.8.1 / v1.8.2 / v1.8.3 / v1.8.4 / v1.8.5 / v1.8.6 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.9.3（`release/DBFlow-Portable-1.9.3.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.9.3 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）
@@ -83,16 +86,16 @@
 ```bash
 # 1) 先安装并登录豆包桌面客户端
 
-# 2) 启动豆包Daddy（自动探测豆包路径 → 带调试端口拉起 → 启动守护进程与本地 API）
-cd doubao-daddy
-node bin/doubao-daddy.js start
+# 2) 启动豆Flow（自动探测豆包路径 → 带调试端口拉起 → 启动守护进程与本地 API）
+cd dbflow
+node bin/dbflow.js start
 
 # 装在其他目录时手动指定
-node bin/doubao-daddy.js start --app "D:\你的目录\Doubao.exe"
+node bin/dbflow.js start --app "D:\你的目录\Doubao.exe"
 ```
 
 启动后终端会打印：
-- `[注入] ✓ 已为页面装上豆包Daddy面板 → …`
+- `[注入] ✓ 已为页面装上豆Flow面板 → …`
 - `[API] 本地接口已就绪 http://127.0.0.1:47832`
 - 豆包右下角出现**机器人按钮**，点开即五组导航控制台（首页 / 运行 / 资产 / 自动化 / 系统；设置里可切回经典九标签）
 
@@ -102,36 +105,36 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DoubaoDaddy-Portable-1.8.6.zip`（约 33.8 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-1.9.3.zip`（35.6 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DoubaoDaddy-Portable-1.8.6.zip 解压后：
-├── Start-DoubaoDaddy.cmd      双击启动（普通权限，调 DoubaoDaddyLauncher.exe）
-├── Stop-DoubaoDaddy.cmd       停止守护进程（豆包保持运行，账号数据不删）
-├── DoubaoDaddy.portable       便携标记
-├── DoubaoDaddyLauncher.exe    Go 原生 GUI 启动器（无黑框，单实例，失败弹窗）
+DBFlow-Portable-1.9.3.zip 解压后：
+├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
+├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
+├── DBFlow.portable       便携标记
+├── DBFlowLauncher.exe    Go 原生 GUI 启动器（无黑框，单实例，失败弹窗）
 ├── LICENSE                    MIT 开源许可证
 └── scripts/
-    ├── bin/ src/ package.json 豆包Daddy 本体
+    ├── bin/ src/ package.json 豆Flow 本体
     └── runtime/node/node.exe  内置 Node.js 22 运行时（+ LICENSE）
 ```
 
-- **启动流程**：双击 `Start-DoubaoDaddy.cmd` → 原生启动器检查内置 Node 与脚本 → 以隐藏窗口运行 `node scripts\bin\doubao-daddy.js start` → 等本地 API 健康后退出（不驻留、无托盘）→ 豆包右下角出现机器人面板；若失败弹出对话框并附带日志尾部。
-- **停止 / 删除（零残留）**：双击 `Stop-DoubaoDaddy.cmd`，通过本地 API `POST /api/shutdown` 优雅退出：先清理页面注入（面板、输入框增强条、快捷语菜单、分叉按钮、页面/主题样式、壁纸，清空定时器与监听器并删除 `window.__DOUBAO_DADDY__`），再关闭 CDP 与本地 API 端口、恢复休眠状态、取消挂起关机倒计时并删除 `daemon.json`。停止后无后台进程、无端口占用，**解压目录可直接删除**（运行中因内置 node.exe 被占用无法删除）；重复执行停止安全。账号数据仍保留在 `%APPDATA%\DoubaoDaddy\`，如需彻底清除可手动删除该目录。
-- **数据目录**：`%APPDATA%\DoubaoDaddy\`（与 WorkDaddy 便携版一致，账号/主题/自动化/日志不随换包或删包丢失）。
-- **日志**：`%APPDATA%\DoubaoDaddy\logs\launcher.log`。
+- **启动流程**：双击 `Start-DBFlow.cmd` → 原生启动器检查内置 Node 与脚本 → 以隐藏窗口运行 `node scripts\bin\dbflow.js start` → 等本地 API 健康后退出（不驻留、无托盘）→ 豆包右下角出现机器人面板；若失败弹出对话框并附带日志尾部。
+- **停止 / 删除（零残留）**：双击 `Stop-DBFlow.cmd`，通过本地 API `POST /api/shutdown` 优雅退出：先清理页面注入（面板、输入框增强条、快捷语菜单、分叉按钮、页面/主题样式、壁纸，清空定时器与监听器并删除 `window.__DBFLOW__`），再关闭 CDP 与本地 API 端口、恢复休眠状态、取消挂起关机倒计时并删除 `daemon.json`。停止后无后台进程、无端口占用，**解压目录可直接删除**（运行中因内置 node.exe 被占用无法删除）；重复执行停止安全。账号数据仍保留在 `%APPDATA%\DBFlow\`，如需彻底清除可手动删除该目录。
+- **数据目录**：`%APPDATA%\DBFlow\`（与 WorkDaddy 便携版一致，账号/主题/自动化/日志不随换包或删包丢失）。
+- **日志**：`%APPDATA%\DBFlow\logs\launcher.log`。
 - **自己重新打包**（需 Go 1.21+、Python 3，首次会缓存并校验 Node 运行时）：
 
 ```bash
 bash scripts/build-win-portable.sh
 ```
 
-### 启动顺序（与 WorkDaddy 一致：只启动豆包Daddy即可）
+### 启动顺序（与 WorkDaddy 一致：只启动豆Flow即可）
 
-豆包Daddy 负责「带起豆包」，不需要你先手动打开或退出豆包：
+豆Flow 负责「带起豆包」，不需要你先手动打开或退出豆包：
 
 ```
-你双击 Start-DoubaoDaddy.cmd（或运行 start）
+你双击 Start-DBFlow.cmd（或运行 start）
    │
    ├─ 豆包没开？──────────────→ 直接用 --remote-debugging-port=9222 拉起豆包
    └─ 豆包已开但没调试端口？→ 自动关闭旧实例（先温和/再强制）→ 带调试端口重启
@@ -139,12 +142,12 @@ bash scripts/build-win-portable.sh
    └─ 调试端口就绪 → 守护进程 CDP 连入 → 注入右下角面板 → 本地 API 就绪
 ```
 
-- 单实例问题：豆包是单实例客户端，已开着但没有调试端口时，再开一个也没用。所以豆包Daddy 会先退出旧进程再带端口重启（等价于 WorkDaddy 的 `quitWorkBuddy` + `relaunchWorkBuddy`）。
+- 单实例问题：豆包是单实例客户端，已开着但没有调试端口时，再开一个也没用。所以豆Flow 会先退出旧进程再带端口重启（等价于 WorkDaddy 的 `quitWorkBuddy` + `relaunchWorkBuddy`）。
 - 只有自动关闭失败（如豆包以管理员身份运行）时，启动器才弹窗提示你手动退出后点「重试」。
 - 需要保留已开豆包、不自动重启时：命令行加 `--no-restart`（此时若端口没开会直接报错退出）。
 - 停止用 `stop`，豆包客户端保持运行；再次 `start` 不会重复拉起。
 
-> 权限说明：豆包Daddy 只以普通用户权限运行，不提供管理员模式、不提权、不触发 UAC。豆包调用 PowerShell 时若出现 Windows 系统 UAC 确认框，属于 Windows 安全桌面（任何程序都无法代点），本工具不处理该项。
+> 权限说明：豆Flow 只以普通用户权限运行，不提供管理员模式、不提权、不触发 UAC。豆包调用 PowerShell 时若出现 Windows 系统 UAC 确认框，属于 Windows 安全桌面（任何程序都无法代点），本工具不处理该项。
 
 #### 找不到豆包客户端（启动失败 exit status 1）
 
@@ -157,29 +160,29 @@ bash scripts/build-win-portable.sh
    ```
    C:\Users\admin\AppData\Local\Doubao\Application\app\Doubao.exe
    ```
-3. 保存后重新双击 `Start-DoubaoDaddy.cmd`。
+3. 保存后重新双击 `Start-DBFlow.cmd`。
 
 不知道路径：任务管理器 → 豆包进程 → 右键「打开文件所在的位置」，把地址栏路径连同 `Doubao.exe` 复制进去。命令行场景也可用 `start --app "<完整路径>"` 或环境变量 `DOUBAO_APP`。
 
 ### CLI
 
 ```bash
-node bin/doubao-daddy.js start              # 自动带起豆包（必要时先关旧实例）+ 守护进程
-node bin/doubao-daddy.js stop               # 优雅停止守护进程（豆包保持运行；重复执行安全）
-node bin/doubao-daddy.js attach             # 连接已带调试端口运行的豆包
-node bin/doubao-daddy.js status             # 看页面里的免打扰状态
-node bin/doubao-daddy.js set autoApprove on # 远程开关规则（master / all / 5 条规则）
-node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 / 本地 API）
+node bin/dbflow.js start              # 自动带起豆包（必要时先关旧实例）+ 守护进程
+node bin/dbflow.js stop               # 优雅停止守护进程（豆包保持运行；重复执行安全）
+node bin/dbflow.js attach             # 连接已带调试端口运行的豆包
+node bin/dbflow.js status             # 看页面里的免打扰状态
+node bin/dbflow.js set autoApprove on # 远程开关规则（master / all / 5 条规则）
+node bin/dbflow.js doctor             # 环境体检（客户端 / 端口 / 本地 API）
 ```
 
-远程/跨机场景：设置环境变量 `DOUBAO_DADDY_CDP_HOST=<主机IP>`（守护进程去连该主机的调试端口）与 `DOUBAO_DADDY_API_BASE=http://<外挂机IP>:47832`（注入给页面的本地 API 地址）。
+远程/跨机场景：设置环境变量 `DBFLOW_CDP_HOST=<主机IP>`（守护进程去连该主机的调试端口）与 `DBFLOW_API_BASE=http://<外挂机IP>:47832`（注入给页面的本地 API 地址）。
 
 ### 本地数据与 API
 
-- 数据目录（可用 `DOUBAO_DADDY_HOME` 覆盖）：
-  - Windows：`%APPDATA%\DoubaoDaddy\`
-  - macOS：`~/Library/Application Support/DoubaoDaddy/`
-  - Linux：`~/.doubao-daddy/`
+- 数据目录（可用 `DBFLOW_HOME` 覆盖）：
+  - Windows：`%APPDATA%\DBFlow\`
+  - macOS：`~/Library/Application Support/DBFlow/`
+  - Linux：`~/.dbflow/`
   - `db.json` 设置 / 模型 / 会话 / 自动化 / 短语 / 暂存 / 主题
   - `accounts/*.json` 账号登录态快照（0600）
   - `audit/no-disturb.jsonl` 审计日志（自动放行 / 自动续接 / 账号切换 / 会话分叉 / UAC 待确认与解除 / 更新校验与暂存；v1.8.2 起不再产生 panic-pause / panic-resume）
@@ -193,7 +196,7 @@ node bin/doubao-daddy.js doctor             # 环境体检（客户端 / 端口 
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：142 项
+### 1) 本机端到端（模拟豆包客户端）：144 项
 
 ```bash
 node test/run-mock-test.js
@@ -219,7 +222,17 @@ node test/run-mock-test.js
 15. **后台（非前台）自动授权与自动续接（2 项）**：模拟豆包页切到后台标签（`visibilityState=hidden`）→ 授权弹窗仍被自动放行（审计 `background=true`、`method=dom`）→ 任务中断「继续生成」仍被自动续接（审计 `background=true`、`method=dom`）
 16. **安全与健壮性回归（8 项）**：CORS 仅放行本地/豆包来源 + 错误令牌 401 → 自动化导入拒绝恶意 trigger/非法 id → 旧数据恶意 trigger 渲染被转义不执行脚本 → 发现任务拒绝非本机 http 与跳过 >1MB 响应 → ZIP 拒绝路径穿越条目名 → 豆包守护默认启动器 spawn error 被记录不崩溃 → 非 https 下载链接被过滤 → 过去的一次性定时返回 400 且不覆盖已有设置
 17. **v1.8 控制台（14 项）**：首页 4 张状态卡与 `/api/state` 一致 → 审计中心列表 / 类型筛选 / 导出 → 黑名单拦截弹窗且可移除恢复 → UAC 检测（`uac-pending` 审计、取消关机倒计时、自动放行不中断且 UAC 状态保持、不安排任务结束关机、首页/胶囊/徽标提示、降级保留状态）→ 紧急暂停移除校验（无按钮 / 无 paused 字段 / 接口 4xx）→ 校准中心 12 项逐项命中与改版标红 → 更新下载校验（非法 SHA / 大小 / SHA 不匹配返回 400）与暂存（ZIP 路径穿越拒绝、合法包解压到 `updates/staged-<版本>`）
-18. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DOUBAO_DADDY__`，`daemon.json` 删除、本地 API 端口关闭
+18. **优雅退出清理（1 项）**：退出前页面有注入宿主 → 优雅停止后页面无宿主/页面样式/主题/壁纸/快捷语/分叉按钮与 `window.__DBFLOW__`，`daemon.json` 删除、本地 API 端口关闭
+
+### 1b) 分版本针对性测试（发布前逐项跑）
+
+```bash
+node test/test-v193.js             # v1.9.3 品牌统一：命名/入口/版本/健康字段/旧数据只读迁移/可发布内容零旧称（5 项）
+node test/test-v192.js             # v1.9.2 自动化 2.0 引擎（11 项）
+node test/test-v191.js             # v1.9.1 可靠性加固（6 项）
+node test/test-v19.js              # v1.9.0 首页/审计/关机提醒（7 项）
+node test/test-guard-selfheal.js   # 豆包状态守护自愈（5 项）
+```
 
 ### 2) 容器化「双机」端到端：8 项
 
@@ -237,15 +250,15 @@ bash test/run-docker-vm-test.sh
 ### 3) 在真实豆包上验证（本机实测记录：2026-12-19，豆包 v2.40.20 / Chromium 147）
 
 ```bash
-node bin/doubao-daddy.js attach --port 9223   # 或 start 自动带起
-node bin/doubao-daddy.js doctor
+node bin/dbflow.js attach --port 9223   # 或 start 自动带起
+node bin/dbflow.js doctor
 ```
 
 真机实测结果（Windows，真实豆包已登录、带 `--remote-debugging-port=9223`）：
 
 | 场景 | 结果 | 说明 |
 |---|---|---|
-| 注入两个页面（`doubao://doubao-background` + 对话页），五组导航面板 API 可用 | ✅ 已实测 | 日志 `[注入] ✓`，`window.__DOUBAO_DADDY__.ping() === 'pong'` |
+| 注入两个页面（`doubao://doubao-background` + 对话页），五组导航面板 API 可用 | ✅ 已实测 | 日志 `[注入] ✓`，`window.__DBFLOW__.ping() === 'pong'` |
 | 会话列表读取 `listConversations()` | ✅ 已实测 | 读到 12 条，`[data-testid="conversation-list-v2-item"][data-conversation-id]`，标题干净 |
 | 对话内容读取 `getTranscript()` | ✅ 已实测 | 当前会话读到 6 条 user/assistant 消息 |
 | 输入框写入 / 读取 / 清空（ProseMirror） | ✅ 已实测 | `setComposerText('校准草稿123')` → 读回一致；清空后发送按钮消失 |
@@ -258,9 +271,9 @@ node bin/doubao-daddy.js doctor
 | v1.8.5 彻底解决授权没自动放行（真机，2026-12-20） | ✅ 已实测 | 升级后自动巡检并打开侧边栏「待确认」的「斐讯盒子T1备份与刷固件」会话、自动放行其中卡住的终端授权卡、随后切回原会话，审计写入 `chat-patrol` 与 `auto-allow`；`/api/health` 返回 1.8.5、双页面注入、待确认徽标消失、审计 10 个筛选项、`autoAllowMissed=0`；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行 |
 | v1.8.4 超长卡片放行修复 + 现场待办不追问（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.4，真实豆包双页面注入成功；真机页面内同步造 5136 字符授权卡片只读探测，候选与弹窗探测均正确识别（v1.8.3 会返回 null）；增强页「现场待办关键词」输入框与说明可见、审计筛选项 8 个含「现场待办」；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行 |
 | v1.8.3 任务停下自动追问继续（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.3，真实豆包双页面注入成功；增强页可见追问开关与「自动追问继续 · 设置」，`/api/state` 返回 `resume` 配置，审计筛选项 7 个；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行 |
-| v1.8.2 移除紧急暂停（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.2，两个真实页面注入成功；面板头部只剩 `✕`、首页快捷操作无「紧急暂停」、增强页保留「任务/项目运行时自动开启」与「免打扰模式」总开关、页面无「紧急暂停」字样；`getState()` 无 `paused`，`/api/state` 的 `runtime` 无 `paused`，`POST /api/emergency-pause` 返回 4xx；审计筛选项 6 个、128 条真实审计正常展示；旧 `db.json` 的 `config.emergencyPaused` 已清理；`Stop-DoubaoDaddy.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留 |
-| v1.8.1 UAC 修复（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.1，两个真实页面注入成功；无 UAC 时 `uac.pending=false`、`lastError=""`（修复无 UAC 时每 5 秒回退命令行检测误报不可用）；`Stop-DoubaoDaddy.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留。「UAC 待确认期间照常自动放行 / 续接」由本地 mock 测试覆盖（真机 UAC 窗口在升级前已由用户手动关闭，未在真机复现该场景） |
-| v1.8 控制台（真机，2026-12-20） | ✅ 已实测 | 全新解压启动后 `/api/health` 返回 1.8.0，两个真实页面注入成功；`getPanel()` 返回 5 组导航与 4 张首页卡（auto/manual/guard/automation）；真实审计数据（123 条）在审计中心筛选展示；校准中心对话页 11/12 命中（`sendButton` 未命中，当前会话未处于输入态）、后台页 5/12 正常；紧急暂停暂停/恢复与 `panic-pause / panic-resume` 审计落盘；真实悬置的 `consent.exe` 被检测并写入 `uac-pending`，首页提示条 / 头部胶囊 / 悬浮球徽标提示正常；`Stop-DoubaoDaddy.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留。UAC 检测在机器高负载/受限环境下偶报「检测暂时不可用」，此时保留上次待确认状态并标记 `uac.lastError`。线上更新源未做真机下载（由本地 mock 更新源端到端覆盖） |
+| v1.8.2 移除紧急暂停（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.2，两个真实页面注入成功；面板头部只剩 `✕`、首页快捷操作无「紧急暂停」、增强页保留「任务/项目运行时自动开启」与「免打扰模式」总开关、页面无「紧急暂停」字样；`getState()` 无 `paused`，`/api/state` 的 `runtime` 无 `paused`，`POST /api/emergency-pause` 返回 4xx；审计筛选项 6 个、128 条真实审计正常展示；旧 `db.json` 的 `config.emergencyPaused` 已清理；`Stop-DBFlow.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留 |
+| v1.8.1 UAC 修复（真机，2026-12-20） | ✅ 已实测 | 全新解压启动 `/api/health` 返回 1.8.1，两个真实页面注入成功；无 UAC 时 `uac.pending=false`、`lastError=""`（修复无 UAC 时每 5 秒回退命令行检测误报不可用）；`Stop-DBFlow.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留。「UAC 待确认期间照常自动放行 / 续接」由本地 mock 测试覆盖（真机 UAC 窗口在升级前已由用户手动关闭，未在真机复现该场景） |
+| v1.8 控制台（真机，2026-12-20） | ✅ 已实测 | 全新解压启动后 `/api/health` 返回 1.8.0，两个真实页面注入成功；`getPanel()` 返回 5 组导航与 4 张首页卡（auto/manual/guard/automation）；真实审计数据（123 条）在审计中心筛选展示；校准中心对话页 11/12 命中（`sendButton` 未命中，当前会话未处于输入态）、后台页 5/12 正常；紧急暂停暂停/恢复与 `panic-pause / panic-resume` 审计落盘；真实悬置的 `consent.exe` 被检测并写入 `uac-pending`，首页提示条 / 头部胶囊 / 悬浮球徽标提示正常；`Stop-DBFlow.cmd` 停止后 API 关闭、`daemon.json` 删除、账号数据保留。UAC 检测在机器高负载/受限环境下偶报「检测暂时不可用」，此时保留上次待确认状态并标记 `uac.lastError`。线上更新源未做真机下载（由本地 mock 更新源端到端覆盖） |
 | 完整 10 项端到端（真机） | ⚠️ 部分未实测 | 见上表；授权弹窗拒绝分支、账号切换、主题接管、自动化运行、自动关机等未在真实账号上做破坏性实测，标注「未实测」，均有模拟页端到端覆盖 |
 
 > 未实测项绝不虚报：真实账号上的账号切换/退出、自动关机、检查更新下载等未执行，以上表标注为准。
@@ -281,7 +294,7 @@ node bin/doubao-daddy.js doctor
 | 模型选择器 | 触发按钮 `[data-testid="chat_input_action_model"]`（当前简称「自动」）；菜单 `[role="menu"]` 内 `[role="menuitem"][data-slot="dropdown-menu-item"]`，需 `pointerdown` 才展开；名字在 `div.w-max.whitespace-nowrap`，右侧 span 是「限时优惠 0.05x / 1214 更新 0.01x」徽标；末项 `[data-slot="dropdown-menu-sub-trigger"]`（「推理强度 自动」）是二级菜单入口；`data-model-selected="true"` 标当前模型 | `realPointerClick()` + `visibleModelMenuItems()` + `modelMenuItemName()`；`scanModels()` 临时展开读取后关闭（20 个模型）；`switchModel()` 异步匹配切换 / already |
 | 授权模式菜单 | 本地电脑模式输入区 `button[aria-label="按需确认"]`（或 始终询问/全部允许），下拉含「全部允许」「始终询问」「按需确认」 | `dialogContext()` 对 `role=menu/listbox/menubar` 内按钮直接返回 null，避免把菜单项误当授权弹窗自动点 |
 | 模式按钮 | `[data-testid="chat_input_action_mode"]` 文本为「对话 / 本地电脑 / 云电脑」 | 只读用于 `diagnose().localMode` |
-| 豆包原生存储（只读） | `mode_select_value`、`doubao-authorization-mode`、`client_cloud_config` | 外挂只读不改；回归测试断言三个 key 不变、除 `doubao_daddy_*` 外不写 `doubao*` key |
+| 豆包原生存储（只读） | `mode_select_value`、`doubao-authorization-mode`、`client_cloud_config` | 外挂只读不改；回归测试断言三个 key 不变、除 `dbflow_*` 外不写 `doubao*` key |
 | 授权按钮文案 | 内联终端卡片按钮「允许一次 Ctrl+Enter」「拒绝 esc」（无 dialog role、CSS Modules 哈希类名） | 已有 `stripShortcutHint` + 内联卡片上下文识别；真机 19:04:14 实测自动放行成功（method=mouse） |
 | 其他 | 弹窗在 Shadow DOM 内、按钮为纯图标（aria-label=发送/更多/按需确认） | `collectClickables()` 穿透 shadow root；`labelOf()` 取 innerText/aria-label |
 
@@ -298,7 +311,7 @@ node bin/doubao-daddy.js doctor
 
 ## 与 WorkDaddy 的差异与限制（如实说明）
 
-1. **免打扰层面**：WorkDaddy 前 4 个开关直接改写 WorkBuddy `settings.json` 的 sandbox 域；豆包没有该通道，豆包Daddy 全部走页面层自动点「允许」。
+1. **免打扰层面**：WorkDaddy 前 4 个开关直接改写 WorkBuddy `settings.json` 的 sandbox 域；豆包没有该通道，豆Flow 全部走页面层自动点「允许」。
 2. **账号体系**：豆包没有 WorkBuddy 的积分 / 签到 / 成长计划 / 活跃天数接口，对应页面换成「登录态快照 + 本机用量统计」；没有「免退出 OAuth 登录新账号」。
 3. **会话**：豆包会话是云端数据，无法像 WorkDaddy 那样跨账号同步本地会话数据库；这里做的是页面列表同步 + 内容保存 + 新对话引用接续 + 分支。
 4. **模型**：豆包模型由官方页面提供，没有第三方模型与连通性测试 API，这里做的是模型清单 + 页面选择器匹配切换。
@@ -313,17 +326,17 @@ node bin/doubao-daddy.js doctor
 
 - 自动允许有风险：请只在信任的任务/环境中开启，尤其是 `autoApprove` 兜底。
 - 连接 CDP 时**不要**加 `--remote-allow-origins=*`：本项目用 Node 内置 WebSocket，不带 Origin 头。
-- 本地 API 仅监听回环（跨机场景可显式设 `DOUBAO_DADDY_API_HOST=0.0.0.0`，此时请确保网络可信，并依赖 `X-DD-Token` 鉴权）。
+- 本地 API 仅监听回环（跨机场景可显式设 `DBFLOW_API_HOST=0.0.0.0`，此时请确保网络可信，并依赖 `X-DD-Token` 鉴权）。
 - 账号导出文件含可用登录态，已用你输入的密码 + 随机 salt + AES-256-GCM 加密；密码与文件请分开保管。
-- 审计与数据只写本机数据目录（Windows 为 `%APPDATA%\DoubaoDaddy\`），不联网上传。
+- 审计与数据只写本机数据目录（Windows 为 `%APPDATA%\DBFlow\`），不联网上传。
 
 ---
 
 ## 目录结构
 
 ```
-doubao-daddy/
-├── bin/doubao-daddy.js         CLI 入口
+dbflow/
+├── bin/dbflow.js         CLI 入口
 ├── src/
 │   ├── cli.js                  命令解析：start / stop / attach / status / set / doctor
 │   ├── discover.js             探测豆包可执行文件路径（Windows / macOS）
@@ -336,26 +349,29 @@ doubao-daddy/
 │   ├── power.js                休眠控制 + 关机增强版动作命令（Win / macOS / Linux）
 │   ├── guard.js                豆包状态守护：进程关闭检测 + 自动带调试端口拉起
 │   ├── security.js             账号导出加密（AES-256-GCM + scrypt）
-│   ├── store.js                本机数据存储（Windows %APPDATA%\DoubaoDaddy，macOS Application Support）
+│   ├── store.js                本机数据存储（Windows %APPDATA%\DBFlow，macOS Application Support）
 │   └── zip.js                  极简 ZIP 打包（任务导出）
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（142 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理与安全回归）
+│   ├── run-mock-test.js        本机全功能端到端（144 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── test-v193.js            品牌统一回归（命名 / 版本 / 健康字段 / 旧数据只读迁移 / 零旧称）
+│   ├── test-v192.js            自动化 2.0 引擎回归
+│   ├── test-v191.js / test-v19.js / test-guard-selfheal.js   分版本回归
 │   ├── docker-daemon.js        容器化双机测试 - 外挂机侧
 │   ├── client-proxy.js         客户机容器：调试端口转发
 │   ├── client-serve.js         客户机容器：本地模拟页服务
 │   └── run-docker-vm-test.sh   容器化双机测试脚本（8 项）
 ├── Dockerfile.test             测试镜像（Node 22 + Chromium）
 ├── scripts/
-│   ├── Start-DoubaoDaddy.cmd   绿色版启动入口（普通权限）
-│   ├── Stop-DoubaoDaddy.cmd    绿色版停止入口
+│   ├── Start-DBFlow.cmd   绿色版启动入口（普通权限）
+│   ├── Stop-DBFlow.cmd    绿色版停止入口
 │   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗）
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DoubaoDaddy-Portable-1.0.0.zip ~ 1.8.6.zip   绿色版成品（每个版本均保留，不覆盖不删除）
-│   └── SHA256SUMS                                   全部版本校验清单
+│   ├── DBFlow-Portable-1.9.3.zip   当前版本绿色版成品（更早版本 ZIP 以归档文件名原样保留，不覆盖不删除）
+│   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
 │   ├── WORKDADDY-COMPARISON.md WorkDaddy 功能逐项对照（对应实现 / 等价替代 / 不适用）
@@ -373,4 +389,4 @@ doubao-daddy/
 
 ## 许可证
 
-本项目采用 [MIT License](LICENSE)。豆包Daddy 是第三方本地效率工具，与字节跳动无关联；豆包客户端及其相关商标、内容的权利归其权利人所有。
+本项目采用 [MIT License](LICENSE)。豆Flow 是第三方本地效率工具，与字节跳动无关联；豆包客户端及其相关商标、内容的权利归其权利人所有。

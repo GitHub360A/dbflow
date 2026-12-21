@@ -10,7 +10,7 @@ const store = require('./store');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
-const DEFAULT_PORT = Number(process.env.DOUBAO_DADDY_CDP_PORT || 9222);
+const DEFAULT_PORT = Number(process.env.DBFLOW_CDP_PORT || 9222);
 const VALID_RULES = ['outsideWrite', 'commands', 'bulkDelete', 'systemTools', 'autoApprove'];
 
 function parseArgs(argv) {
@@ -44,15 +44,15 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log([
-    '豆包Daddy v' + VERSION + ' — 豆包桌面端外挂 · 授权弹窗免打扰',
+    '豆Flow（DBFlow）v' + VERSION + ' — 豆包桌面端自动化控制台 · 授权弹窗免打扰',
     '',
     '用法:',
-    '  doubao-daddy start                 启动豆包Daddy：自动带起豆包（带调试端口）+ 守护进程',
-    '  doubao-daddy stop                  停止后台守护进程（豆包客户端保持运行）',
-    '  doubao-daddy attach                连接已带调试端口运行的豆包',
-    '  doubao-daddy status                查看注入面板的免打扰状态',
-    '  doubao-daddy set <规则> <on|off>   远程开关规则（需守护进程在跑）',
-    '  doubao-daddy doctor                环境体检（找客户端 / 查端口 / 看进程）',
+    '  dbflow start                 启动豆Flow：自动带起豆包（带调试端口）+ 守护进程',
+    '  dbflow stop                  停止后台守护进程（豆包客户端保持运行）',
+    '  dbflow attach                连接已带调试端口运行的豆包',
+    '  dbflow status                查看注入面板的免打扰状态',
+    '  dbflow set <规则> <on|off>   远程开关规则（需守护进程在跑）',
+    '  dbflow doctor                环境体检（找客户端 / 查端口 / 看进程）',
     '',
     '规则名:',
     '  outsideWrite   沙箱外写文件免确认',
@@ -64,15 +64,15 @@ function printHelp() {
     '  all            全部规则一键开关',
     '',
     '选项:',
-    '  --port <n>     调试端口（默认 9222，也可用环境变量 DOUBAO_DADDY_CDP_PORT）',
+    '  --port <n>     调试端口（默认 9222，也可用环境变量 DBFLOW_CDP_PORT）',
     '  --app <path>   指定豆包可执行文件（也可用环境变量 DOUBAO_APP）',
     '  --target <str> 只注入 url/title 含指定字符串的页面',
     '  --no-restart   豆包已开但无调试端口时不自动重启（改为报错退出）',
     '',
     '示例:',
-    '  node bin/doubao-daddy.js start',
-    '  node bin/doubao-daddy.js set autoApprove on',
-    '  node bin/doubao-daddy.js set master off'
+    '  node bin/dbflow.js start',
+    '  node bin/dbflow.js set autoApprove on',
+    '  node bin/dbflow.js set master off'
   ].join('\n'));
 }
 
@@ -93,14 +93,14 @@ async function currentDaemonInfo() {
       const res = await fetch('http://127.0.0.1:' + p + '/api/health', { signal: AbortSignal.timeout(800) });
       if (!res.ok) return null;
       const h = await res.json();
-      return h && h.app === 'doubao-daddy' ? { info: info, port: p, health: h } : null;
+      return h && h.app === 'dbflow' ? { info: info, port: p, health: h } : null;
     } catch (e) { return null; }
   };
   if (info && info.apiPort) {
     const hit = await tryPort(info.apiPort);
     if (hit) return hit;
   }
-  const base = Number(process.env.DOUBAO_DADDY_API_PORT || store.load().config.apiPort || 47832);
+  const base = Number((process.env.DBFLOW_API_PORT || store.load().config.apiPort || 47832));
   for (let i = 0; i < 10; i++) {
     const hit = await tryPort(base + i);
     if (hit) return hit;
@@ -116,17 +116,17 @@ function stamp() {
 function runDaemon(port, flags) {
   const daemon = new Daemon({
     port: port,
-    target: (flags.target && flags.target !== true) ? flags.target : (process.env.DOUBAO_DADDY_TARGET || '')
+    target: (flags.target && flags.target !== true) ? flags.target : ((process.env.DBFLOW_TARGET || ''))
   });
   daemon.logger = function () {
     const args = Array.prototype.slice.call(arguments);
     console.log('[' + stamp() + '] ' + args.join(' '));
   };
   console.log('');
-  console.log('豆包Daddy v' + VERSION + ' 已启动  ·  CDP 端口 ' + port + '  ·  Ctrl+C 停止守护进程');
+  console.log('豆Flow v' + VERSION + ' 已启动  ·  CDP 端口 ' + port + '  ·  Ctrl+C 停止守护进程');
   console.log('本地 API：' + (daemon.apiBase || ('http://127.0.0.1:' + daemon.apiPort)) + '  ·  面板标签：增强/账号/主题/会话/模型/自动化/电脑/关于/设置');
   console.log('提示：免打扰默认「待命」——检测到任务/项目运行（含等待授权确认）时自动开启放行，结束后自动还原。');
-  console.log('      在豆包右下角点击机器人按钮可打开面板手动开启或调整；关闭用 doubao-daddy set all off。');
+  console.log('      在豆包右下角点击机器人按钮可打开面板手动开启或调整；关闭用 dbflow set all off。');
   console.log('审计日志：' + path.join(AUDIT_DIR, 'no-disturb.jsonl'));
   console.log('');
   daemon.start().catch(function (e) { console.log('[启动] 异常: ' + e.message); });
@@ -146,12 +146,12 @@ function runDaemon(port, flags) {
 }
 
 async function cmdStart(port, flags) {
-  console.log('豆包Daddy v' + VERSION);
+  console.log('豆Flow v' + VERSION);
 
   const existing = await currentDaemonInfo();
   if (existing) {
-    console.log('豆包Daddy 守护进程已在运行（PID ' + (existing.info && existing.info.pid || '?') + '，API 端口 ' + existing.port + '）。');
-    console.log('如需重启：先运行 doubao-daddy stop，再运行 start。');
+    console.log('豆Flow 守护进程已在运行（PID ' + (existing.info && existing.info.pid || '?') + '，API 端口 ' + existing.port + '）。');
+    console.log('如需重启：先运行 dbflow stop，再运行 start。');
     return;
   }
 
@@ -180,7 +180,7 @@ async function cmdStart(port, flags) {
     console.error('  请手动指定豆包主程序 Doubao.exe 的完整路径，二选一：');
     console.error('  ① 在解压目录的 scripts 文件夹里新建一个 doubao-app.txt，把路径贴进去（一行），再双击启动。');
     console.error('     例：C:\\Users\\admin\\AppData\\Local\\Doubao\\Application\\app\\Doubao.exe');
-    console.error('  ② 命令行：doubao-daddy start --app "Doubao.exe完整路径"');
+    console.error('  ② 命令行：dbflow start --app "Doubao.exe完整路径"');
     console.error('');
     console.error('  不知道路径？打开任务管理器 → 找到豆包进程 → 右键「打开文件所在的位置」，把地址栏路径连同 Doubao.exe 一起贴进去。');
     const cands = candidateApps();
@@ -282,7 +282,7 @@ async function cmdStop() {
   let stopped = false;
   const ports = [];
   if (info && info.apiPort) ports.push(info.apiPort);
-  const base = Number(process.env.DOUBAO_DADDY_API_PORT || store.load().config.apiPort || 47832);
+  const base = Number((process.env.DBFLOW_API_PORT || store.load().config.apiPort || 47832));
   for (let i = 0; i < 10; i++) if (ports.indexOf(base + i) === -1) ports.push(base + i);
 
   for (const p of ports) {
@@ -302,7 +302,7 @@ async function cmdStop() {
 
   if (!stopped) {
     store.clearDaemonInfo();
-    console.log('豆包Daddy 当前没有在运行。');
+    console.log('豆Flow 当前没有在运行。');
     return;
   }
 
@@ -312,7 +312,7 @@ async function cmdStop() {
     if (!alive) break;
   }
   store.clearDaemonInfo(info && info.pid);
-  console.log('豆包Daddy 已停止（豆包客户端保持运行，账号数据未删除）。');
+  console.log('豆Flow 已停止（豆包客户端保持运行，账号数据未删除）。');
 }
 
 async function cmdStatus(port, flags) {
@@ -332,7 +332,7 @@ async function cmdStatus(port, flags) {
     let cdp;
     try {
       cdp = await new CDP(t.webSocketDebuggerUrl).connect();
-      const st = await cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.getState() : null');
+      const st = await cdp.evaluate('window.__DBFLOW__ ? window.__DBFLOW__.getState() : null');
       if (!st) continue;
       found++;
       console.log('\n页面: ' + (t.title || t.url || t.id));
@@ -360,7 +360,7 @@ async function cmdSet(port, flags, args) {
   const raw = args[1];
 
   if (!key || raw === undefined) {
-    console.error('用法: doubao-daddy set <规则|master|all> <on|off>');
+    console.error('用法: dbflow set <规则|master|all> <on|off>');
     console.error('规则: ' + VALID_RULES.join(' / '));
     process.exitCode = 1;
     return;
@@ -379,10 +379,10 @@ async function cmdSet(port, flags, args) {
     try {
       cdp = await new CDP(t.webSocketDebuggerUrl).connect();
       let expr;
-      if (key === 'master') expr = 'window.__DOUBAO_DADDY__.setMaster(' + on + ')';
-      else if (key === 'all') expr = 'window.__DOUBAO_DADDY__.setAll(' + on + ')';
-      else expr = 'window.__DOUBAO_DADDY__.setRule(' + JSON.stringify(key) + ',' + on + ')';
-      const r = await cdp.evaluate('window.__DOUBAO_DADDY__ ? (' + expr + ') : undefined');
+      if (key === 'master') expr = 'window.__DBFLOW__.setMaster(' + on + ')';
+      else if (key === 'all') expr = 'window.__DBFLOW__.setAll(' + on + ')';
+      else expr = 'window.__DBFLOW__.setRule(' + JSON.stringify(key) + ',' + on + ')';
+      const r = await cdp.evaluate('window.__DBFLOW__ ? (' + expr + ') : undefined');
       if (r !== undefined && r !== null) hit++;
     } catch (e) {
       /* ignore */
@@ -391,7 +391,7 @@ async function cmdSet(port, flags, args) {
     }
   }
   if (!hit) {
-    console.error('没有找到已注入豆包Daddy的页面，先运行 start 或 attach。');
+    console.error('没有找到已注入豆Flow的页面，先运行 start 或 attach。');
     process.exitCode = 1;
     return;
   }
@@ -399,7 +399,7 @@ async function cmdSet(port, flags, args) {
 }
 
 async function cmdDoctor(port, flags) {
-  console.log('豆包Daddy 环境体检');
+  console.log('豆Flow 环境体检');
   console.log('  平台: ' + process.platform + ' / Node ' + process.version);
   console.log('  内置 WebSocket: ' + (typeof WebSocket !== 'undefined' ? '✓' : '✗（需要 Node 22+）'));
 
@@ -424,11 +424,11 @@ async function cmdDoctor(port, flags) {
   console.log('  CDP 端口 ' + port + ': ' + (info ? '✓ 可连接' + (info.Browser ? '（' + info.Browser + '）' : '') : '✗ 未开启'));
   let apiOk = false;
   try {
-    const r = await fetch('http://127.0.0.1:' + (process.env.DOUBAO_DADDY_API_PORT || 47832) + '/api/health');
+    const r = await fetch('http://127.0.0.1:' + ((process.env.DBFLOW_API_PORT || 47832)) + '/api/health');
     if (r.ok) {
       const h = await r.json();
       apiOk = true;
-      console.log('  本地 API: ✓ ' + h.version + '（http://127.0.0.1:' + (process.env.DOUBAO_DADDY_API_PORT || 47832) + '）');
+      console.log('  本地 API: ✓ ' + h.version + '（http://127.0.0.1:' + ((process.env.DBFLOW_API_PORT || 47832)) + '）');
     }
   } catch (e) { /* ignore */ }
   if (!apiOk) console.log('  本地 API: ✗ 未启动（守护进程没在跑时正常，start/attach 后会监听 47832）');
@@ -441,7 +441,7 @@ async function cmdDoctor(port, flags) {
       });
     } catch (e) { /* ignore */ }
   } else {
-    console.log('    下一步：运行 doubao-daddy start（会自动带调试端口拉起豆包）');
+    console.log('    下一步：运行 dbflow start（会自动带调试端口拉起豆包）');
   }
 }
 

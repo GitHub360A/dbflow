@@ -15,7 +15,7 @@ const path = require('path');
 const os = require('os');
 const dns = require('dns');
 
-process.env.DOUBAO_DADDY_HOME = process.env.DOUBAO_DADDY_HOME || '/tmp/dd-docker-home';
+process.env.DBFLOW_HOME = process.env.DBFLOW_HOME || '/tmp/dd-docker-home';
 
 const store = require('../src/store');
 const { Daemon } = require('../src/daemon');
@@ -56,7 +56,7 @@ async function waitFor(fn, timeoutMs, label) {
 }
 
 (async function main() {
-  fs.rmSync(process.env.DOUBAO_DADDY_HOME, { recursive: true, force: true });
+  fs.rmSync(process.env.DBFLOW_HOME, { recursive: true, force: true });
 
   // 1) 模拟豆包页面服务（给客户机里的浏览器访问）
   const pageSrv = http.createServer(function (req, res) {
@@ -108,7 +108,7 @@ async function waitFor(fn, timeoutMs, label) {
   async function page(expr) { return await daemon.pageEval(expr); }
 
   await waitFor(async function () {
-    try { return await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong"'); } catch (e) { return false; }
+    try { return await page('!!window.__DBFLOW__ && window.__DBFLOW__.ping() === "pong"'); } catch (e) { return false; }
   }, 20000, '跨容器注入');
   ok('跨容器 CDP 注入：外挂机 —(Docker 网络)→ 客户机 Chromium');
 
@@ -121,12 +121,12 @@ async function waitFor(fn, timeoutMs, label) {
   ok('页面运行在客户机容器（http://127.0.0.1:8081），外挂进程在另一容器经 Docker 网络访问它');
 
   // 面板
-  await page('window.__DOUBAO_DADDY__.openPanel()');
-  await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getPanel()')).tabs.length === 9; }, 6000, '面板九标签');
+  await page('window.__DBFLOW__.openPanel()');
+  await waitFor(async function () { return (await page('window.__DBFLOW__.getPanel()')).tabs.length === 9; }, 6000, '面板九标签');
   ok('九标签面板在容器化客户端上正常渲染');
 
   // 免打扰
-  await page('window.__DOUBAO_DADDY__.setRule("outsideWrite", true)');
+  await page('window.__DBFLOW__.setRule("outsideWrite", true)');
   await page('document.getElementById("trigger").click()');
   await waitFor(async function () { return (await page('window.__allowed')) === 1; }, 8000, '跨容器自动允许');
   assert(!(await page('!!document.querySelector(".mock-dialog")')), '弹窗应已被允许并关闭');
@@ -135,7 +135,7 @@ async function waitFor(fn, timeoutMs, label) {
   // 主题
   await api('POST', '/api/theme', { takeOver: true, mode: 'purple' });
   await waitFor(async function () { return await page('document.documentElement.classList.contains("dd-theme")'); }, 5000, '主题跨容器下发');
-  const css = await page('(document.getElementById("doubao-daddy-theme")||{}).textContent||""');
+  const css = await page('(document.getElementById("dbflow-theme")||{}).textContent||""');
   assert(css.indexOf('#1a0f2e') !== -1, '赛博紫主题 CSS 应下发到客户机页面');
   ok('主题接管：外挂机下发「赛博紫」，客户机页面实时生效');
   await api('POST', '/api/theme', { takeOver: false });
@@ -147,7 +147,7 @@ async function waitFor(fn, timeoutMs, label) {
   await api('POST', '/api/accounts', { action: 'switch', id: cap.account.id });
   await sleep(400);
   await waitFor(async function () {
-    try { return await page('!!window.__DOUBAO_DADDY__ && document.getElementById("acc-badge").textContent === "容器客户机账号"'); } catch (e) { return false; }
+    try { return await page('!!window.__DBFLOW__ && document.getElementById("acc-badge").textContent === "容器客户机账号"'); } catch (e) { return false; }
   }, 20000, '跨容器账号切换还原');
   ok('账号快照/切换：还原登录态 → 页面重载 → 重新注入 → 登录态正确');
 

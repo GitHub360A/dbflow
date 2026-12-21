@@ -4,31 +4,38 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
-| v1.8.6 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.6.zip` | 35,466,581 | `d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c` | 修复 10 分钟空闲关机不生效：/f 强制参数 + 退出码可观测 + 未生效自检重试 |
-| v1.8.5 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.5.zip` | 35,463,579 | `c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a` | 彻底解决授权没自动放行：跨会话待确认巡检 + 通用结构化兜底 + 漏检可观测 |
-| v1.8.4 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.4.zip` | 35,459,846 | `33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e` | 超长授权卡片自动放行修复 + 需真人现场操作硬件时不追问（避免死循环） |
-| v1.8.3 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.3.zip` | 35,457,029 | `2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c` | 任务停下自动追问「继续执行」（完成一小节就回复 / 手机端误碰停止），可配置短语与护栏 |
-| v1.8.2 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.2.zip` | 35,452,520 | `af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55` | 移除紧急暂停（统一由增强总开关 + 任务/项目运行自动开启控制），自动清理旧配置 |
-| v1.8.1 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.1.zip` | 35,453,872 | `206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f` | 修复 UAC 弹窗导致自动授权整体停摆（UAC 只提醒，不阻断放行 / 续接）+ 无 UAC 时检测误报 |
-| v1.8.0 | 2026-12-20 | `DoubaoDaddy-Portable-1.8.0.zip` | 35,453,762 | `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f` | 看得见的控制台（五组导航 / 首页状态台 / 审计中心 / 黑名单 / UAC 提醒 / 紧急暂停 / 校准中心 / 更新暂存） |
-| v1.7.5 | 2026-12-20 | `DoubaoDaddy-Portable-1.7.5.zip` | 35,429,809 | `33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09` | 安全与健壮性修复（XSS / spawn error / 定时校验 / CORS / LICENSE 入包） |
-| v1.7.4 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.4.zip` | 35,425,260 | `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8` | 修复豆包守护误判（调试端口优先检测，tasklist 不可用不再误报） |
-| v1.7.3 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.3.zip` | 35,424,519 | `43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25` | 修复停止脚本 + 退出零残留清理（页面注入全移除、目录可直接删除） |
-| v1.7.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.2.zip` | 35,423,801 | `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e` | 后台（非前台/被遮挡/最小化）自动授权 + 任务中断自动续接 |
-| v1.7.1 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.1.zip` | 35,423,009 | `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4` | 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护 |
-| v1.7.0 | 2026-12-19 | `DoubaoDaddy-Portable-1.7.0.zip` | 35,413,835 | `83a5dce96c75cf7c191aa2f476a1c6e150f45e52646cc318f7be7ea9fde33117` | 真实豆包 DOM 校准 + 本地模式不可用排查与诊断 + 文档清理 |
-| v1.6.2 | 2026-12-19 | `DoubaoDaddy-Portable-1.6.2.zip` | 35,342,842 | `a6179576aeb4744eb03cb785f7f36f2a9188483f8a6827af63ec96adbe6c12f2` | 移除管理员模式（系统 UAC 弹窗），其余功能全部保留 |
-| v1.6.1 | 2026-12-18 | `DoubaoDaddy-Portable-1.6.1.zip` | 35,347,338 | `6c1ca75e9bf0cceb7f32a660a7f08c2f1f6bcf3fe0c22c64ba20e793dc1944df` | 修复管理员模式点「是」后无反应（自动重启旧权限守护进程与豆包） |
-| v1.6.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.6.0.zip` | 35,345,772 | `02eddb72579268a92b8135aaeb2658d37827dd6ce8ca919b198d16888d3d9662` | 桌面端「终端」确认卡片自动放行（Ctrl+Enter） |
-| v1.5.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.5.0.zip` | 35,343,269 | `da1efa8ad3e20a95a18cda214d613091b30bc54f5dca05fd36afe74a3bbe591f` | 管理员模式根治 PowerShell 的 UAC 弹窗 |
-| v1.4.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.4.0.zip` | 35,340,155 | `e7731bf677bcc22bcb21ed1b834ee2ce2c7e01f734cb2d153d3cd0315e2c14ba` | 修复授权弹窗未自动放行 |
-| v1.3.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.3.0.zip` | 35,338,122 | `8fd8ff050289dc59b5179bbf642ed318f56a69bbfdee00a13d8f8cb9a55fb9f5` | 增强按任务自动开启 |
-| v1.2.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.2.0.zip` | 35,335,570 | `e985e542e807b4c8b1c07484c8c7b100cf486ef7667e4e2cd127fed3f1976897` | 面板缩放 + 在线检查更新 + 自动关机 |
-| v1.1.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.1.0.zip` | 35,330,294 | `1ab4ab4af151d40f4918895fde646591674185ebd81f755e2e7b04885bf372f5` | 全自动放行 + 登录方式 |
-| v1.0.0 | 2026-12-18 | `DoubaoDaddy-Portable-1.0.0.zip` | 35,326,912 | `589137ca0b09f7f9d40573e85f1165875fb9bcd781c18a7b515385fc3273960c` | 首个绿色便携版 |
+| v1.9.3 | 2026-12-21 | `DBFlow-Portable-1.9.3.zip` | 35,583,714 | `c11f420780f980431731b37842f5228caeb79520f634b29dc574b8d54435d187` | 品牌统一 DBFlow / 豆Flow / dbflow：启动器与脚本改名、健康字段统一、环境变量 DBFLOW_*、数据目录 %APPDATA%\DBFlow + 旧目录只读迁移 |
+| v1.9.2 | 2026-12-21 | `DBFlow-Portable-1.9.2.zip` | 35,637,760 | `6e1a4b15076cb686a079cb222203515cdc962c99b7b9e4a4c64e60c018b7ead6` | 自动化 2.0：waitFor / condition / webhook / 重试 / 超时 / 变量 / 事件触发 / 错过补偿 / 模板库 / 导入预览 / dry-run |
+| v1.9.1 | 2026-12-21 | `DBFlow-Portable-1.9.1.zip` | 35,628,365 | `182e9a16ab3b3617b04da72f96dc0b023247dd25066a3da61ae63ef8d9968b85` | 按计划表落实可靠性加固：R1 首页豆包健康卡 + R2 自愈链路自检（mock 演练）+ R3 异常聚合告警条 + U3 审计中文可解释 |
+| v1.9.0 | 2026-12-21 | `DBFlow-Portable-1.9.0.zip` | 35,469,893 | `559ba9b9326d98c29666592e22bc5388a9e3eecc446c9e64e7af37c477979782` | 任务计数布尔→数量（多任务不漏数）+ 空闲关机防误判（二次确认）+ 明显开关与关机提醒 |
+| v1.8.8 | 2026-12-21 | `DBFlow-Portable-1.8.8.zip` | 35,467,291 | `3ce42ed531be8302c0c28837abd5212a4f8fccfe56f5b72ce9d42749fbb7164f` | 修复豆包消失后不自愈（守护死锁：guard.tick 被 CDP 抛错跳过），listTargets 加超时防 tickBusy 锁死 |
+| v1.8.7 | 2026-12-21 | `DBFlow-Portable-1.8.7.zip` | 35,466,904 | `32d5f93fdebecfee19769c2984a49cc340c9d800d2f7ad56c413787fafd6cae8` | 修复后台进程关机 exit 5 拒绝访问（/t 0→/t 8），修正自检重试死代码，正式安装升级到含豆包自动拉起守护的修复版 |
+| v1.8.6 | 2026-12-20 | `DBFlow-Portable-1.8.6.zip` | 35,466,581 | `d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c` | 修复 10 分钟空闲关机不生效：/f 强制参数 + 退出码可观测 + 未生效自检重试 |
+| v1.8.5 | 2026-12-20 | `DBFlow-Portable-1.8.5.zip` | 35,463,579 | `c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a` | 彻底解决授权没自动放行：跨会话待确认巡检 + 通用结构化兜底 + 漏检可观测 |
+| v1.8.4 | 2026-12-20 | `DBFlow-Portable-1.8.4.zip` | 35,459,846 | `33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e` | 超长授权卡片自动放行修复 + 需真人现场操作硬件时不追问（避免死循环） |
+| v1.8.3 | 2026-12-20 | `DBFlow-Portable-1.8.3.zip` | 35,457,029 | `2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c` | 任务停下自动追问「继续执行」（完成一小节就回复 / 手机端误碰停止），可配置短语与护栏 |
+| v1.8.2 | 2026-12-20 | `DBFlow-Portable-1.8.2.zip` | 35,452,520 | `af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55` | 移除紧急暂停（统一由增强总开关 + 任务/项目运行自动开启控制），自动清理旧配置 |
+| v1.8.1 | 2026-12-20 | `DBFlow-Portable-1.8.1.zip` | 35,453,872 | `206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f` | 修复 UAC 弹窗导致自动授权整体停摆（UAC 只提醒，不阻断放行 / 续接）+ 无 UAC 时检测误报 |
+| v1.8.0 | 2026-12-20 | `DBFlow-Portable-1.8.0.zip` | 35,453,762 | `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f` | 看得见的控制台（五组导航 / 首页状态台 / 审计中心 / 黑名单 / UAC 提醒 / 紧急暂停 / 校准中心 / 更新暂存） |
+| v1.7.5 | 2026-12-20 | `DBFlow-Portable-1.7.5.zip` | 35,429,809 | `33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09` | 安全与健壮性修复（XSS / spawn error / 定时校验 / CORS / LICENSE 入包） |
+| v1.7.4 | 2026-12-19 | `DBFlow-Portable-1.7.4.zip` | 35,425,260 | `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8` | 修复豆包守护误判（调试端口优先检测，tasklist 不可用不再误报） |
+| v1.7.3 | 2026-12-19 | `DBFlow-Portable-1.7.3.zip` | 35,424,519 | `43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25` | 修复停止脚本 + 退出零残留清理（页面注入全移除、目录可直接删除） |
+| v1.7.2 | 2026-12-19 | `DBFlow-Portable-1.7.2.zip` | 35,423,801 | `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e` | 后台（非前台/被遮挡/最小化）自动授权 + 任务中断自动续接 |
+| v1.7.1 | 2026-12-19 | `DBFlow-Portable-1.7.1.zip` | 35,423,009 | `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4` | 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护 |
+| v1.7.0 | 2026-12-19 | `DBFlow-Portable-1.7.0.zip` | 35,413,835 | `83a5dce96c75cf7c191aa2f476a1c6e150f45e52646cc318f7be7ea9fde33117` | 真实豆包 DOM 校准 + 本地模式不可用排查与诊断 + 文档清理 |
+| v1.6.2 | 2026-12-19 | `DBFlow-Portable-1.6.2.zip` | 35,342,842 | `a6179576aeb4744eb03cb785f7f36f2a9188483f8a6827af63ec96adbe6c12f2` | 移除管理员模式（系统 UAC 弹窗），其余功能全部保留 |
+| v1.6.1 | 2026-12-18 | `DBFlow-Portable-1.6.1.zip` | 35,347,338 | `6c1ca75e9bf0cceb7f32a660a7f08c2f1f6bcf3fe0c22c64ba20e793dc1944df` | 修复管理员模式点「是」后无反应（自动重启旧权限守护进程与豆包） |
+| v1.6.0 | 2026-12-18 | `DBFlow-Portable-1.6.0.zip` | 35,345,772 | `02eddb72579268a92b8135aaeb2658d37827dd6ce8ca919b198d16888d3d9662` | 桌面端「终端」确认卡片自动放行（Ctrl+Enter） |
+| v1.5.0 | 2026-12-18 | `DBFlow-Portable-1.5.0.zip` | 35,343,269 | `da1efa8ad3e20a95a18cda214d613091b30bc54f5dca05fd36afe74a3bbe591f` | 管理员模式根治 PowerShell 的 UAC 弹窗 |
+| v1.4.0 | 2026-12-18 | `DBFlow-Portable-1.4.0.zip` | 35,340,155 | `e7731bf677bcc22bcb21ed1b834ee2ce2c7e01f734cb2d153d3cd0315e2c14ba` | 修复授权弹窗未自动放行 |
+| v1.3.0 | 2026-12-18 | `DBFlow-Portable-1.3.0.zip` | 35,338,122 | `8fd8ff050289dc59b5179bbf642ed318f56a69bbfdee00a13d8f8cb9a55fb9f5` | 增强按任务自动开启 |
+| v1.2.0 | 2026-12-18 | `DBFlow-Portable-1.2.0.zip` | 35,335,570 | `e985e542e807b4c8b1c07484c8c7b100cf486ef7667e4e2cd127fed3f1976897` | 面板缩放 + 在线检查更新 + 自动关机 |
+| v1.1.0 | 2026-12-18 | `DBFlow-Portable-1.1.0.zip` | 35,330,294 | `1ab4ab4af151d40f4918895fde646591674185ebd81f755e2e7b04885bf372f5` | 全自动放行 + 登录方式 |
+| v1.0.0 | 2026-12-18 | `DBFlow-Portable-1.0.0.zip` | 35,326,912 | `589137ca0b09f7f9d40573e85f1165875fb9bcd781c18a7b515385fc3273960c` | 首个绿色便携版 |
 
 ## 各版本详细说明
 
+- [v1.9.3](releases/v1.9.3.md)
 - [v1.8.6](releases/v1.8.6.md)
 - [v1.8.5](releases/v1.8.5.md)
 - [v1.8.4](releases/v1.8.4.md)
@@ -55,11 +62,11 @@
 ## 线上分发（发布页）
 
 - 发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- 当前线上版本：v1.8.6（由本工作区发布，页面与主/备用下载 ZIP 已实测校验一致；原 `a6793302ce80998eb` 外部托管页仍停留在 v1.6.2，本工作区无法覆盖，已停用旧链接）
+- 当前线上版本：v1.9.3（由本工作区发布，页面与主/备用下载 ZIP 经实测校验一致）
 - 下载路径：
-  - 主下载：`/downloads/DoubaoDaddy-Portable-<版本>.zip`
-  - 备用下载：`/backup/DoubaoDaddy-Portable-<版本>.zip`
-- 发布页站点保留最近三个版本（v1.8.4 / v1.8.5 / v1.8.6）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
+  - 主下载：`/downloads/DBFlow-Portable-<版本>.zip`
+  - 备用下载：`/backup/DBFlow-Portable-<版本>.zip`
+- 发布页站点保留最近三个版本（v1.9.1 / v1.9.2 / v1.9.3）的 `downloads/` 与 `backup/` 直链；全部历史版本 ZIP 与校验值保留在本仓库 `release/` 和各版本 GitHub Release 附件中，不删除。
 
 ## 校验方法
 
@@ -67,5 +74,5 @@
 # Linux / macOS
 cd release && sha256sum -c SHA256SUMS
 # Windows PowerShell
-Get-FileHash .\release\DoubaoDaddy-Portable-1.8.6.zip -Algorithm SHA256
+Get-FileHash .\release\DBFlow-Portable-1.9.3.zip -Algorithm SHA256
 ```

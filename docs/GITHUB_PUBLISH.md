@@ -1,54 +1,50 @@
 # 发布到 GitHub 指南
 
-## 已发布状态（2026-12-20）
+## 已发布状态（2026-12-21）
 
-- 仓库：**https://github.com/GitHub360A/doubao-daddy**（**public 公开仓库**，默认分支 `main`，MIT 许可证）
-- 主页 / 在线发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN
-- 仓库简介：豆包Daddy —— 豆包桌面端 CDP 注入外挂（免打扰授权 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑），Windows 绿色便携版
-- Releases：**https://github.com/GitHub360A/doubao-daddy/releases**
-- 发布页（当前线上 v1.8.6）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
+- 仓库：**https://github.com/GitHub360A/dbflow**（**public 公开仓库**，默认分支 `main`，MIT 许可证）
+- 主页 / 在线发布页：https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN（发布页域名由已发布应用绑定，沿用历史子域；页面内容与安装包均为 DBFlow / 豆Flow）
+- 仓库简介：豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入（免打扰授权 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑），Windows 绿色便携版，MIT
+- Releases：**https://github.com/GitHub360A/dbflow/releases**
+- 发布页（当前线上 v1.9.3）：**https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN**
 
 | Tag / Release | 安装包附件 | 大小（字节） |
 |---|---|---|
-| v1.8.6 | DoubaoDaddy-Portable-1.8.6.zip | 35,466,581 |
-| v1.8.5 | DoubaoDaddy-Portable-1.8.5.zip | 35,463,579 |
-| v1.8.4 | DoubaoDaddy-Portable-1.8.4.zip | 35,459,846 |
-| v1.8.3 | DoubaoDaddy-Portable-1.8.3.zip | 35,457,029 |
-| v1.8.2 | DoubaoDaddy-Portable-1.8.2.zip | 35,452,520 |
-| v1.8.1 | DoubaoDaddy-Portable-1.8.1.zip | 35,453,872 |
-| v1.8.0 | DoubaoDaddy-Portable-1.8.0.zip | 35,453,762 |
-| v1.7.5 | DoubaoDaddy-Portable-1.7.5.zip | 35,429,809 |
-| v1.7.4 | DoubaoDaddy-Portable-1.7.4.zip | 35,425,260 |
-| v1.7.3 | DoubaoDaddy-Portable-1.7.3.zip | 35,424,519 |
-| v1.7.2 | DoubaoDaddy-Portable-1.7.2.zip | 35,423,801 |
-| v1.7.1 | DoubaoDaddy-Portable-1.7.1.zip | 35,423,009 |
-| v1.7.0 | DoubaoDaddy-Portable-1.7.0.zip | 35,413,835 |
-| v1.6.2 | DoubaoDaddy-Portable-1.6.2.zip | 35,342,842 |
-| v1.6.1 | DoubaoDaddy-Portable-1.6.1.zip | 35,347,338 |
-| v1.6.0 | DoubaoDaddy-Portable-1.6.0.zip | 35,345,772 |
-| v1.5.0 | DoubaoDaddy-Portable-1.5.0.zip | 35,343,269 |
-| v1.4.0 | DoubaoDaddy-Portable-1.4.0.zip | 35,340,155 |
-| v1.3.0 | DoubaoDaddy-Portable-1.3.0.zip | 35,338,122 |
-| v1.2.0 | DoubaoDaddy-Portable-1.2.0.zip | 35,335,570 |
-| v1.1.0 | DoubaoDaddy-Portable-1.1.0.zip | 35,330,294 |
-| v1.0.0 | DoubaoDaddy-Portable-1.0.0.zip | 35,326,912 |
+| v1.9.3 | DBFlow-Portable-1.9.3.zip | 35,583,714 |
+| v1.9.2 | DBFlow-Portable-1.9.2.zip | 35,637,760 |
+| v1.9.1 | DBFlow-Portable-1.9.1.zip | 35,628,365 |
+| v1.8.6 | DBFlow-Portable-1.8.6.zip | 35,466,581 |
+| v1.8.5 | DBFlow-Portable-1.8.5.zip | 35,463,579 |
+| v1.8.4 | DBFlow-Portable-1.8.4.zip | 35,459,846 |
+| v1.8.3 | DBFlow-Portable-1.8.3.zip | 35,457,029 |
+| v1.8.2 | DBFlow-Portable-1.8.2.zip | 35,452,520 |
+| v1.8.1 | DBFlow-Portable-1.8.1.zip | 35,453,872 |
+| v1.8.0 | DBFlow-Portable-1.8.0.zip | 35,453,762 |
+| v1.7.5 | DBFlow-Portable-1.7.5.zip | 35,429,809 |
+| v1.7.4 | DBFlow-Portable-1.7.4.zip | 35,425,260 |
+| v1.7.3 | DBFlow-Portable-1.7.3.zip | 35,424,519 |
+| v1.7.2 | DBFlow-Portable-1.7.2.zip | 35,423,801 |
+| v1.7.1 | DBFlow-Portable-1.7.1.zip | 35,423,009 |
+| v1.7.0 | DBFlow-Portable-1.7.0.zip | 35,413,835 |
+| v1.6.2 | DBFlow-Portable-1.6.2.zip | 35,342,842 |
+| v1.6.1 | DBFlow-Portable-1.6.1.zip | 35,347,338 |
+| v1.6.0 | DBFlow-Portable-1.6.0.zip | 35,345,772 |
+| v1.5.0 | DBFlow-Portable-1.5.0.zip | 35,343,269 |
+| v1.4.0 | DBFlow-Portable-1.4.0.zip | 35,340,155 |
+| v1.3.0 | DBFlow-Portable-1.3.0.zip | 35,338,122 |
+| v1.2.0 | DBFlow-Portable-1.2.0.zip | 35,335,570 |
+| v1.1.0 | DBFlow-Portable-1.1.0.zip | 35,330,294 |
+| v1.0.0 | DBFlow-Portable-1.0.0.zip | 35,326,912 |
 
 后续版本的发布步骤见下方章节；历史版本均保留，不删除。
 
-## 一、快速发布（初始推送）
+## 一、远程仓库与推送
 
-仓库已初始化好本地 Git 并完成首次提交，所有版本安装包、文档和脚本都已在版本库内，**随时可以推送**。
-
-## 一、快速发布
+仓库已关联 `origin`（`https://github.com/GitHub360A/dbflow.git`），所有版本安装包、文档和脚本都在版本库内，**随时可以推送**。
 
 ```bash
-cd doubao-daddy
-
-# 1) 在 GitHub 新建空仓库（不要勾选 README / .gitignore / License，避免首推冲突）
-# 2) 关联远程并推送
-git remote add origin https://github.com/<你的用户名>/doubao-daddy.git
-git branch -M main
-git push -u origin main
+git push origin main
+git push origin v1.9.3
 ```
 
 > 仓库里 `release/*.zip` 每个约 34 MB，4 个共约 141 MB。GitHub 单文件限制 100 MB，这些包都符合；若后续版本继续累积想瘦身，可改用 GitHub Releases 管理安装包（见下文），仓库内只保留 `SHA256SUMS` 与 release notes。
@@ -63,7 +59,7 @@ git tag -a v1.3.0 -m "v1.3.0: 增强按任务自动开启"
 git push origin v1.3.0
 
 # 用 GitHub CLI 创建 Release 并附加安装包（推荐）
-gh release create v1.3.0 release/DoubaoDaddy-Portable-1.3.0.zip \
+gh release create v1.3.0 release/DBFlow-Portable-1.3.0.zip \
   --title "v1.3.0 — 增强按任务自动开启" \
   --notes-file docs/releases/v1.3.0.md
 ```

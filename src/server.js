@@ -2,7 +2,7 @@
 
 /**
  * 本地 HTTP API（默认 127.0.0.1:47832），面板通过它读写设置/账号/会话/模型/自动化等。
- * 所有接口要求 X-DD-Token 头（令牌在 ~/.doubao-daddy/token.txt，注入页面时带给面板）。
+ * 所有接口要求 X-DD-Token 头（令牌在 ~/.dbflow/token.txt，注入页面时带给面板）。
  */
 
 const http = require('http');
@@ -164,7 +164,12 @@ class ApiServer {
       automations: db.automations,
       runtime: {
         runningTasks: (this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0,
-        pageRunning: !!(this.daemon && this.daemon.pageRunning)
+        pageRunning: !!(this.daemon && this.daemon.pageRunning),
+        // v1.9：真实任务数量（引擎 + 页面运行 + 侧边栏待确认），供面板准确显示
+        pageRunningCount: (this.daemon && this.daemon.pageRunningCount) || 0,
+        pendingConfirmCount: (this.daemon && this.daemon.pendingConfirmCount) || 0,
+        totalTasks: ((this.daemon && this.daemon.engine) ? this.daemon.engine.running.size : 0) +
+          ((this.daemon && this.daemon.pageRunningCount) || 0) + ((this.daemon && this.daemon.pendingConfirmCount) || 0)
       },
       power: Object.assign({}, db.power, this.daemon ? this.daemon.powerStatus() : { prevented: false }),
       doubao: this.daemon && this.daemon.doubaoStatus
@@ -213,7 +218,9 @@ class ApiServer {
     if (p === '/api/health') {
       return send(200, {
         ok: true,
-        app: 'doubao-daddy',
+        app: 'dbflow',
+        product: 'DBFlow',
+        name: '豆Flow',
         version: VERSION
       });
     }
@@ -290,11 +297,19 @@ class ApiServer {
     });
   }
 
-  /** 豆包状态检查 / 自动开启开关 */
+  /** 豆包状态检查 / 自动开启开关 / v1.9.1 自愈链路自检 */
   async onDoubao(body) {
     body = body || {};
     if (typeof body.autoRestart === 'boolean') {
       store.update(function (db) { db.config.autoRestartDoubao = body.autoRestart; });
+    }
+    // v1.9.1：自愈链路健康自检（只读演练，不真杀豆包/不影响运行任务）
+    if (body.action === 'selftest') {
+      if (this.daemon && this.daemon.guardSelfTest) {
+        const r = await this.daemon.guardSelfTest();
+        return Object.assign({ ok: true }, r);
+      }
+      return { ok: false, error: '守护进程未连接' };
     }
     if (this.daemon && this.daemon.checkDoubaoStatus) {
       if (body.action === 'check' || typeof body.autoRestart === 'boolean') {
@@ -464,7 +479,7 @@ class ApiServer {
   onAccountsExport(body) {
     const list = this.loadAccounts();
     if (!list.length) throw new Error('还没有备份任何账号');
-    return security.encryptJSON({ format: 'doubao-daddy-accounts/v1', accounts: list }, String(body.password || ''));
+    return security.encryptJSON({ format: 'dbflow-accounts/v1', accounts: list }, String(body.password || ''));
   }
 
   onAccountsImport(body) {
@@ -561,12 +576,12 @@ class ApiServer {
       if (!this.daemon) throw new Error('守护进程未连接');
       const m = store.load().models.find(function (x) { return x.id === body.id; });
       if (!m) throw new Error('模型不存在');
-      const r = await this.daemon.pageEval('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.switchModel(' + JSON.stringify(m.name) + ') : null');
+      const r = await this.daemon.pageEval('window.__DBFLOW__ ? window.__DBFLOW__.switchModel(' + JSON.stringify(m.name) + ') : null');
       return { ok: !!(r && r.ok), detail: r || { ok: false, error: '页面未注入' } };
     }
     if (act === 'scan') {
       if (!this.daemon) throw new Error('守护进程未连接');
-      const r = await this.daemon.pageEval('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.scanModels() : []');
+      const r = await this.daemon.pageEval('window.__DBFLOW__ ? window.__DBFLOW__.scanModels() : []');
       const found = Array.isArray(r) ? r : [];
       let added = 0;
       store.update(function (db) {
@@ -612,12 +627,31 @@ class ApiServer {
       const tasks = Array.isArray(payload) ? payload : (payload && payload.tasks) || [];
       return { report: engine.importTasks(tasks), tasks: engine.list() };
     }
+    if (act === 'import-preview') {
+      let payload = body.payload;
+      if (typeof payload === 'string') { try { payload = JSON.parse(payload); } catch (e) { throw new Error('导入内容不是合法 JSON'); } }
+      const tasks = Array.isArray(payload) ? payload : (payload && payload.tasks) || [];
+      return { preview: engine.previewImport(tasks) };
+    }
+    if (act === 'templates') {
+      return { templates: require('./automation').listTemplates() };
+    }
+    if (act === 'template-save') {
+      return { task: engine.saveFromTemplate(body.templateId), tasks: engine.list() };
+    }
+    if (act === 'dryrun') {
+      let task = body.task;
+      if (typeof task === 'string') { try { task = JSON.parse(task); } catch (e) { throw new Error('任务不是合法 JSON'); } }
+      if (!task && body.id) task = engine.get(body.id);
+      if (!task) throw new Error('需要 task 或 id');
+      return engine.dryRun(task);
+    }
     if (act === 'export') {
       if (body.zip) {
         const buf = engine.exportZipBuffer(body.ids);
-        return { filename: 'doubao-daddy-tasks.zip', base64: buf.toString('base64') };
+        return { filename: 'dbflow-tasks.zip', base64: buf.toString('base64') };
       }
-      return { filename: 'doubao-daddy-tasks.json', json: engine.exportBundle(body.ids) };
+      return { filename: 'dbflow-tasks.json', json: engine.exportBundle(body.ids) };
     }
     if (act === 'validate') return { errors: require('./automation').validateTask(body.task) };
     throw new Error('未知操作: ' + act);
@@ -761,24 +795,51 @@ class ApiServer {
     const pad = function (n) { return n < 10 ? '0' + n : '' + n; };
     const localDay = function (d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     const todayStr = localDay(now);
-    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, uacPending: 0, uacCleared: 0 };
+    const counts = { autoAllow: 0, autoAllowFailed: 0, autoAllowMissed: 0, chatPatrol: 0, autoContinue: 0, autoContinueFailed: 0, autoResume: 0, autoResumeFailed: 0, autoResumeSkipped: 0, autoShutdownFailed: 0, autoShutdownRetry: 0, autoShutdownIdleConfirmed: 0, uacPending: 0, uacCleared: 0, doubaoAutoRestart: 0, doubaoAutoRestartFailed: 0, guardSelftest: 0, guardSelftestFailed: 0, loginExpired: 0 };
     const map = {
       'auto-allow': 'autoAllow', 'auto-allow-failed': 'autoAllowFailed', 'auto-allow-missed': 'autoAllowMissed', 'chat-patrol': 'chatPatrol',
       'auto-continue': 'autoContinue', 'auto-continue-failed': 'autoContinueFailed',
       'auto-resume': 'autoResume', 'auto-resume-failed': 'autoResumeFailed', 'auto-resume-skipped': 'autoResumeSkipped',
-      'auto-shutdown-failed': 'autoShutdownFailed', 'auto-shutdown-retry': 'autoShutdownRetry',
-      'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared'
+      'auto-shutdown-failed': 'autoShutdownFailed', 'auto-shutdown-retry': 'autoShutdownRetry', 'auto-shutdown-idle-confirmed': 'autoShutdownIdleConfirmed',
+      'uac-pending': 'uacPending', 'uac-cleared': 'uacCleared',
+      'doubao-auto-restart': 'doubaoAutoRestart', 'doubao-auto-restart-failed': 'doubaoAutoRestartFailed',
+      'guard-selftest': 'guardSelftest',
+      'login-expired': 'loginExpired'
     };
     const all = this._auditTail(512 * 1024);
+    // v1.9.1 R3：最近 30 分钟的异常事件聚合（首页顶部告警条用），不受"今天"边界限制
+    const issueTypes = {
+      'auto-allow-failed': 1, 'auto-allow-missed': 1, 'auto-continue-failed': 1,
+      'auto-resume-failed': 1, 'auto-shutdown-failed': 1, 'doubao-auto-restart-failed': 1,
+      'guard-selftest': 1, 'uac-pending': 1, 'login-expired': 1
+    };
+    const windowMs = 30 * 60 * 1000;
+    const cutoff = now.getTime() - windowMs;
+    const issues = [];
+    const typeCounts = {};
     for (let i = 0; i < all.length; i++) {
       const e = all[i];
       if (!e || typeof e.ts !== 'string') continue;
       const d = new Date(e.ts);
-      if (isNaN(d.getTime()) || localDay(d) !== todayStr) continue;
-      const k = map[e.type];
-      if (k) counts[k]++;
+      const ts = d.getTime();
+      if (isNaN(ts)) continue;
+      if (localDay(d) === todayStr) {
+        const k = map[e.type];
+        if (k) counts[k]++;
+      }
+      // guard-selftest 只有 ok:false 才算异常
+      if (issueTypes[e.type] && ts >= cutoff && !(e.type === 'guard-selftest' && e.ok !== false) && !(e.type === 'uac-pending')) {
+        typeCounts[e.type] = (typeCounts[e.type] || 0) + 1;
+        if (issues.length < 8) {
+          issues.push({
+            type: e.type, ts: e.ts,
+            page: e.page || '', reason: e.reason || '', label: e.label || '',
+            note: e.note || '', error: e.error || ''
+          });
+        }
+      }
     }
-    return { today: counts, recent: all.slice(-5).reverse() };
+    return { today: counts, recent: all.slice(-5).reverse(), issues: issues, issueCounts: typeCounts, windowMin: 30 };
   }
 
   async onCalibrate() {
@@ -789,7 +850,7 @@ class ApiServer {
         if (!conn.injected) continue;
         try {
           const r = await conn.cdp.evaluate(
-            '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.calibrate?a.calibrate():null;})()'
+            '(function(){var a=window.__DBFLOW__;return a&&a.calibrate?a.calibrate():null;})()'
           );
           if (r && Array.isArray(r.items)) {
             pages.push({
@@ -854,7 +915,7 @@ class ApiServer {
       try {
         res = await fetch(manifest.downloadUrl, {
           signal: ctl.signal,
-          headers: { 'User-Agent': 'doubao-daddy-updater', 'Accept': 'application/octet-stream, application/zip, */*' }
+          headers: { 'User-Agent': 'dbflow-updater', 'Accept': 'application/octet-stream, application/zip, */*' }
         });
         if (!res || !res.ok) throw new Error('下载失败 HTTP ' + (res && res.status));
         if (res.url && !isSafeUpdateUrl(res.url)) throw new Error('下载被重定向到不安全地址');
@@ -866,7 +927,7 @@ class ApiServer {
       if (buf.length > MAX_UPDATE_BYTES) throw new Error('更新包超过大小上限');
       const sha = crypto.createHash('sha256').update(buf).digest('hex');
       if (sha !== manifest.sha256) throw new Error('更新包 SHA-256 校验失败（文件可能损坏或被篡改）');
-      const filename = 'DoubaoDaddy-Portable-' + manifest.latest + '.zip';
+      const filename = 'DBFlow-Portable-' + manifest.latest + '.zip';
       const file = path.join(dir, filename);
       const tmp = file + '.part-' + process.pid;
       fs.writeFileSync(tmp, buf);
@@ -896,7 +957,7 @@ class ApiServer {
     const staged = {
       version: meta.version, dir: target, files: stats.files, bytes: stats.bytes,
       stagedAt: new Date().toISOString(), sha256: sha,
-      instructions: '请先停止当前版本（Stop-DoubaoDaddy.cmd），再运行新目录的 Start-DoubaoDaddy.cmd；账号与数据保留在数据目录。'
+      instructions: '请先停止当前版本（Stop-DBFlow.cmd），再运行新目录的 Start-DBFlow.cmd；账号与数据保留在数据目录。'
     };
     fs.writeFileSync(path.join(dir, 'staged.json'), JSON.stringify(staged, null, 2));
     if (this.daemon && this.daemon.audit) this.daemon.audit({ type: 'update-staged', version: meta.version, files: stats.files, bytes: stats.bytes });

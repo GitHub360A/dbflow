@@ -1,15 +1,15 @@
-# WorkDaddy → 豆包Daddy 功能对照表
+# WorkDaddy → 豆Flow 功能对照表
 
 对照对象：[WorkDaddy](https://github.com/babygoton/WorkDaddy)（WorkBuddy / CodeBuddy 桌面端增强助手）README 公开功能清单。
-对照原则：逐项给出「豆包Daddy 对应实现 / 等价替代 / 不适用」，**不把 WorkBuddy 平台专属数据假装实现**；豆包没有对应接口的功能明确标为不适用并给等价替代。
+对照原则：逐项给出「豆Flow 对应实现 / 等价替代 / 不适用」，**不把 WorkBuddy 平台专属数据假装实现**；豆包没有对应接口的功能明确标为不适用并给等价替代。
 
 > 采集时间：2026-12-19。WorkDaddy 仓库当前渲染为 GitHub 404（私有或已迁移），功能清单来自其公开 README 的搜索索引与镜像摘要（githot.net、gitcode 博客、gitee 镜像）。
 
 ## 一、逐项对照
 
-| # | WorkDaddy 功能 | 豆包Daddy 状态 | 对应实现 / 等价替代 / 不适用说明 |
+| # | WorkDaddy 功能 | 豆Flow 状态 | 对应实现 / 等价替代 / 不适用说明 |
 |---|---|---|---|
-| 1 | 多账号独立备份、点切即用（账号页） | ✅ 对应实现 | 账号页：`capture` 抓取 cookie + localStorage/sessionStorage 快照（`%APPDATA%\DoubaoDaddy\accounts\*.json`，0600），`switch` 恢复后重载页面还原登录态；支持改名/备注/删除 |
+| 1 | 多账号独立备份、点切即用（账号页） | ✅ 对应实现 | 账号页：`capture` 抓取 cookie + localStorage/sessionStorage 快照（`%APPDATA%\DBFlow\accounts\*.json`，0600），`switch` 恢复后重载页面还原登录态；支持改名/备注/删除 |
 | 2 | 无感登录新账号（免退出 OAuth 授权；或「假退出」回登录页扫码） | 🟡 等价替代 | 登录方式对话框提供「假退出（推荐）：先备份当前登录态再退出并回到登录页」与「无痕登录：不动当前登录态，在无痕/新窗口完成登录后备份」。豆包桌面端无公开 OAuth 授权接口，无法做到不退出加入账号；用「备份 + 假退出」等价替代 |
 | 3 | 账号导入导出（密码加密，跨电脑迁移） | ✅ 对应实现 | 账号页加密导出/导入：密码 + scrypt + 随机 salt + AES-256-GCM（格式 `DOUBAO-DADDY-ACCOUNT-EXPORT/v2`），密码过短拒绝，错误密码导入失败 |
 | 4 | 成长计划与活跃状态（国内版：成长任务进度、当日签到、连续活跃天数、Buddy 解锁与旅行状态） | ⛔ 不适用 | **每日签到 / 成长计划** 属 WorkBuddy 平台专属账号数据，豆包没有对应接口，无法实现也不伪造。等价替代：本机账号页的「本地今日用量统计」（自动放行、切换、任务次数等本机计数） |
@@ -27,24 +27,24 @@
 | 16 | 模型切换更便捷（同名多模型配置、连通性测试） | ✅ 对应实现（页面级） | 模型页清单管理（添加 / 主用 / 启停 / 复制 / 删除）；「从页面读取模型」调用 `scanModels()`（真实豆包会临时展开 Radix 下拉读取后关闭）；「测试」调用 `switchModel()` 在页面模型选择器匹配并切换；豆包无第三方模型 API，不做网络连通性探测 |
 | 17 | 防止电脑休眠（任务结束后自动恢复允许休眠） | ✅ 对应实现 | 电脑页：阻止休眠 / 恢复允许休眠（Windows `SetThreadExecutionState`、macOS `caffeinate`、Linux `systemd-inhibit`）；自动化任务全部结束后自动恢复并通知 |
 | 18 | 异常中断自动续接 | ✅ 对应实现 | 增强页：检测「继续生成 / 重试 / 重新生成 / Continue」按钮（带中断上下文）由守护进程自动点击；记录 `auto-continue` 审计 |
-| 19 | 客户端安装包与平台：Windows Setup.exe / 便携 ZIP、macOS DMG、Linux DEB、多品牌（WorkDaddy / WorkDaddy AI / CodeDaddy CN / CodeDaddy） | 🟡 部分对应 | 豆包Daddy 只面向豆包桌面端：提供 **Windows 普通权限绿色便携 ZIP**（`Start-DoubaoDaddy.cmd` + Go 原生启动器 + 内置 Node 22，无管理员模式/UAC）；未做 Setup.exe、macOS DMG、Linux DEB、多品牌与开机自启 |
+| 19 | 客户端安装包与平台：Windows Setup.exe / 便携 ZIP、macOS DMG、Linux DEB、多品牌（WorkDaddy / WorkDaddy AI / CodeDaddy CN / CodeDaddy） | 🟡 部分对应 | 豆Flow 只面向豆包桌面端：提供 **Windows 普通权限绿色便携 ZIP**（`Start-DBFlow.cmd` + Go 原生启动器 + 内置 Node 22，无管理员模式/UAC）；未做 Setup.exe、macOS DMG、Linux DEB、多品牌与开机自启 |
 | 20 | 其他：设置/语言、诊断与遥测、自动更新 | 🟡 部分对应 | 设置页中/英切换；`diagnose()` 本地诊断；关于页检查更新为真实联网读取 `version.json`（8 秒超时，失败明确告警，发现新版提示手动下载，不做静默自动更新）；不接入 Sentry 等外发遥测，数据只落本机 |
 
-## 二、4 项仅 WorkBuddy 专属、豆包Daddy 明确「不适用」的功能
+## 二、4 项仅 WorkBuddy 专属、豆Flow 明确「不适用」的功能
 
-| WorkDaddy 功能 | 为什么不适用 | 豆包Daddy 的等价替代 |
+| WorkDaddy 功能 | 为什么不适用 | 豆Flow 的等价替代 |
 |---|---|---|
 | 每日签到 | 依赖 WorkBuddy 账号体系的签到接口，豆包无此接口 | 本机「今日用量」统计 + 自动化任务（定时触发可用来做用户自己的日常操作） |
 | 成长计划（含猫猫旅行 / Buddy 解锁 / 活跃天数） | WorkBuddy 国内版专属成长体系数据 | 不实现、不伪造；用账号快照与本地统计满足账号管理需求 |
 | Token 积分排行 | 需要 WorkBuddy 官方 Token/积分用量与排行接口 | 本机审计/用量计数；模型清单与切换测试 |
 | 模型限流解封倒计时 | 需要 WorkBuddy 限流响应结构（含解封时间） | 模型页「测试」验证可用模型；`diagnose()` 查看页面侧状态 |
 
-## 三、豆包Daddy 相对 WorkDaddy 额外加强的 5 项
+## 三、豆Flow 相对 WorkDaddy 额外加强的 5 项
 
 1. **任务完成后自动关机**：电脑页开关 + 延迟（0 / 30 / 60 / 300 秒），倒计时可取消，新任务启动自动取消；`DD_POWER_DRY_RUN=1` 可演练。
-2. **内联「终端」授权卡片放行**：豆包桌面版把终端确认卡片内嵌在对话流（无 dialog role、非 fixed、CSS Modules 哈希类名），豆包Daddy 用「问句 + 少量按钮 + 授权语义」上下文识别并自动点「允许一次 Ctrl+Enter」。
+2. **内联「终端」授权卡片放行**：豆包桌面版把终端确认卡片内嵌在对话流（无 dialog role、非 fixed、CSS Modules 哈希类名），豆Flow 用「问句 + 少量按钮 + 授权语义」上下文识别并自动点「允许一次 Ctrl+Enter」。
 3. **DOM 直点兜底**：CDP 真实鼠标点击无效（被遮挡 / 坐标偏移）时直接派发 DOM 指针事件点击允许按钮。
 4. **Ctrl+Enter 快捷键兜底**：按钮点击无效时发送 Ctrl+Enter（真实豆包弹窗按钮明确标注该快捷键）。
 5. **检查更新失败明确告警**：联网检查更新 8 秒超时，失败时明确提示失败原因，不伪装成功。
 
-> 另：豆包Daddy 从 v1.6.2 起不提供任何管理员模式 / UAC 提权逻辑（Windows 安全桌面不允许程序代点，且不符合普通权限约束）。
+> 另：豆Flow 从 v1.6.2 起不提供任何管理员模式 / UAC 提权逻辑（Windows 安全桌面不允许程序代点，且不符合普通权限约束）。

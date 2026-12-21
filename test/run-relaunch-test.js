@@ -1,11 +1,11 @@
 'use strict';
 
 /**
- * 启动顺序端到端测试：验证「只启动豆包Daddy就能自动带起豆包」。
+ * 启动顺序端到端测试：验证「只启动豆Flow（DBFlow）就能自动带起豆包」。
  *
  * 场景完全对齐 WorkDaddy 的启动体验：
  *   1. 先有一个「用户手动打开的旧豆包」（无调试端口，常驻进程）；
- *   2. 运行 `doubao-daddy start`（--app 指向测试用的假豆包启动器）；
+ *   2. 运行 `dbflow start`（--app 指向测试用的假豆包启动器）；
  *   3. 断言：旧实例被自动关闭 → 假豆包以 --remote-debugging-port 重新拉起
  *      → 调试端口就绪 → 守护进程注入面板 → 本地 API 健康；
  *   4. `stop` 后守护进程退出、API 关闭。
@@ -23,15 +23,15 @@ const fs = require('fs');
 const http = require('http');
 
 const ROOT = path.resolve(__dirname, '..');
-const HOME_DIR = path.join(os.tmpdir(), 'doubao-daddy-relaunch-home-' + Date.now());
+const HOME_DIR = path.join(os.tmpdir(), 'dbflow-relaunch-home-' + Date.now());
 const CDP_PORT = Number(process.env.RELAUNCH_CDP_PORT || 9491);
 const API_PORT = Number(process.env.RELAUNCH_API_PORT || 47931);
 const PAGE_PORT = Number(process.env.RELAUNCH_PAGE_PORT || 9492);
-const PROFILE = path.join(os.tmpdir(), 'doubao-daddy-relaunch-profile-' + Date.now());
+const PROFILE = path.join(os.tmpdir(), 'dbflow-relaunch-profile-' + Date.now());
 const FAKE_TAG = 'ddfake' + Date.now();
 const MOCK_FILE = path.resolve(__dirname, 'mock-doubao.html');
 const FAKE_SH = path.resolve(__dirname, 'fake-doubao.sh');
-const CLI = path.join(ROOT, 'bin', 'doubao-daddy.js');
+const CLI = path.join(ROOT, 'bin', 'dbflow.js');
 
 let passed = 0;
 function ok(name) { passed++; console.log('  ✓ ' + name); }
@@ -75,10 +75,10 @@ function makeOldDoubao() {
 
   const portStdout = [];
   const env = Object.assign({}, process.env, {
-    DOUBAO_DADDY_HOME: HOME_DIR,
-    DOUBAO_DADDY_API_PORT: String(API_PORT),
-    DOUBAO_DADDY_FAKE_PAGE_PORT: String(PAGE_PORT),
-    DOUBAO_DADDY_FAKE_PROFILE: PROFILE,
+    DBFLOW_HOME: HOME_DIR,
+    DBFLOW_API_PORT: String(API_PORT),
+    DBFLOW_FAKE_PAGE_PORT: String(PAGE_PORT),
+    DBFLOW_FAKE_PROFILE: PROFILE,
     DOUBAO_CLOSE_ALIAS: FAKE_TAG
   });
 
@@ -97,7 +97,7 @@ function makeOldDoubao() {
   assert(cdpBefore === false, '启动前调试端口应关闭');
   ok('启动前：旧豆包进程已在运行 (PID ' + oldPid + ')，且无调试端口');
 
-  // 3) 运行 CLI start —— 关键：只启动豆包Daddy这一个动作
+  // 3) 运行 CLI start —— 关键：只启动豆Flow这一个动作
   const cli = spawn(process.execPath, [CLI, 'start', '--port', String(CDP_PORT), '--app', FAKE_SH], {
     cwd: ROOT,
     env: env,
@@ -122,7 +122,7 @@ function makeOldDoubao() {
     await waitFor(function () { return fetchOK('http://127.0.0.1:' + API_PORT + '/api/health'); },
       20000, '本地 API 健康');
     const health = await httpJson('http://127.0.0.1:' + API_PORT + '/api/health');
-    assert(health && health.app === 'doubao-daddy', 'API 应为豆包Daddy');
+    assert(health && health.app === 'dbflow', 'API 应为豆Flow（DBFlow）');
     ok('守护进程已随豆包一起启动，本地 API 健康');
 
     // 7) 面板已注入模拟豆包页面
@@ -132,7 +132,7 @@ function makeOldDoubao() {
     assert(page, '应能找到模拟豆包页面 target');
     const { CDP: C } = require('../src/cdp');
     const cdp = await new C(page.webSocketDebuggerUrl).connect();
-    const injected = await cdp.evaluate('!!window.__DOUBAO_DADDY__');
+    const injected = await cdp.evaluate('!!window.__DBFLOW__');
     assert(injected === true || injected === 'true', '面板脚本应已注入');
     ok('右下角面板已自动注入到豆包页面');
     cdp.close();

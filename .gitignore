@@ -13,8 +13,8 @@ Thumbs.db
 # 工作区内部分布元数据 / 站点大文件副本
 .workbuddy/
 *.genie
-doubao-daddy-site/downloads/
-doubao-daddy-site/backup/
+dbflow-site/downloads/
+dbflow-site/backup/
 
 # 本机临时验证目录
 .localtest/

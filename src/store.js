@@ -1,11 +1,12 @@
 'use strict';
 
 /**
- * 本地数据目录（对齐 WorkDaddy 绿色版：数据不写程序目录，卸载/换包不丢账号）
- *   Windows: %APPDATA%\DoubaoDaddy
- *   macOS  : ~/Library/Application Support/DoubaoDaddy
- *   Linux  : ~/.doubao-daddy
- * 可用环境变量 DOUBAO_DADDY_HOME 改目录。
+ * 本地数据目录（DBFlow；数据不写程序目录，卸载/换包不丢账号）
+ *   Windows: %APPDATA%\DBFlow
+ *   macOS  : ~/Library/Application Support/DBFlow
+ *   Linux  : ~/.dbflow
+ * 可用环境变量 DBFLOW_HOME 改目录。
+ * 首次以新目录启动且新目录尚无 db.json 时，自动从旧版数据目录复制一份（保留旧目录不删）。
  * 布局：
  *   db.json            设置 / 增强开关 / 模型 / 会话 / 自动化 / 快捷短语 / 暂存 / 主题
  *   accounts/*.json    账号登录态快照（含 cookie / storage，敏感，权限 0600）
@@ -23,6 +24,18 @@ const crypto = require('crypto');
 function defaultHome() {
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+    return path.join(appData, 'DBFlow');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'DBFlow');
+  }
+  return path.join(os.homedir(), '.dbflow');
+}
+
+/** 改名前的历史数据目录（仅用于首次启动时只读复制迁移，旧目录永不删除） */
+function legacyHome() {
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
     return path.join(appData, 'DoubaoDaddy');
   }
   if (process.platform === 'darwin') {
@@ -31,7 +44,29 @@ function defaultHome() {
   return path.join(os.homedir(), '.doubao-daddy');
 }
 
-const HOME = process.env.DOUBAO_DADDY_HOME || defaultHome();
+const HOME = process.env.DBFLOW_HOME || defaultHome();
+
+/** 首次以新默认目录启动且本地还没有数据时，自动从旧目录复制（账号/设置/审计/导出/令牌） */
+const MIGRATED_FROM_LEGACY = (function migrateLegacyHome() {
+  try {
+    if (path.resolve(HOME) !== path.resolve(defaultHome())) return false;
+    if (fs.existsSync(path.join(HOME, 'db.json'))) return false;
+    const old = legacyHome();
+    if (!fs.existsSync(path.join(old, 'db.json'))) return false;
+    fs.mkdirSync(HOME, { recursive: true });
+    fs.cpSync(old, HOME, {
+      recursive: true,
+      force: false,
+      errorOnExist: false,
+      filter: function (src) {
+        const b = path.basename(src);
+        if (b === 'logs' || b === 'updates' || b === 'daemon.json') return false;
+        return true;
+      }
+    });
+    return true;
+  } catch (e) { return false; }
+})();
 const DB_FILE = path.join(HOME, 'db.json');
 const ACCOUNTS_DIR = path.join(HOME, 'accounts');
 const AUDIT_DIR = path.join(HOME, 'audit');
@@ -85,6 +120,7 @@ function defaults() {
       action: 'shutdown',               // shutdown | restart | sleep | hibernate | lock
       shutdownAfterPageTasks: false,    // 豆包页面任务/项目运行结束后执行
       shutdownWhenIdleMinutes: 0,       // 无任务空闲 N 分钟后执行；0=关闭
+      idleConfirmTicks: 6,              // v1.9：空闲关机二次确认所需连续 tick 数（周期约 5 秒/tick）
       scheduleAt: '',                   // 一次性定时：本地时间 YYYY-MM-DDTHH:MM
       dailyTime: '',                    // 每日定时：HH:MM
       waitForIdle: true,                // 定时空闲触发：到时若仍有任务则等结束后再执行
@@ -216,6 +252,8 @@ function pidAlive(pid) {
 
 module.exports = {
   HOME: HOME,
+  MIGRATED_FROM_LEGACY: MIGRATED_FROM_LEGACY,
+  legacyHome: legacyHome,
   DB_FILE: DB_FILE,
   ACCOUNTS_DIR: ACCOUNTS_DIR,
   AUDIT_DIR: AUDIT_DIR,

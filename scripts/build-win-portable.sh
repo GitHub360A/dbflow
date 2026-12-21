@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# 豆包Daddy 绿色版（Windows 便携包）构建脚本
+# 豆Flow 绿色版（Windows 便携包）构建脚本
 #
-# 产物：release/DoubaoDaddy-Portable-<VERSION>.zip
+# 产物：release/DBFlow-Portable-<VERSION>.zip
 # 结构（对齐 WorkDaddy 便携版，解压即用、无需安装）：
-#   Start-DoubaoDaddy.cmd
-#   Stop-DoubaoDaddy.cmd
-#   DoubaoDaddy.portable          （便携标记）
-#   DoubaoDaddyLauncher.exe       （Go 原生 GUI 启动器，无控制台窗口）
+#   Start-DBFlow.cmd
+#   Stop-DBFlow.cmd
+#   DBFlow.portable          （便携标记）
+#   DBFlowLauncher.exe       （Go 原生 GUI 启动器，无控制台窗口）
 #   scripts/
 #     bin/ src/ package.json
 #     runtime/node/node.exe (+ LICENSE)   内置 Node 22 运行时
 #
-# 数据目录：%APPDATA%\DoubaoDaddy（换包/删包不丢账号）
+# 数据目录：%APPDATA%\DBFlow（换包/删包不丢账号）
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
-PYTHON_BIN="${DOUBAODADDY_PYTHON:-}"
+PYTHON_BIN="${DBFLOW_PYTHON:-}"
 if [ -z "$PYTHON_BIN" ]; then
   for c in python3 python; do
     if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys, zipfile' >/dev/null 2>&1; then
@@ -31,27 +31,27 @@ fi
 VERSION="$("$PYTHON_BIN" -c 'import json; print(json.load(open("package.json", encoding="utf-8"))["version"])')"
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "错误：package.json 版本号不合法: $VERSION" >&2; exit 2; }
 
-NODE_VERSION="${DOUBAODADDY_NODE_VERSION:-22.23.1}"
+NODE_VERSION="${DBFLOW_NODE_VERSION:-22.23.1}"
 NODE_ZIP="node-v${NODE_VERSION}-win-x64.zip"
 # 与 WorkDaddy 发布策略一致：npmmirror 优先，失败回退 nodejs.org
-NODE_URL="${DOUBAODADDY_NODE_URL:-https://npmmirror.com/mirrors/node/v${NODE_VERSION}/${NODE_ZIP}}"
+NODE_URL="${DBFLOW_NODE_URL:-https://npmmirror.com/mirrors/node/v${NODE_VERSION}/${NODE_ZIP}}"
 NODE_URL_FALLBACK="https://nodejs.org/dist/v${NODE_VERSION}/${NODE_ZIP}"
 # 可从 https://npmmirror.com/mirrors/node/v<ver>/SHASUMS256.txt 核对
-EXPECTED_SHA="${DOUBAODADDY_NODE_SHA256:-7df0bc9375723f4a86b3aa1b7cc73342423d9677a8df4538aca31a049e309c29}"
+EXPECTED_SHA="${DBFLOW_NODE_SHA256:-7df0bc9375723f4a86b3aa1b7cc73342423d9677a8df4538aca31a049e309c29}"
 
-GO_BIN="${DOUBAODADDY_GO:-go}"
-command -v "$GO_BIN" >/dev/null 2>&1 || { echo "错误：缺少 Go 1.21+（可设置 DOUBAODADDY_GO）" >&2; exit 2; }
+GO_BIN="${DBFLOW_GO:-go}"
+command -v "$GO_BIN" >/dev/null 2>&1 || { echo "错误：缺少 Go 1.21+（可设置 DBFLOW_GO）" >&2; exit 2; }
 
-OUT="$DIR/release/DoubaoDaddy-Portable-${VERSION}.zip"
+OUT="$DIR/release/DBFlow-Portable-${VERSION}.zip"
 CACHE="$DIR/release/.cache"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$CACHE" "$DIR/release"
 
 # 1) 原生启动器（Windows GUI 子系统，双击无黑框）
-echo "==> 编译 DoubaoDaddyLauncher.exe"
-(cd scripts/windows-native && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags '-s -w -H=windowsgui' -o "$WORK/DoubaoDaddyLauncher.exe" .)
-test -s "$WORK/DoubaoDaddyLauncher.exe"
+echo "==> 编译 DBFlowLauncher.exe"
+(cd scripts/windows-native && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags '-s -w -H=windowsgui' -o "$WORK/DBFlowLauncher.exe" .)
+test -s "$WORK/DBFlowLauncher.exe"
 
 # 2) Node 运行时（只缓存压缩包；校验 SHA-256）
 NODE_CACHE="$CACHE/$NODE_ZIP"
@@ -75,17 +75,17 @@ echo "==> Node 运行时校验通过"
 # 3) staging
 STAGE="$WORK/stage"
 mkdir -p "$STAGE/scripts/runtime/node" "$STAGE/scripts/bin" "$STAGE/scripts/src"
-cp scripts/Start-DoubaoDaddy.cmd "$STAGE/Start-DoubaoDaddy.cmd"
-cp scripts/Stop-DoubaoDaddy.cmd "$STAGE/Stop-DoubaoDaddy.cmd"
-printf 'portable\n' > "$STAGE/DoubaoDaddy.portable"
-cp "$WORK/DoubaoDaddyLauncher.exe" "$STAGE/DoubaoDaddyLauncher.exe"
+cp scripts/Start-DBFlow.cmd "$STAGE/Start-DBFlow.cmd"
+cp scripts/Stop-DBFlow.cmd "$STAGE/Stop-DBFlow.cmd"
+printf 'portable\n' > "$STAGE/DBFlow.portable"
+cp "$WORK/DBFlowLauncher.exe" "$STAGE/DBFlowLauncher.exe"
 cp LICENSE "$STAGE/LICENSE"
-cp bin/doubao-daddy.js "$STAGE/scripts/bin/doubao-daddy.js"
+cp bin/dbflow.js "$STAGE/scripts/bin/dbflow.js"
 cp src/*.js "$STAGE/scripts/src/"
 cp package.json "$STAGE/scripts/package.json"
 # 手动指定豆包路径的示例（找不到豆包时，用户把它复制为 doubao-app.txt 并填入真实路径）
 cat > "$STAGE/scripts/doubao-app.txt.example" <<'EOF'
-# If DoubaoDaddy cannot find Doubao, copy this file to 'doubao-app.txt'
+# If DBFlow cannot find Doubao, copy this file to 'doubao-app.txt'
 # and paste the full path to Doubao.exe on one line, then remove the leading #.
 # Example (newer Doubao builds):
 # C:\Users\admin\AppData\Local\Doubao\Application\app\Doubao.exe

@@ -1,16 +1,16 @@
 {
-  "name": "doubao-daddy",
-  "version": "1.8.6",
-  "description": "豆包Daddy — 豆包桌面端外挂（CDP 注入）：免打扰授权 + 账号/主题/会话/模型/自动化/电脑等全套增强",
+  "name": "dbflow",
+  "version": "1.9.3",
+  "description": "豆Flow（DBFlow）— 豆包桌面端自动化控制台（CDP 注入）：授权免打扰 + 账号/主题/会话/模型/自动化/电脑等全套增强",
   "bin": {
-    "doubao-daddy": "bin/doubao-daddy.js"
+    "dbflow": "bin/dbflow.js"
   },
   "main": "src/cli.js",
   "scripts": {
-    "start": "node bin/doubao-daddy.js start",
-    "attach": "node bin/doubao-daddy.js attach",
-    "doctor": "node bin/doubao-daddy.js doctor",
-    "status": "node bin/doubao-daddy.js status",
+    "start": "node bin/dbflow.js start",
+    "attach": "node bin/dbflow.js attach",
+    "doctor": "node bin/dbflow.js doctor",
+    "status": "node bin/dbflow.js status",
     "test": "node test/run-mock-test.js",
     "test:docker": "bash test/run-docker-vm-test.sh",
     "build:portable": "bash scripts/build-win-portable.sh"

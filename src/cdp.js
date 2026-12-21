@@ -137,7 +137,9 @@ class CDP {
 
 /** 列出调试端口下所有可注入的页面 target（host 默认本机回环，可指向容器/另一台机器） */
 async function listTargets(port, host) {
-  const res = await fetch('http://' + (host || '127.0.0.1') + ':' + port + '/json/list');
+  // v1.8.8：加超时，避免调试端口半开/无响应时 fetch 永久挂起，
+  // 把 daemon.tickBusy 锁死导致整个守护循环（含豆包自愈）停摆。
+  const res = await fetch('http://' + (host || '127.0.0.1') + ':' + port + '/json/list', { signal: AbortSignal.timeout(1500) });
   if (!res.ok) throw new Error('调试端口返回 HTTP ' + res.status);
   const arr = await res.json();
   if (!Array.isArray(arr)) return [];

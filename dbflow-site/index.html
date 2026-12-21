@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>豆包Daddy v1.8.6 · 豆包桌面端外挂 · 绿色版下载</title>
-<meta name="description" content="豆包Daddy v1.8.6 发布页：给豆包桌面端装上的外挂控制台，首页状态台、审计中心、黑名单、UAC 提醒、校准中心、授权免打扰、跨会话待确认巡检、空闲关机强制生效、任务停下自动追问继续、现场硬件待办不追问、账号、主题、会话、模型、自动化。Windows 绿色便携版免费下载。">
+<title>DBFlow v1.9.3 · 豆Flow — 豆包桌面端自动化控制台 · 绿色版下载</title>
+<meta name="description" content="豆Flow（DBFlow）v1.9.3 发布页：给豆包桌面端装上的本地自动化控制台，首页状态台、审计中心、黑名单、UAC 提醒、校准中心、授权免打扰、跨会话待确认巡检、空闲关机强制生效、任务停下自动追问继续、现场硬件待办不追问、账号、主题、会话、模型、自动化。Windows 绿色便携版免费下载。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1220'/%3E%3Crect x='14' y='18' width='36' height='28' rx='9' fill='%2334e3c2'/%3E%3Ccircle cx='24' cy='31' r='3.5' fill='%230b1220'/%3E%3Ccircle cx='40' cy='31' r='3.5' fill='%230b1220'/%3E%3Crect x='29' y='10' width='6' height='9' rx='3' fill='%2334e3c2'/%3E%3C/svg%3E">
 <style>
   :root{
@@ -267,9 +267,9 @@
 
 <header>
   <div class="wrap nav">
-    <a class="brand" href="#top" aria-label="豆包Daddy 首页">
+    <a class="brand" href="#top" aria-label="DBFlow（豆Flow）首页">
       <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0f1c33" stroke="rgba(52,227,194,.35)"/><rect x="14" y="19" width="36" height="27" rx="9" fill="#34e3c2"/><circle cx="24" cy="31" r="3.4" fill="#08111f"/><circle cx="40" cy="31" r="3.4" fill="#08111f"/><rect x="29" y="10" width="6" height="10" rx="3" fill="#34e3c2"/><path d="M25 39c4 3 10 3 14 0" stroke="#08111f" stroke-width="3" stroke-linecap="round" fill="none"/></svg>
-      豆包Daddy <small>v1.8.6</small>
+      DBFlow <small>豆Flow · v1.9.3</small>
     </a>
     <nav class="nav-links">
       <a href="#features">功能</a>
@@ -286,13 +286,13 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div>
-        <div class="pill"><span class="dot"></span> v1.8.6 正式发布 · 修复 10 分钟空闲关机不生效：/f 强制 + 退出码可观测 + 未生效自检重试 · Windows 绿色便携版 · 2026-12-20</div>
-        <h1>给豆包桌面端，<br>装上一个<span class="grad">外挂面板</span></h1>
-        <p class="lead">参考 <strong>WorkDaddy</strong> 的外挂思路：不改安装包、不登录第三方账号。启动豆包Daddy 即自动带起豆包（像 WorkDaddy 一样），通过调试端口注入<b>五组导航控制台</b>——首页状态台、审计中心、校准中心、黑名单与 UAC 提醒一目了然；<strong>授权免打扰</strong>自动处理「是否允许」弹窗，外加账号、主题、会话、模型、自动化等一整套增强。v1.8.3 起，任务做了一小节就回复停下、或手机端误碰停止生成时，会自动发一句「继续执行」把任务接起来；v1.8.4 起，长脚本/文档授权卡片照样自动放行，而豆包要求真人到现场断电上电、解锁屏锁、开 WiFi 时不会追问，避免死循环；v1.8.5 起，侧边栏标「待确认」的会话会被自动打开并放行其中卡住的授权卡，随后切回原会话，识别不到时也会留下审计告警；v1.8.6 起，空闲自动关机会带 <span class="mono">/f</span> 强制关闭阻止关机的应用，并核对系统命令退出码，没真正关掉时留审计/日志并自动强制重试一次，不再静默重复。</p>
+        <div class="pill"><span class="dot"></span> v1.9.3 正式发布 · 品牌统一 DBFlow / 豆Flow / dbflow · 自动化 2.0：waitFor / condition / webhook / 重试 / 超时 / 变量 / 事件触发 / 错过补偿 / 模板库 / 导入预览 · Windows 绿色便携版 · 2026-12-21</div>
+        <h1>给豆包桌面端，<br>装上一个<span class="grad">自动化控制台</span></h1>
+        <p class="lead"><strong>豆Flow（DBFlow）</strong>参考 <strong>WorkDaddy</strong> 的设计思路：不改安装包、不登录第三方账号。启动豆Flow 即自动带起豆包（像 WorkDaddy 一样），通过调试端口注入<b>五组导航控制台</b>——首页状态台、审计中心、校准中心、黑名单与 UAC 提醒一目了然；<strong>授权免打扰</strong>自动处理「是否允许」弹窗，外加账号、主题、会话、模型、自动化等一整套增强。v1.8.3 起，任务做了一小节就回复停下、或手机端误碰停止生成时，会自动发一句「继续执行」把任务接起来；v1.8.4 起，长脚本/文档授权卡片照样自动放行，而豆包要求真人到现场断电上电、解锁屏锁、开 WiFi 时不会追问，避免死循环；v1.8.5 起，侧边栏标「待确认」的会话会被自动打开并放行其中卡住的授权卡，随后切回原会话，识别不到时也会留下审计告警；v1.8.6 起，空闲自动关机会带 <span class="mono">/f</span> 强制关闭阻止关机的应用，并核对系统命令退出码，没真正关掉时留审计/日志并自动强制重试一次；v1.8.7 起修复后台进程关机被系统拒绝（exit 5）的问题（立即关机改 8 秒延时注册），并把正式安装升级到含豆包自动拉起守护的修复版，豆包掉线会自动拉起。</p>
         <div class="cta-row">
-          <a class="btn btn-primary" href="downloads/DoubaoDaddy-Portable-1.8.6.zip" download>
+          <a class="btn btn-primary" href="downloads/DBFlow-Portable-1.9.3.zip" download>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
-            <span>下载绿色版 v1.8.6<small>Windows x64 · 34 MB · 解压即用</small></span>
+            <span>下载绿色版 v1.9.3<small>Windows x64 · 34 MB · 解压即用</small></span>
           </a>
           <a class="btn btn-ghost" href="#download">查看校验值 &amp; 备用下载</a>
         </div>
@@ -302,7 +302,7 @@
           <span><i></i>不修改豆包安装包</span>
           <span><i></i>数据存本机</span>
         </div>
-        <div class="os-note" id="osNote">当前设备不是 Windows：本页 v1.8.6 绿色版为 Windows 10/11 x64 构建，macOS 可下载源码后用 <span class="mono">scripts/start-mac.command</span> 运行。</div>
+        <div class="os-note" id="osNote">当前设备不是 Windows：本页 v1.9.3 绿色版为 Windows 10/11 x64 构建，macOS 可下载源码后用 <span class="mono">scripts/start-mac.command</span> 运行。</div>
       </div>
 
       <div class="stage" aria-hidden="true">
@@ -321,13 +321,13 @@
           </div>
           <div class="dialog">
             <h4>是否允许访问项目文件夹？<em>自动允许</em></h4>
-            <p>豆包Daddy 识别到授权确认弹窗，按你的免打扰规则放行并写入审计日志。</p>
+            <p>豆Flow 识别到授权确认弹窗，按你的免打扰规则放行并写入审计日志。</p>
             <div class="dialog-btns"><b>拒绝</b><b>允许一次</b><b class="ok">允许</b></div>
           </div>
           <div class="dd-panel">
             <div class="dd-head">
               <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#34e3c2"/><circle cx="24" cy="31" r="3.4" fill="#08111f"/><circle cx="40" cy="31" r="3.4" fill="#08111f"/><path d="M25 39c4 3 10 3 14 0" stroke="#08111f" stroke-width="3" stroke-linecap="round" fill="none"/></svg>
-              <strong>豆包Daddy</strong><span>● 免打扰已开</span>
+              <strong>豆Flow</strong><span>● 免打扰已开</span>
             </div>
             <div class="dd-tabs"><i class="on">首页</i><i>运行</i><i>资产</i><i>自动化</i><i>系统</i></div>
             <div class="dd-body">
@@ -336,7 +336,7 @@
               <div class="dd-row"><span>批量删除</span><span class="sw"></span></div>
               <div class="dd-row"><span>弹窗自动点允许</span><span class="sw on"></span></div>
             </div>
-            <div class="dd-foot"><span>今日自动放行 12 次</span><span>v1.8.6</span></div>
+            <div class="dd-foot"><span>今日自动放行 12 次</span><span>v1.9.3</span></div>
           </div>
           <div class="float-btn"><svg viewBox="0 0 64 64"><rect x="14" y="19" width="36" height="27" rx="9" fill="#08111f"/><circle cx="24" cy="31" r="3.4" fill="#34e3c2"/><circle cx="40" cy="31" r="3.4" fill="#34e3c2"/><rect x="29" y="10" width="6" height="10" rx="3" fill="#08111f"/></svg></div>
         </div>
@@ -355,17 +355,17 @@
       <div class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#34e3c2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-2"/><path d="M12 12h9v4h-9a2 2 0 0 1 0-4Z"/></svg></div>
         <h3>解压即用，自带运行时</h3>
-        <p>内置 Node.js 22 与原生 GUI 启动器 <code>DoubaoDaddyLauncher.exe</code>，双击 <code>Start-DoubaoDaddy.cmd</code> 即可，不装环境、不留黑框。</p>
+        <p>内置 Node.js 22 与原生 GUI 启动器 <code>DBFlowLauncher.exe</code>，双击 <code>Start-DBFlow.cmd</code> 即可，不装环境、不留黑框。</p>
       </div>
       <div class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#34e3c2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.4 8.3 8 9 4.6-.7 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg></div>
         <h3>账号数据不随换包丢失</h3>
-        <p>配置、账号登录态快照、自动化与审计日志都放在 <code>%APPDATA%\DoubaoDaddy\</code>，换新版或删掉旧文件夹都不影响。</p>
+        <p>配置、账号登录态快照、自动化与审计日志都放在 <code>%APPDATA%\DBFlow\</code>，换新版或删掉旧文件夹都不影响。</p>
       </div>
       <div class="card reveal">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="#34e3c2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="m5 5 3 3"/><path d="M2 12h4"/><circle cx="12" cy="13" r="6"/><path d="M12 10v3l2 1"/></svg></div>
         <h3>一键启停，随时可退</h3>
-        <p><code>Stop-DoubaoDaddy.cmd</code> 会优雅停掉外挂、清理页面注入并恢复休眠状态，豆包本身继续运行；停止后无进程/端口占用，解压目录可直接删除；重复点停止也不会出错。账号数据保留在 <code>%APPDATA%\DoubaoDaddy</code>。</p>
+        <p><code>Stop-DBFlow.cmd</code> 会优雅停掉豆Flow、清理页面注入并恢复休眠状态，豆包本身继续运行；停止后无进程/端口占用，解压目录可直接删除；重复点停止也不会出错。账号数据保留在 <code>%APPDATA%\DBFlow</code>。</p>
       </div>
     </div>
   </section>
@@ -433,7 +433,7 @@
       <div class="feature reveal">
         <div class="tag">设置 · 关于</div>
         <h3>诊断与环境信息</h3>
-        <p>中 / English 切换、本地 API 地址、版本与数据目录、审计日志位置、运行环境诊断，一眼看清外挂状态。</p>
+        <p>中 / English 切换、本地 API 地址、版本与数据目录、审计日志位置、运行环境诊断，一眼看清运行状态。</p>
       </div>
     </div>
   </section>
@@ -443,12 +443,12 @@
     <div class="sec-head reveal">
       <div class="eyebrow">Quick Start</div>
       <h2>三步用上</h2>
-      <p>无需先手动打开豆包——只启动豆包Daddy，它会自己把豆包带着启动。</p>
+      <p>无需先手动打开豆包——只启动豆Flow，它会自己把豆包带着启动。</p>
     </div>
     <div class="steps">
       <div class="step reveal">
         <h3>解压并启动</h3>
-        <p>解压 ZIP 到任意目录，双击 <code>Start-DoubaoDaddy.cmd</code>。启动器会自动拉起豆包与守护进程；若豆包已开着，会先温和关闭它再带调试端口重启，全程不用你动手，也不弹黑框。</p>
+        <p>解压 ZIP 到任意目录，双击 <code>Start-DBFlow.cmd</code>。启动器会自动拉起豆包与守护进程；若豆包已开着，会先温和关闭它再带调试端口重启，全程不用你动手，也不弹黑框。</p>
       </div>
       <div class="step reveal">
         <h3>找到右下角面板</h3>
@@ -460,7 +460,7 @@
       </div>
     </div>
     <div class="notice reveal">
-      <b>如实说明：</b>当前版本基于模拟页面与容器化双机环境完成 142 项本机端到端测试；真实豆包上已实测 DOM 校准、自动放行/内联终端卡片/本地模式，以及 v1.8 的启停、双页面注入、五组导航、首页 4 卡、审计中心、校准与真实 UAC 检测；v1.8.1 起 UAC 不再阻断自动授权/续接（真机验证无 UAC 时不再误报检测不可用，UAC 期间自动放行由端到端测试覆盖）；v1.8.2 移除紧急暂停后完成真机复验（无暂停按钮、总开关与运行自动开启保留、旧配置清理、启停零残留）；v1.8.3 起新增「任务停下自动追问继续」（完成一小节就回复、手机端误碰停止时自动发「继续执行」，带任务窗口/静止/次数/去重护栏与审计，真机复验开关与设置可见）；v1.8.4 修复超长授权卡片（整篇脚本/文档塞进确认卡）不自动放行，并新增「需真人现场操作硬件时不追问」（断电上电/屏锁/WiFi/设备离线，可补关键词，写 auto-resume-skipped 审计）；真机复验 5136 字符卡片识别、增强页配置与审计筛选项；v1.8.5 起新增「跨会话待确认巡检」（自动打开未渲染的待确认会话并放行，真机实测打开「斐讯盒子T1备份与刷固件」、放行终端授权卡并切回原会话）、通用结构化授权卡片兜底与 <span class="mono">auto-allow-missed</span> 漏检告警，审计中心共 10 个筛选项；v1.8.6 起修复「10 分钟空闲关机不生效」：关机/重启带 <span class="mono">/f</span> 强制关闭阻止关机的应用，捕获 <span class="mono">shutdown.exe</span> 退出码与错误输出，90 秒自检发现守护仍在运行即写 <span class="mono">auto-shutdown-failed</span> 审计/日志并自动强制重试一次（<span class="mono">auto-shutdown-retry</span>），审计中心共 11 个筛选项，142 项测试与真机只读复验通过；账号切换与真实关机等破坏性场景未在真实账号上实测（由模拟、演练模式与可撤销探测覆盖，未主动触发真实关机以免打断会话与任务）。豆包Daddy 是第三方本地工具，非字节跳动官方产品。
+      <b>如实说明：</b>当前版本基于模拟页面与容器化双机环境完成 144 项本机端到端测试；真实豆包上已实测 DOM 校准、自动放行/内联终端卡片/本地模式，以及 v1.8 的启停、双页面注入、五组导航、首页 5 卡（含豆包健康）、审计中心、校准与真实 UAC 检测；v1.9.3 按计划表补齐可靠性加固：首页豆包健康卡（在线/自愈次数/拉起结果首屏可见）、自愈链路自检（mock 断连演练验证守护不死锁，不真杀豆包/不影响任务）、最近 30 分钟异常聚合告警条、审计中文可解释（命中规则/点击方式/原因）；v1.8.1 起 UAC 不再阻断自动授权/续接（真机验证无 UAC 时不再误报检测不可用，UAC 期间自动放行由端到端测试覆盖）；v1.8.2 移除紧急暂停后完成真机复验（无暂停按钮、总开关与运行自动开启保留、旧配置清理、启停零残留）；v1.8.3 起新增「任务停下自动追问继续」（完成一小节就回复、手机端误碰停止时自动发「继续执行」，带任务窗口/静止/次数/去重护栏与审计，真机复验开关与设置可见）；v1.8.4 修复超长授权卡片（整篇脚本/文档塞进确认卡）不自动放行，并新增「需真人现场操作硬件时不追问」（断电上电/屏锁/WiFi/设备离线，可补关键词，写 auto-resume-skipped 审计）；真机复验 5136 字符卡片识别、增强页配置与审计筛选项；v1.8.5 起新增「跨会话待确认巡检」（自动打开未渲染的待确认会话并放行，真机实测打开「斐讯盒子T1备份与刷固件」、放行终端授权卡并切回原会话）、通用结构化授权卡片兜底与 <span class="mono">auto-allow-missed</span> 漏检告警，审计中心共 10 个筛选项；v1.8.6 起修复「10 分钟空闲关机不生效」：关机/重启带 <span class="mono">/f</span> 强制关闭阻止关机的应用，捕获 <span class="mono">shutdown.exe</span> 退出码与错误输出，90 秒自检发现守护仍在运行即写 <span class="mono">auto-shutdown-failed</span> 审计/日志并自动强制重试一次（<span class="mono">auto-shutdown-retry</span>），审计中心共 11 个筛选项，142 项测试与真机只读复验通过；账号切换与真实关机等破坏性场景未在真实账号上实测（由模拟、演练模式与可撤销探测覆盖，未主动触发真实关机以免打断会话与任务）。v1.9.3 自动化 2.0：新增 waitFor（文本/选择器出现或消失，带超时）、condition（分支步骤）、webhook（仅 https，限流+超时）、任务级总超时/重试/onError、变量插值（日期/时间/任务/账号/上次结果）、事件触发扩展（UAC/豆包上下线/登录失效/空闲）与错过补偿（skip/run-once）、内置 10 个模板、导入预览与 dry-run。豆Flow 是第三方本地工具，非字节跳动官方产品。
     </div>
   </section>
 
@@ -468,46 +468,46 @@
   <section id="download" class="wrap">
     <div class="sec-head reveal">
       <div class="eyebrow">Download</div>
-      <h2>下载豆包Daddy v1.8.6</h2>
+      <h2>下载豆Flow v1.9.3</h2>
       <p>免费、免安装。一个 ZIP 包含全部运行所需文件；下方提供两条下载线路与 SHA-256 校验值。</p>
     </div>
     <div class="dl-wrap reveal">
       <div class="dl-top">
         <div>
-          <h3 class="dl-title">豆包Daddy 绿色版 <span class="vtag">v1.8.6</span></h3>
+          <h3 class="dl-title">豆Flow 绿色版 <span class="vtag">v1.9.3</span></h3>
           <p class="dl-sub">Windows 10 / 11 x64 · 便携 ZIP · 内置 Node.js 22.23.1 · 普通权限 · 无管理员模式/UAC</p>
         </div>
       </div>
 
       <div class="dl-actions">
-        <a class="btn btn-primary dl-btn" href="downloads/DoubaoDaddy-Portable-1.8.6.zip" download>
+        <a class="btn btn-primary dl-btn" href="downloads/DBFlow-Portable-1.9.3.zip" download>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
-          <span>主下载线路<small>DoubaoDaddy-Portable-1.8.6.zip</small></span>
+          <span>主下载线路<small>DBFlow-Portable-1.9.3.zip</small></span>
         </a>
-        <a class="btn btn-ghost dl-btn" href="backup/DoubaoDaddy-Portable-1.8.6.zip" download>
+        <a class="btn btn-ghost dl-btn" href="backup/DBFlow-Portable-1.9.3.zip" download>
           <svg viewBox="0 0 24 24" fill="none" stroke="#34e3c2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
-          <span>备用下载线路<small>同一文件镜像路径 · 约 33.8 MB</small></span>
+          <span>备用下载线路<small>同一文件镜像路径 · 约 34 MB</small></span>
         </a>
       </div>
 
       <div class="dl-info">
-        <div><b>版本号</b><span>v1.8.6（正式版）</span></div>
-        <div><b>发布日期</b><span>2026-12-20</span></div>
-        <div><b>文件大小</b><span>33.8 MB（35,466,581 字节）</span></div>
-        <div><b>文件名</b><span class="mono">DoubaoDaddy-Portable-1.8.6.zip</span></div>
+        <div><b>版本号</b><span>v1.9.3（正式版）</span></div>
+        <div><b>发布日期</b><span>2026-12-21</span></div>
+        <div><b>文件大小</b><span>34 MB（35,583,714 字节）</span></div>
+        <div><b>文件名</b><span class="mono">DBFlow-Portable-1.9.3.zip</span></div>
         <div><b>应用平台</b><span>Windows 10 / 11 x64</span></div>
         <div><b>打包类型</b><span>绿色便携 ZIP（免安装）</span></div>
         <div><b>内置运行时</b><span>Node.js 22.23.1（win-x64）</span></div>
         <div><b>许可</b><span>MIT · 本地构建</span></div>
         <div class="sha-box">
           <span>SHA-256</span>
-          <code id="shaText">d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c</code>
+          <code id="shaText">c11f420780f980431731b37842f5228caeb79520f634b29dc574b8d54435d187</code>
           <button class="copy-btn" type="button" id="copySha">复制校验值</button>
         </div>
       </div>
       <div class="backup-line">
         <span>备用下载：</span>
-        <a href="backup/DoubaoDaddy-Portable-1.8.6.zip" download>线路 2 直链</a>
+        <a href="backup/DBFlow-Portable-1.9.3.zip" download>线路 2 直链</a>
         <span>· 若主线路较慢或被拦截，请改用备用线路；下载后可对照上方 SHA-256 校验文件完整性。</span>
       </div>
     </div>
@@ -518,8 +518,10 @@
     <div class="two-col">
       <div class="log reveal">
         <h3><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#34e3c2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg> 更新日志</h3>
-        <span class="date">v1.8.6 · 2026-12-20 · 修复空闲关机不生效：/f 强制 + 退出码可观测 + 未生效自检重试 + 142 项测试与真机复验</span>
+        <span class="date">v1.9.3 · 2026-12-21 · 品牌统一 DBFlow / 豆Flow / dbflow · 自动化 2.0：waitFor / condition / webhook / 重试 / 超时 / 变量 / 模板库 / 导入预览 / dry-run · 144 项端到端 + 35 项分版本回归</span>
         <ul>
+          <li><b>★品牌统一为 DBFlow / 豆Flow / dbflow（v1.9.3）</b>：对外产品名统一 <b>DBFlow</b>，中文名 <b>豆Flow</b>，命令行 / 包名 / 脚本别名统一 <b>dbflow</b>，不再混用其他旧称。启动器改为 <span class="mono">DBFlowLauncher.exe</span>、脚本 <span class="mono">Start-DBFlow.cmd</span> / <span class="mono">Stop-DBFlow.cmd</span>、安装包 <span class="mono">DBFlow-Portable-1.9.3.zip</span>，环境变量统一 <span class="mono">DBFLOW_*</span>，数据目录改为 <span class="mono">%APPDATA%\DBFlow</span>；首次以新目录启动且其中还没有 <span class="mono">db.json</span> 时，自动从历史数据目录只读复制一份（账号 / 设置 / 审计 / 导出 / 令牌，排除日志与临时文件，旧目录保留不删）并在日志留迁移记录。追加 5 项品牌统一回归检查（命名入口、版本一致、健康字段、旧数据只读迁移、可发布内容零旧称），全量 144 项端到端测试全部通过。</li>
+          <li><b>★修复「后台进程关机被拒 exit 5」+ 正式安装升级守护版（v1.8.7）</b>：真机 5 分钟空闲关机审计出现 <span class="mono">auto-shutdown-failed code=5</span>（拒绝访问），根因是后台守护进程调 <span class="mono">shutdown.exe /s /f /t 0</span>（立即关机）被系统拒绝，带短延时则正常。现关机会改为 <span class="mono">/t 8</span> 注册（留 8 秒取消窗口），并修正自检重试的死代码、exit 5 时给出明确排查指引。同时把本机正式安装从 v1.6.2 升级到 v1.8.7（含豆包自动拉起守护），解决「点 Start 后豆包不启动」的问题。已用可撤销探测确认关机命令可被系统接受，未主动触发真实关机以免打断会话。</li>
           <li><b>★修复「10 分钟空闲关机不生效」（v1.8.6）</b>：真机日志两次打印「已执行系统关机」，机器却连续开机 1 天 12 小时，且没有任何报错。根因是旧版用 <span class="mono">stdio:'ignore'</span> 吞掉 <span class="mono">shutdown.exe</span> 退出码与错误输出、把「发起成功」当成「关机成功」，且关机命令不带 <span class="mono">/f</span>——只要有应用设置了「阻止关机」原因，Windows 就停在确认界面等人工点击，命令退出码却是 0；守护进程也没有事后校验，于是每 10 分钟静默重复无效动作。现关机/重启带 <b>/f 强制</b>（「电脑」页可开关，默认开启），<b>捕获退出码与错误输出</b>（失败写 <span class="mono">auto-shutdown-failed</span> 审计、日志与页面告警），并新增 <b>90 秒自检</b>：动作发起后守护仍在运行即判定未生效，自动以 /f 重试一次、写 <span class="mono">auto-shutdown-retry</span>，仍不生效则提示检查应用/系统策略并停止重试，不会无限循环。审计中心新增「关机未生效」筛选项（共 11 个），首页计入今日失败次数。UAC 仍只提醒不阻断、豆包守护自动拉起不受影响。142 项测试全部通过，真机只读复验（未主动触发真实关机以免打断会话）。</li>
           <li><b>★彻底解决「授权没有自动放行」（v1.8.5）</b>：真机定位到豆包桌面端只渲染当前打开的会话，侧边栏标了「待确认」的会话里的授权卡片根本不在 DOM 中，旧版只扫当前页面按钮，这类授权永远不会自动放行且失败静默。现新增<b>跨会话待确认巡检</b>：自动展开侧边栏、识别 <span class="mono">conversation-list-v2-status-pending-confirmation</span> 徽标、真实点击打开该会话，下一轮放行新渲染出来的授权卡，处理完<b>自动切回原会话</b>；写 <span class="mono">chat-patrol</span> 审计，增强页可开关（默认开启），仍由免打扰总开关统一控制。另有<b>通用结构化兜底识别</b>：不再依赖按钮文案白名单、弹窗 role / fixed 定位 / 类名 / 文本长度上限，只认「授权等待信号 + 成对按钮（拒绝 + 非拒绝）的紧凑卡片」，换文案、换 DOM、超长正文都能覆盖；以及<b>漏检可观测</b>：识别不出允许按钮时写 <span class="mono">auto-allow-missed</span> 审计（附信号与按钮快照）并打日志，审计中心新增「授权漏检」「跨会话巡检」筛选项（共 10 个），不再静默跳过。真机实测：升级后 4 秒内自动打开「斐讯盒子T1备份与刷固件」待确认会话、放行卡住的终端授权卡、13 秒后切回原会话。UAC 仍只提醒不阻断，豆包守护自动拉起不受影响。136 项测试全部通过。</li>
           <li><b>★超长授权卡片放行修复 + 现场硬件待办不追问（v1.8.4）</b>：本机实测定位到豆包把整篇 Markdown 文档（4576 字符）塞进确认卡时，弹窗上下文识别的 4000 字符上限让整张卡片被跳过，「允许一次 Ctrl+Enter」找不到所属弹窗、任务停摆；现放宽上限并改用「授权问句在卡片头部 + 紧凑卡片 + 强授权语义」结构化判定，长脚本/文档授权卡片照样自动放行，同时按候选签名锁定按钮，连续两张弹窗不误点、不漏记审计。另一处：豆包要求<b>真人到现场断电/上电、解锁屏锁、开 WiFi、连上离线设备</b>时，发「继续执行」只会让它再问一遍；现立即锁定本轮追问并写 <span class="mono">auto-resume-skipped</span> 审计（审计中心新增「现场待办」筛选项，共 8 个），直到用户发新消息或新一轮任务启动才解除，增强页还可补充自定义关键词。UAC 仍只提醒不阻断，豆包守护自动拉起不受影响。129 项测试全部通过，真机复验 5136 字符卡片识别、配置与审计可见、启停零残留。</li>
@@ -530,7 +532,7 @@
           <li><b>★测试（v1.8.0）</b>：新增 v1.8 控制台 14 项与面板外观 / 经典九标签 / Esc 回归，端到端 <b>115 项全部通过</b>；真机验证启停、双页面注入、五组导航、审计中心、校准、紧急暂停、真实 UAC 检测与停止零残留。</li>
           <li><b>★安全与健壮性修复（v1.7.5）</b>：自动化任务触发渲染做转义并对事件/星期/月份/id 严格校验，杜绝存储型 XSS；豆包拉起与电源动作补齐子进程 error 监听；Windows 睡眠改走 PowerShell <span class="mono">SetSuspendState('Suspend')</span>；<span class="mono">start</span> 改用异步进程检测；API 令牌常量时间比较、CORS 白名单、更新链接仅允许 https；发现任务请求 8 秒超时/1MB 上限；一次性定时必须晚于当前时间；便携包根目录加入 MIT <span class="mono">LICENSE</span>。</li>
           <li><b>★豆包守护检测修复（v1.7.4）</b>：豆包状态默认检测改为<b>优先探测调试端口</b> <span class="mono">/json/version</span>（可达即判定运行中），仅在端口不可达时回退进程名检测；Windows 回退改为异步 <span class="mono">tasklist</span>（2.5 秒超时），隐藏窗口或受限环境下不再误报「豆包已关闭」。</li>
-          <li><b>★退出零残留（v1.7.3）</b>：修复 <span class="mono">Stop-DoubaoDaddy.cmd</span> 停止失败；退出时先对豆包页面执行清理（移除面板、输入框增强条、快捷语、分叉按钮、页面/主题样式与壁纸，清空定时器/监听器），再关闭本地 API、恢复休眠状态、取消挂起关机并删除 <span class="mono">daemon.json</span>；停止后无后台进程/端口占用，<b>解压目录可直接删除</b>（账号数据仍保留在 <span class="mono">%APPDATA%\DoubaoDaddy</span>）。</li>
+          <li><b>★退出零残留（v1.7.3）</b>：修复 <span class="mono">Stop-DBFlow.cmd</span> 停止失败；退出时先对豆包页面执行清理（移除面板、输入框增强条、快捷语、分叉按钮、页面/主题样式与壁纸，清空定时器/监听器），再关闭本地 API、恢复休眠状态、取消挂起关机并删除 <span class="mono">daemon.json</span>；停止后无后台进程/端口占用，<b>解压目录可直接删除</b>（账号数据仍保留在 <span class="mono">%APPDATA%\DBFlow</span>）。</li>
           <li><b>★豆包在后台也能自动授权（非前台 / 被遮挡 / 最小化）</b>：页面 <span class="mono">visibilityState=hidden</span> 时守护进程优先 <b>DOM 直点</b>（不依赖窗口焦点与坐标命中）自动放行授权弹窗，仍保留真实鼠标与 <span class="mono">Ctrl+Enter</span> 兜底；WorkBuddy 在前台、豆包在后面时任务授权照常自动放行。</li>
           <li><b>★任务中断自动继续（后台同样生效）</b>：后台页面出现「继续生成」时优先 DOM 直点自动续接，点击后校验生效并记录审计（<span class="mono">background</span> / <span class="mono">method</span>）。</li>
           <li><b>★修复真实豆包「新对话 Ctrl Shift K」按钮识别</b>：优先点击 <span class="mono">[data-testid="create_conversation_button"] [role="button"]</span>，并用去快捷键后缀规则兜底匹配；会话「接续 / 从此分叉」恢复正常。</li>
@@ -551,7 +553,7 @@
           </details>
           <details class="reveal">
             <summary>需要先手动打开或退出豆包吗？</summary>
-            <p>不需要。豆包Daddy 会自己把豆包带起来：如果豆包没开，就直接以调试端口启动；如果豆包已经开着但没调试端口（单实例客户端），会自动关闭旧实例再带调试端口重启。只有自动关闭失败（例如豆包以管理员身份运行）时，才会提示你手动退出后点「重试」。</p>
+            <p>不需要。豆Flow 会自己把豆包带起来：如果豆包没开，就直接以调试端口启动；如果豆包已经开着但没调试端口（单实例客户端），会自动关闭旧实例再带调试端口重启。只有自动关闭失败（例如豆包以管理员身份运行）时，才会提示你手动退出后点「重试」。</p>
           </details>
           <details class="reveal">
             <summary>启动失败提示「没有找到豆包客户端」怎么办？</summary>
@@ -563,7 +565,7 @@
           </details>
           <details class="reveal">
             <summary>数据存在哪里？换电脑怎么迁移？</summary>
-            <p>Windows 在 <code>%APPDATA%\DoubaoDaddy\</code>（含 <code>db.json</code>、账号快照、审计日志、导出文件）。迁移时复制整个目录即可；账号导出文件本身带密码加密。</p>
+            <p>Windows 在 <code>%APPDATA%\DBFlow\</code>（含 <code>db.json</code>、账号快照、审计日志、导出文件）。迁移时复制整个目录即可；账号导出文件本身带密码加密。</p>
           </details>
           <details class="reveal">
             <summary>支持 macOS / Linux 吗？</summary>
@@ -580,11 +582,11 @@
 
 <footer>
   <div class="wrap foot">
-    <div>豆包Daddy v1.8.6 · 第三方本地效率工具，非字节跳动官方产品 · 参考 WorkDaddy 设计思路</div>
+    <div>DBFlow（豆Flow）v1.9.3 · 第三方本地效率工具，非字节跳动官方产品 · 参考 WorkDaddy 设计思路</div>
     <div class="foot-links">
       <a href="#features">功能</a>
       <a href="#download">下载</a>
-      <a href="downloads/DoubaoDaddy-Portable-1.8.6.zip" download>绿色版 ZIP</a>
+      <a href="downloads/DBFlow-Portable-1.9.3.zip" download>绿色版 ZIP</a>
       <a href="#top">回到顶部 ↑</a>
     </div>
   </div>

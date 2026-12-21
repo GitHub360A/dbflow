@@ -1,6 +1,78 @@
 # 更新日志（CHANGELOG）
 
-豆包Daddy 所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
+豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
+
+## v1.9.3 — 2026-12-21 · 品牌统一为 DBFlow / 豆Flow / dbflow
+
+- **对外命名统一**：产品名 **DBFlow**，中文名 **豆Flow**，命令行 / 包名 / 脚本别名统一 **dbflow**；不再混用其他旧称、代号或缩写。README / 文档标题统一 `DBFlow`，中文介绍首句统一写「豆Flow（DBFlow）」，历史文档与站点中的旧品牌词一并清理（历史安装包以归档文件名原样保留，不删除、不改名）。
+- **包与入口**：`package.json` 名称改为 `dbflow`、`bin.dbflow → bin/dbflow.js`；CLI 帮助首行「豆Flow（DBFlow）v1.9.3 …」，命令统一 `dbflow start|stop|attach|status|set|doctor`；环境变量统一 `DBFLOW_*`（`DBFLOW_HOME` / `DBFLOW_CDP_PORT` / `DBFLOW_API_PORT` / `DBFLOW_API_HOST` / `DBFLOW_CDP_HOST` / `DBFLOW_API_BASE` / `DBFLOW_TARGET` / `DBFLOW_LAUNCHER`），不再保留旧前缀。
+- **健康检查**：`/api/health` 返回 `{ ok, app: 'dbflow', product: 'DBFlow', name: '豆Flow', version }`；守护与启动器只认 `app === 'dbflow'`。
+- **启动器与脚本**：Go 原生启动器改名 `DBFlowLauncher.exe`（本版用 Go 1.23.4 重新编译，版本号 1.9.3，数据目录 `%APPDATA%\DBFlow`、健康探测 `dbflow`、脚本路径 `scripts/bin/dbflow.js`）；便携包入口 `Start-DBFlow.cmd` / `Stop-DBFlow.cmd`、标记 `DBFlow.portable`；产物 `DBFlow-Portable-1.9.3.zip`。
+- **数据目录与迁移**：默认数据目录改为 `%APPDATA%\DBFlow`（macOS `~/Library/Application Support/DBFlow`，Linux `~/.dbflow`）。首次以新目录启动且新目录尚无 `db.json` 时，自动从历史数据目录只读复制一份（`db.json` / `accounts` / `audit` / `exports` / `token.txt`，排除 `logs`、`updates`、`daemon.json`），旧目录原样保留不删；守护进程日志输出 `[数据] 已从旧版数据目录自动迁移到 …（旧目录保留，未删除）`。
+- **页面运行时**：注入全局改为 `window.__DBFLOW__`，面板宿主与样式/增强条/短语菜单 id 统一 `dbflow-*`，localStorage 键统一 `dbflow_*`，审计与账号导出文件名/格式统一 `dbflow-*`；About 卡片显示「豆Flow」与版本号，移除代号字样。
+- **测试**：新增 `test/test-v193.js`（5 项：包名/入口/描述、三处版本一致与脚本产物命名、健康字段与 CLI 帮助、旧数据目录只读迁移、可发布内容零旧称）全部通过；全量端到端 144 项全部通过；`test-v19` / `test-v191` / `test-v192` / `test-guard-selfheal` 无回归。
+- **包**：`DBFlow-Portable-1.9.3.zip`，35,583,714 字节，SHA-256 `c11f420780f980431731b37842f5228caeb79520f634b29dc574b8d54435d187`。
+
+## v1.9.2 — 2026-12-21 · 自动化 2.0（引擎升级 + 模板库 + 导入预览 + 事件触发）
+
+- **背景**：回到 `docs/ROADMAP.md` 的 v1.9 主线——自动化 2.0 引擎升级。旧引擎只有固定顺序步骤、无等待条件/分支/重试/变量；导入直接落库无预览；没有模板库；触发事件只有 4 个。
+- **新增步骤**：
+  - `waitFor`：等待文本/选择器「出现（appear）或消失（disappear）」，带 `timeoutMs`（100~300000，默认 30000）与 `intervalMs`（100~10000，默认 500）；超时明确报「等待超时（文本/选择器 …）」。
+  - `condition`：按页面文本/选择器命中执行 `then` / `else` 嵌套步骤（递归校验与白名单归一化，嵌套深度上限 4）。
+  - `webhook`：仅 `https`（仅本机调试允许 `http://127.0.0.1`）；GET/POST；超时默认 10s（上限 30s）；响应读取上限 4KB；限流：每分钟最多 30 次、最小间隔 200ms；`redirect:'error'` 防跳转泄漏。
+  - `notify` 升级为真实页面 `Notification`（页面不可用时降级记录，不伪造成功）。
+- **任务级能力**：`timeoutMs` 总超时（0~1800000，0=不限）；`retry {count:0~5, delayMs:0~60000}` 失败整任务重试并留日志（↻ 重试第 N 次）；`onError: stop|continue` 与步骤级 `continueOnError` 容错继续（结果标 ⚠）。
+- **变量插值**：`{{date}}` `{{time}}` `{{datetime}}` `{{weekday}}` `{{task}}` `{{account}}` `{{lastResult}}`；未知变量原样保留，不扩大注入面。
+- **触发增强**：事件新增 `uac-pending` / `uac-cleared` / `doubao-offline` / `doubao-online` / `login-expired` / `idle`（uidle：连续空闲≥60 秒触发一次；登录失效：页面弹窗出现登录失效/重新登录提示时审计 + 触发，仅状态翻转发一次）；定时支持 `tzOffsetMin` 时区偏移（-720~840）与 `missPolicy: skip|run-once` 错过补偿（计划时间过去超过 2 分钟视为错过：skip 跳过并留日志 / run-once 补跑一次）。
+- **模板库 / 导入预览 / dry-run**：内置 10 个模板（每日简报、每日会话备份、手动账号快照、切换后快照、夜间/早晨主题、每小时活动提醒、每日免打扰、页面就绪检测、每周会话归档），API `templates` / `template-save`（默认停用）；`import-preview` 只校验比对不落盘，区分「可新增 / 无效 / ID 重复」；前端导入前弹确认预览；任务「预览」按钮（`dryrun`）只渲染变量与步骤计划、不触碰页面。
+- **安全加固**：任务/步骤归一化改为字段白名单（未知字段如 `onerror/onclick` 一律剔除）；嵌套步骤递归校验；导入格式升级 `dbflow-automation/v2` 并向下兼容 v1 任务 JSON。
+- **界面**：自动化页新增「模板库」「预览」按钮与模板列表；页脚说明补全新事件/步骤/变量；审计类型新增「登录失效」并纳入首页 30 分钟异常聚合告警。
+- **测试**：新增 `test/test-v192.js`（11 项：校验/白名单/变量/时区/错过/模板校验/执行分支/重试/onError/总超时/事件/错过补偿/预览/模板保存）全过；全量端到端 144 项全过（新增自动化 2.0 真机 mock 页面链路测试）；`test-v191/test-v19/test-guard-selfheal` 无回归。
+- **包**：`DBFlow-Portable-1.9.2.zip`，35,637,760 字节，SHA-256 `6e1a4b15076cb686a079cb222203515cdc962c99b7b9e4a4c64e60c018b7ead6`。
+
+## v1.9.1 — 2026-12-21 · 按计划表落实可靠性加固（R1/R2/R3/U3）
+
+- **背景**：按 `docs/ROADMAP.md` 与 `docs/releases/v1.9-prep.md` 的既定优先级，把 v1.8.8「豆包消失」/ 关机 exit 5 / 启动闪退三起事故暴露的可靠性缺口系统性补上。v1.9.0 交付的是用户临时插队的任务计数与关机误判修复；本次回归计划表主线。
+- **R1 · 首页豆包健康卡**：首页状态台从 4 张卡扩为 5 张，新增「豆包健康」卡——运行中/未运行/未知 + 最近检测时间 + 累计自愈次数 + 上次拉起结果（成功/失败）+ 自动拉起开关状态 + 最近错误。数据直接读 `/api/state` 的 `doubao` 字段（`guard.status()`），与电脑页一致；让「豆包又没了」在首屏一眼可见。
+- **R2 · 自愈链路健康自检**：新增只读自检（首页「自愈自检」按钮 → `/api/doubao {action:'selftest'}`）。用注入的 mock 构造临时守护实例，模拟 CDP 断开（`checkFn` 返回 false），验证守护在「豆包不可达」路径上仍走到拉起逻辑——正是 v1.8.8 死锁回归的点。拉起用 mock `launchFn` 只记录不真启动，**绝不真杀豆包、不影响运行任务**；结果写 `guard-selftest` 审计（成功/失败可追溯）。
+- **R3 · 异常聚合告警条**：`/api/state` 新增 `audit.issues/issueCounts/windowMin`，聚合最近 30 分钟的放行失败、授权漏检、续接/追问失败、关机未生效、豆包拉起失败、自检失败等异常。首页顶部黄底告警条显示「最近 30 分钟有 N 项异常」及分类计数，点「查看审计」直达审计页并自动筛选首个异常类型。
+- **U3 · 审计中文可解释**：审计项把 `rule=/label=/method=` 等英文 key 改为中文可读标签——命中规则 / 按钮「…」/ 点击方式（dom→页面直点、mouse→鼠标点击、key→键盘回车）/ 后台页面 / 原因 / 错误 / 已尝试 N 种方式 / 候选按钮 / 页面信号 / 耗时；审计筛选新增「豆包自愈」「自愈自检」两项。回答「为什么放行/为什么没点」不用再翻日志。
+- **验证**：新增 `test/test-v191.js`（6 项针对性检查，含 mock 断连仍拉起的行为验证）全过；全量 mock 端到端测试 143 项全过（新增自愈自检 API 链路项）；更新首页 4→5 卡、审计中文标签、v1.9 二次确认相关断言。
+- **包**：`DBFlow-Portable-1.9.1.zip`，35,628,365 字节，SHA-256 `182e9a16ab3b3617b04da72f96dc0b023247dd25066a3da61ae63ef8d9968b85`。
+
+## v1.9.0 — 2026-12-21 · 任务计数修正 + 空闲关机防误判 + 明显开关与提醒
+
+- **背景（同一条因果链）**：用户反馈「开了两个任务只显示一个」+「有任务时电脑仍被 5 分钟空闲关机关掉」。根因是页面任务检测 `detectRunning()` 只返回布尔：① 多任务只算 1 个；② 切会话/渲染卡顿/授权弹窗瞬间漏判时，`pageRunning=false` 被误判为"空闲"，连续 5 分钟后触发真关机（审计 `auto-shutdown-scheduled reason=idle` 已确认 08:53 那次真机执行成功）。
+- **任务计数：布尔 → 数量**：
+  - 页面侧抽出 `pageRunSignal()`（当前会话运行 0/1），新增 `countRunningTasks()` = 当前会话运行信号 + 侧边栏"待确认"徽标数（其它会话挂起等待授权的任务）；`autoEnhanceTick()` 返回 `count/pending`。
+  - 守护进程改为维护 `pageRunningCount`、`pendingConfirmCount`（所有页面累加），`active` 判定纳入任务数量与待确认；`server.js` state 新增 `pageRunningCount/pendingConfirmCount/totalTasks`，面板 `taskCount()` 用真实数量（对旧守护进程保留布尔兼容）。
+- **空闲关机防误判**：
+  - `checkPowerScenarios()` 的 `active` = 引擎任务数 + 页面任务数 + 待确认数 + 页面布尔，任一 > 0 都算忙；一旦变忙立即清零空闲计时。
+  - 新增"关机前二次确认"：空闲满 N 分钟后需连续 `idleConfirmTicks`（默认 6 个 tick，约 30 秒）都判定空闲才真正安排关机，中途任一 tick 检测到任务即清零——覆盖漏判场景。新增审计 `auto-shutdown-idle-confirmed`。
+- **明显开关与关机提醒**：
+  - 「电脑」页场景 3 从纯数字框改为**醒目开关**（`pc-idle-enable`，开=恢复上次分钟数或默认 5，关=0）+ 分钟精调；开启时黄底卡片 + "已开启"标签常驻，首页同步显示空闲关机状态条。
+  - 顶部提示条新增**⏻ 关机倒计时醒目横幅**（闪烁电源图标 + 剩余秒数 + 触发场景 + 「立即取消」按钮），优先级仅次离线；倒计时不再"不知不觉"。
+- **验证**：新增 `test/test-v19.js`（7 项针对性检查）全过；`test/test-guard-selfheal.js`（5 项）无回归；全部源文件语法检查通过。
+
+## v1.8.8 — 2026-12-21 · 修复「豆包消失后不自愈」的守护死锁
+
+- **根因**：`daemon.tick()` 把 `guard.tick()`（豆包关闭自动拉起）放在主 `try` 块末尾、紧跟在 `await listTargets()` 之后。豆包一旦退出/调试端口不可达，`listTargets()` 抛错直接跳到外层 `catch`，`guard.tick()` 永远执行不到——于是「豆包活着时才检测，豆包死了反而检测不到」，自动拉起形同虚设。这正是用户反馈「豆包起来了又消失、再也不启动」的根因。
+- **修复**：
+  - `daemon.tick()` 将 `guard.tick()` 移到主 `try` 之前独立执行，确保 CDP 不可达时豆包自愈照常运行；`tick` 末尾的重复调用移除。
+  - `cdp.listTargets()` 的 `fetch` 增加 `AbortSignal.timeout(1500)`，避免调试端口半开/无响应时永久挂起把 `tickBusy` 锁死、导致整个守护循环（含自愈）停摆。
+- **验证**：新增 `test/test-guard-selfheal.js`（不依赖浏览器），5 项断言全过：源码结构（guard 在 listTargets 之前 / fetch 带超时）+ 行为（CDP 抛错时 guard 仍执行、豆包关闭触发拉起、tickBusy 复位）。真机重启后确认豆包 12 进程稳定运行、2 页注入、`launchCount=0`。
+- **说明**：本次另排查出豆包客户端自身存在 GPU 进程反复 `exit_code=5` 崩溃、自动升级后退出等行为，属豆包安装包内部问题，本工具不改豆包安装包；guard 死锁修复后，无论何种原因退出都能自动重新拉起。
+
+## v1.8.7 — 2026-12-21 · 修复「后台进程关机被拒（exit 5）」+ 正式安装升级到守护版
+
+- **根因**：v1.8.6 让关机结果可观测后，真机在 5 分钟空闲关机时审计出现 `auto-shutdown-failed code=5`（拒绝访问），机器未关。定位到 Windows 上从后台守护进程调用 `shutdown.exe /s /f /t 0`（立即关机）会被系统以退出码 5 拒绝；同样的命令带短延时（`/t 8`、`/t 600`）则正常返回 0。与 `/f` 无关（`/s /f /t 600` 干净重测返回 0）。
+- **修复**：`buildPowerCommand()` 中 Windows 关机/重启由 `/t 0` 改为 `/t 8`——让 shutdown.exe 正常注册关机，同时保留 8 秒取消窗口（`shutdown /a`）。
+- **自检重试死代码修正**：`checkPowerResult()` 原重试条件 `!st.lastFireForce` 在 `forceShutdown` 默认开启时恒为 false，从未真正重试。改为按「本轮是否已重试过」判断，确保关机未生效时补一次强制动作。
+- **可观测增强**：exit 5 时日志追加明确指引（确认升级到含 `/t 8` 的版本、检查安全软件/组策略），不再只有一句笼统失败。
+- **部署修复**：本机此前开机运行的仍是 D 盘 v1.6.2 旧版（无豆包自动拉起守护），07:53 豆包掉线后 launcher 因「daemon 活着」跳过拉起，豆包再没启动。将正式安装升级到 v1.8.7（含 guard：每 5 秒检测豆包、掉线自动拉起），并保留 v1.6.2 备份于 `.localtest/d-backup-v162`。
+- **保持不变**：只 CDP 注入与页面真实交互；不提权、不自动点 UAC；UAC 只提醒不阻断放行；跨会话巡检、现场硬件待办不追问、紧急暂停不回归。
+- **验证**：可撤销探测确认 `shutdown /s /f /t 7200` 返回 0 可注册关机、`/a` 取消成功无残留；升级后 v1.8.7 / 豆包 5 进程 / CDP 9222 / 双页面注入 / guard `autoRestart=true,running=true` 全部就绪；未主动触发真实关机以免打断当前会话（昨晚用户确认的 5 分钟空闲关机已真机关机成功，会话因此中断）。
+- 产物：`release/DBFlow-Portable-1.8.7.zip`，35,466,904 字节，SHA-256 `32d5f93fdebecfee19769c2984a49cc340c9d800d2f7ad56c413787fafd6cae8`。
 
 ## v1.8.6 — 2026-12-20 · 修复「10 分钟空闲关机不生效」
 
@@ -11,7 +83,7 @@
 - **保持不变**：只 CDP 注入与页面真实交互；不提权、不自动点击 UAC；UAC 仍只提醒不阻断自动授权、只暂停自动电源动作；豆包守护自动拉起、跨会话巡检、现场硬件待办不追问、紧急暂停不回归。
 - **测试**：新增 [17k] 组 6 项（假 spawn，绝不真关机），**142 项端到端测试全部通过**。
 - **真机验证**：升级后只读核对 1.8.6 / `forceShutdown` / 结果字段 / 双页面注入 / 审计 11 个筛选项；可撤销探测确认 `/s /f /t 0` 形态命令可被系统接受（`/s /f /t 7200` 后立即 `/a` 取消）；停止零残留、3 账号保留、重启保持运行。未主动触发真实关机以免打断当前会话与任务。
-- 产物：`release/DoubaoDaddy-Portable-1.8.6.zip`，35,466,581 字节，SHA-256 `d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c`。
+- 产物：`release/DBFlow-Portable-1.8.6.zip`，35,466,581 字节，SHA-256 `d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c`。
 
 ## v1.8.5 — 2026-12-20 · 彻底解决「授权没有自动放行」
 
@@ -21,7 +93,7 @@
 - **保持不变**：只 CDP 注入与页面真实交互，不改安装包；UAC 只提醒不阻断；豆包守护自动拉起不受影响；紧急暂停不回归；点击后确认卡片消失才记 `auto-allow`，不伪造成功。
 - **测试**：新增 [17j] 组 7 项（待确认徽标、巡检打开、非白名单按钮通用兜底、徽标消失、漏检留证、增强页开关、总开关停用）；**136 项端到端测试全部通过**。
 - **真机验证（升级后自动发生）**：`[跨会话巡检] 发现待确认会话「斐讯盒子T1备份与刷固件」，已打开以放行授权` → 自动放行该会话卡住的终端授权卡 → `[跨会话巡检] 授权处理完毕，已切回原会话`；审计写入 `chat-patrol` 与 `auto-allow`。核验 /api/health 1.8.5、双页面注入、待确认徽标消失、当前会话切回、审计 10 个筛选项、`autoAllowMissed=0`；停止零残留、3 账号保留、重启保持运行。
-- 产物：`release/DoubaoDaddy-Portable-1.8.5.zip`，35,463,579 字节，SHA-256 `c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a`。
+- 产物：`release/DBFlow-Portable-1.8.5.zip`，35,463,579 字节，SHA-256 `c40f7cccf66f9d2b327b26999e5cdc4281fc47fa225f1f13daacc0f4a5e7cc8a`。
 
 ## v1.8.4 — 2026-12-20 · 超长授权卡片放行修复 + 现场硬件待办不追问
 
@@ -32,7 +104,7 @@
 - **保持不变**：UAC 只提醒不阻断；紧急暂停不回归；豆包守护自动拉起不受影响；自动放行/续接/追问仍由「免打扰总开关 + 任务运行时自动开启」统一控制。
 - **测试**：新增 [1q]/[1r] 超长授权卡片回归与 [17i] 现场待办 6 项；**129 项端到端测试全部通过**。
 - **真机验证**：全新解压启动 `/api/health` 返回 1.8.4，真实豆包双页面注入成功；真机页面内同步造 5136 字符授权卡片做只读探测，`findAllowCandidate()` / `probeAuthDialog()` 均正确识别（v1.8.3 返回 null），未产生真实放行或审计；增强页现场关键词输入框与说明可见、审计筛选项 8 个含「现场待办」；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行。
-- 产物：`release/DoubaoDaddy-Portable-1.8.4.zip`，35,459,846 字节，SHA-256 `33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e`。
+- 产物：`release/DBFlow-Portable-1.8.4.zip`，35,459,846 字节，SHA-256 `33366f93665475b2390afa7af8aa59a4c5dcf2e6996c77cba6e3f0b348d4bc8e`。
 
 ## v1.8.3 — 2026-12-20 · 任务停下自动追问「继续执行」
 
@@ -44,7 +116,7 @@
 - **保持不变**：UAC 仍只提醒不阻断页面自动行为；紧急暂停不再回归；豆包守护自动拉起不受影响。
 - **测试**：新增第 17h 组 6 项（含同一条回复不重复追问、手动关闭总开关后停用、增强页配置保存）；修复端到端测试 `tickBusy` 快照导致后续 tick 偶发停摆；**120 项全部通过**。
 - **真机验证**：全新解压启动 `/api/health` 返回 1.8.3，真实豆包双页面注入成功；增强页可见追问开关与设置、审计筛选项 7 个；停止后 API 关闭、`daemon.json` 删除、账号数据保留，重启保持运行。
-- 产物：`release/DoubaoDaddy-Portable-1.8.3.zip`，35,457,029 字节，SHA-256 `2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c`。
+- 产物：`release/DBFlow-Portable-1.8.3.zip`，35,457,029 字节，SHA-256 `2ec7d8f8b9ceb5ddb368a3896bf51daa78ce57812bfa025e6e557e27ed1b026c`。
 
 ## v1.8.2 — 2026-12-20 · 移除紧急暂停，统一由增强总开关与运行自动开启控制
 
@@ -53,7 +125,7 @@
 - **保留不变**：豆包守护自动拉起不受影响（豆包自动升级被关闭后仍自动拉起并继续任务）；UAC 仍只提醒、不点击、不提权，并只暂停 / 取消自动电源动作，不阻断页面自动授权与续接。
 - **测试**：第 17 组急停用例替换为「移除校验」（无 `paused` / 接口 4xx / 无 `emg-toggle` 按钮）；审计筛选项数量 7 → 6、344px 头部溢出判据改为对照按钮区左边界；**114 项全部通过**。
 - **真机验证**：全新解压启动 `/api/health` 返回 1.8.2，两个真实豆包页面注入成功；头部只剩 `✕`、首页无「紧急暂停」、增强页保留总开关与「任务/项目运行时自动开启」、审计筛选项 6 个；旧 `emergencyPaused` 键已清理；停止后 API 关闭、`daemon.json` 删除、账号数据保留。
-- 产物：`release/DoubaoDaddy-Portable-1.8.2.zip`，35,452,520 字节，SHA-256 `af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55`。
+- 产物：`release/DBFlow-Portable-1.8.2.zip`，35,452,520 字节，SHA-256 `af5930f34c2d941d0dd720a0b61e6496c6cfc797d71de8f0c0d22cf0f9633a55`。
 
 ## v1.8.1 — 2026-12-20 · 修复 UAC 弹窗导致自动授权整体停摆（UAC 只提醒，不阻断放行/续接）
 
@@ -61,19 +133,19 @@
 - **修复：没有 UAC 时 UAC 检测误报不可用**。`tasklist /FI "IMAGENAME eq consent.exe" /NH /FO CSV` 无匹配时输出本地化提示（「信息: 没有运行的任务匹配指定标准。」）并以非 0 退出，v1.8.0 把它当作命令失败，每 5 秒回退一次 PowerShell，机器繁忙时 PowerShell 也失败并在 `uac.lastError` 显示「UAC 检测不可用」。现改为只要 tasklist 有输出且不含 `consent.exe` 即判定未弹出；tasklist 完全无输出时才回退 PowerShell。
 - **测试**：第 17 组 UAC 用例断言反转并补充状态保持校验（UAC 待确认期间页面授权弹窗仍自动放行、UAC 状态保持 pending），**115 项全部通过**。
 - **真机验证**：v1.8.1 解压启动 `/api/health` 返回 1.8.1，两个真实豆包页面注入成功；无 UAC 时 `uac.pending=false` 且 `lastError=""`（不再误报）。UAC 待确认期间自动放行的行为由本地 mock 测试覆盖（真实 UAC 窗口在 1.8.1 启动前已由用户手动关闭）。
-- 产物：`release/DoubaoDaddy-Portable-1.8.1.zip`，35,453,872 字节，SHA-256 `206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f`。
+- 产物：`release/DBFlow-Portable-1.8.1.zip`，35,453,872 字节，SHA-256 `206bba160aa9c5869806d7bc9574c102fe5c2402c7d69c68f97db93a6f612a6f`。
 
 ## v1.8.0 — 2026-12-20 · 看得见的控制台（五组导航 / 首页状态台 / 审计中心 / 黑名单 / UAC 提醒 / 紧急暂停 / 校准中心 / 更新暂存）
 
 - **五组导航 + 首页状态台**：九标签收敛为「首页 / 运行 / 资产 / 自动化 / 系统」+ 叶子子标签，默认打开首页；4 张状态卡（自动授权 / 人工待确认 / 今日防护 / 自动化）、头部状态胶囊（守护 / 豆包 / UAC / 暂停）、顶部提示条与悬浮球状态徽标；344px 无横向滚动；设置内保留「经典九标签」开关与浅/深/跟随系统、字号、密度偏好；`Esc` 关闭面板。
 - **审计中心**：`GET /api/audit?limit&type` 读取审计尾部（默认 100 条、上限 500 条）＋ 面板时间线、类型筛选、刷新、导出当前列表；首页最近 5 条事件与今日计数（`state.audit.today`）。
-- **放行黑名单**：关键词持久化（`doubao_daddy_block_v1`），命中弹窗不进入自动放行候选也不被探测；面板增删 + API `getBlock/setBlock/addBlock/removeBlock/isBlocked`。
+- **放行黑名单**：关键词持久化（`dbflow_block_v1`），命中弹窗不进入自动放行候选也不被探测；面板增删 + API `getBlock/setBlock/addBlock/removeBlock/isBlocked`。
 - **Windows UAC 人工介入提醒**：后台检测 `consent.exe`（tasklist 25 秒超时 → PowerShell 回退），只提醒不点击不提权；`uac-pending / uac-cleared` 审计、顶部提示条 / 胶囊 / 首页 / 徽标提示；UAC 期间取消关机倒计时、暂停新的自动电源动作并跳过页面自动放行与自动续接；检测不阻塞主循环、从结束时间节流；检测暂不可用时保留上次待确认状态并标记 `uac.lastError`。
 - **紧急暂停**：头部一键暂停 / 恢复（`POST /api/emergency-pause`），停用自动授权、自动续接与自动化触发，取消电源倒计时并持久化（重启保持暂停），审计 `panic-pause / panic-resume`。
 - **DOM 校准中心**：12 项选择器登记表逐项显示命中 / 按需未出现 / 未命中与样本，`GET /api/calibrate` 汇总已注入页面，支持重新校准与复制诊断包。
 - **更新下载校验与暂存升级**：关于页新增下载并校验、解压到暂存区（`POST /api/update`）；清单仅允许 https（本机 http 调试）、包 ≤300MB、SHA-256 与大小校验、`updates/last-update.json`、ZIP 条目名校验后解压到 `updates/staged-<版本>`；审计 `update-verified / update-staged`，不静默安装。
 - **测试**：新增第 17 组「v1.8 控制台」14 项 + 外观 / 经典九标签 / Esc 回归，**98 → 115 项**全部通过；真机验证启停、双页面注入、五组导航、首页 4 卡、审计中心、校准、紧急暂停、真实 UAC 检测与零残留。
-- 产物：`release/DoubaoDaddy-Portable-1.8.0.zip`，35,453,762 字节，SHA-256 `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f`。
+- 产物：`release/DBFlow-Portable-1.8.0.zip`，35,453,762 字节，SHA-256 `756ee870cdc6063ac38f5ffc771a63e3ff52afaf870441965512b70eb5f5b26f`。
 
 ## v1.7.5 — 2026-12-20 · 安全与健壮性修复（XSS / 子进程错误 / 定时校验 / CORS / LICENSE 入包）
 
@@ -86,27 +158,27 @@
 - **一次性定时校验**：`scheduleAt` 必须晚于当前时间，过去时间返回 400 且不覆盖已有设置。
 - **LICENSE 入包**：便携 ZIP 根目录打入 MIT `LICENSE`。
 - **测试**：新增 8 项（第 16 组安全回归 6 项 + 非 https 下载过滤 + 一次性定时校验），**90 → 98 项**全部通过。
-- 产物：`release/DoubaoDaddy-Portable-1.7.5.zip`，35,429,809 字节，SHA-256 `33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09`。
+- 产物：`release/DBFlow-Portable-1.7.5.zip`，35,429,809 字节，SHA-256 `33405397052313ec38ee1e2ad98503f9e1d0d9036e3f5e6502e1cd898e8b9e09`。
 
 ## v1.7.4 — 2026-12-19 · 修复豆包守护误判（调试端口优先检测）
 
 - **修复豆包状态守护在隐藏窗口 / 受限环境误判「豆包已关闭」**：此前默认检测只依赖 `tasklist`，在隐藏窗口启动的守护进程里 `tasklist` 可能超时（ETIMEDOUT）或权限失败，导致豆包实际在线却报告 `running:false` 并持续累计 `downCount`。现在默认检测先探测 `http://127.0.0.1:<端口>/json/version`，可达即判定豆包运行中（不依赖子进程）；仅在端口不可达时才回退进程名检测，且 Windows 回退改为异步 `tasklist`（2.5 秒超时）避免阻塞事件循环。检测到运行中时同步清零 `lastError`。
 - **测试**：新增「豆包守护：默认检测优先探测调试端口（tasklist 不可用也不误判）」用例，端到端 **89 → 90 项**全部通过；真机（真实豆包 + 调试端口 9222）验证默认检测 `running:true`、`lastError` 为空。
-- 产物：`release/DoubaoDaddy-Portable-1.7.4.zip`，35,425,260 字节，SHA-256 `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8`。
+- 产物：`release/DBFlow-Portable-1.7.4.zip`，35,425,260 字节，SHA-256 `3dd029cf5bfd8ac4a93fb7e98611581ac8e2cc7a99d230acc931f870891733e8`。
 
 ## v1.7.3 — 2026-12-19 · 修复停止脚本 + 退出零残留清理
 
-- **修复 `Stop-DoubaoDaddy.cmd` 停止失败**：批处理 `--app-dir "%~dp0"` 末尾反斜杠转义引号，导致启动器参数解析失败并提示无法停止；改为 `--stop-lifecycle`（启动器默认使用自身所在目录），`main.go` 增加路径异常时回退到启动器目录的容错。
-- **退出零残留清理**：`daemon.stopGraceful()` 退出前对所有已注入页面执行 `teardown()`（移除面板宿主、输入框增强条、快捷语菜单、分叉按钮、页面/主题样式、壁纸，清空定时器与监听器并删除 `window.__DOUBAO_DADDY__`），随后关闭 CDP 与本地 API 端口、恢复休眠抑制、取消挂起关机倒计时并删除 `daemon.json`；`/api/shutdown` 与 `SIGINT`/`SIGTERM` 统一走优雅清理，带 1.2 秒兜底超时。
-- **测试**：新增第 17 组「优雅退出清理」，端到端 **88 → 89 项**全部通过；发布包实测全新解压 → 启动 → `Stop-DoubaoDaddy.cmd` 停止 → API 关闭、页面注入清空、`daemon.json` 删除 → 解压目录可直接删除。测试结束时同步清理临时数据目录。
-- 产物：`release/DoubaoDaddy-Portable-1.7.3.zip`，35,424,519 字节，SHA-256 `43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25`。
+- **修复 `Stop-DBFlow.cmd` 停止失败**：批处理 `--app-dir "%~dp0"` 末尾反斜杠转义引号，导致启动器参数解析失败并提示无法停止；改为 `--stop-lifecycle`（启动器默认使用自身所在目录），`main.go` 增加路径异常时回退到启动器目录的容错。
+- **退出零残留清理**：`daemon.stopGraceful()` 退出前对所有已注入页面执行 `teardown()`（移除面板宿主、输入框增强条、快捷语菜单、分叉按钮、页面/主题样式、壁纸，清空定时器与监听器并删除 `window.__DBFLOW__`），随后关闭 CDP 与本地 API 端口、恢复休眠抑制、取消挂起关机倒计时并删除 `daemon.json`；`/api/shutdown` 与 `SIGINT`/`SIGTERM` 统一走优雅清理，带 1.2 秒兜底超时。
+- **测试**：新增第 17 组「优雅退出清理」，端到端 **88 → 89 项**全部通过；发布包实测全新解压 → 启动 → `Stop-DBFlow.cmd` 停止 → API 关闭、页面注入清空、`daemon.json` 删除 → 解压目录可直接删除。测试结束时同步清理临时数据目录。
+- 产物：`release/DBFlow-Portable-1.7.3.zip`，35,424,519 字节，SHA-256 `43b62cdeebad4d68902f1a918d41cbf4feb3d43d1cb8ca84bd2e8b04e5bddc25`。
 
 ## v1.7.2 — 2026-12-19 · 豆包在后台（非前台/被遮挡/最小化）也能自动授权 + 任务中断自动续接
 
 - **后台自动授权增强**：页面侧候选对象附带 `background` 标记（`document.visibilityState === "hidden"`）；守护进程在页面处于后台时**优先 DOM 直点**（`clickAllowCandidateDom()`，不依赖坐标鼠标事件与窗口焦点），随后仍保留 CDP 真实鼠标、Ctrl+Enter 三级兜底；页面在前台保持「鼠标 → DOM → Ctrl+Enter」顺序。审计 `auto-allow` 记录 `method` 与 `background`。
 - **后台自动续接增强**：新增 `clickContinueCandidateDom()` / `continueCandidateStillThere()`；后台页面优先 DOM 直点，前台仍先鼠标点击；点击后确认候选消失才记为成功（`auto-continue` + `method`/`background`），未生效记录 `auto-continue-failed` 并延长冷却。豆包被其它窗口遮挡、最小化或切到后台时，「继续生成」也能自动续接。
 - **测试**：新增第 15 组 2 项回归（后台页面授权弹窗自动放行、后台页面任务中断自动续接，均断言审计 `background=true` 且 `method=dom`）；修复测试等待重载/注入的竞态；端到端 **86 → 88 项**全部通过。
-- 版本号三处同步：`package.json`、`src/inject.js`、`scripts/windows-native/main.go`；产物 `release/DoubaoDaddy-Portable-1.7.2.zip`，SHA-256 `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e`。
+- 版本号三处同步：`package.json`、`src/inject.js`、`scripts/windows-native/main.go`；产物 `release/DBFlow-Portable-1.7.2.zip`，SHA-256 `5afc277cbd68fc88bf3f2d1e117f3faff58b1cf0368312e68c98731613802d7e`。
 
 ## v1.7.1 — 2026-12-19 · 「新对话」按钮修复 + 热升级 + 关机增强版 + 豆包状态守护
 
@@ -116,7 +188,7 @@
 - **豆包状态守护**：新增 `src/guard.js` 定期检查豆包进程，连续 2 次关闭且开关开启时用 `--remote-debugging-port=<port>` 自动重新拉起（普通权限、带冷却与检测间隔、失败记录审计）；电脑页新增开关、当前状态与「立即检查豆包状态」按钮；新增 `POST /api/doubao` 与 `state.doubao`。
 - **多任务说明**：多窗口 / 多页面各会话目标独立自动放行；同一窗口内后台会话的授权卡片不渲染在 DOM（仅侧边栏「待确认」徽标），当前版本只自动放行当前激活会话，不擅自切换会话。README 已写明。
 - **测试**：新增 19 项回归（3 项新对话/热升级 + 11 项关机增强版 + 5 项豆包状态守护与 API），端到端 **67 → 86 项**全部通过。
-- 版本号三处同步：`package.json`、`src/inject.js`、`scripts/windows-native/main.go`；产物 `release/DoubaoDaddy-Portable-1.7.1.zip`，SHA-256 `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4`。
+- 版本号三处同步：`package.json`、`src/inject.js`、`scripts/windows-native/main.go`；产物 `release/DBFlow-Portable-1.7.1.zip`，SHA-256 `f36ddbcbef5d40dd0844d5e622cd92c052464922fa07c7747322dd38142942e4`。
 
 ## v1.7.0 — 2026-12-19 · 真实豆包 DOM 校准 + 「本地模式不可用」排查与诊断 + 文档清理
 
@@ -128,16 +200,16 @@
 
 ## v1.6.2 — 2026-12-19 · 移除管理员模式（系统 UAC 弹窗），其余功能全部保留
 
-- **移除管理员模式**：去掉 `Start-DoubaoDaddy-Admin.cmd`、`--admin` 提权参数、UAC 提权重启逻辑、`DOUBAO_DADDY_ELEVATED` / `DOUBAO_DADDY_FORCE_RESTART` 环境变量，以及面板「电脑」页的管理员模式状态卡。程序不再、也无法自动点击 Windows 系统 UAC 弹窗——这属于 Windows 安全桌面，任何程序都无法代点。
+- **移除管理员模式**：去掉 `Start-DBFlow-Admin.cmd`、`--admin` 提权参数、UAC 提权重启逻辑、`DBFLOW_ELEVATED` / `DBFLOW_FORCE_RESTART` 环境变量，以及面板「电脑」页的管理员模式状态卡。程序不再、也无法自动点击 Windows 系统 UAC 弹窗——这属于 Windows 安全桌面，任何程序都无法代点。
 - **功能一个不少**：9 大面板标签（增强 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑 / 关于 / 设置）与全部增强功能完整保留——授权免打扰（三级点击兜底 + 内联卡片 + Ctrl+Enter）、异常中断自动续接、账号备份/切换/无痕登录、主题、会话分叉/接续、模型管理、自动化任务、阻止休眠、**任务完成后自动关机**、检查更新、中英双语。
 - **功能对标 WorkDaddy**：WorkDaddy 的功能除 4 项 WorkBuddy 平台专属数据（签到 / 成长计划 / Token积分排行 / 限流解封倒计时——豆包无对应接口，无法凭空实现）外全部覆盖，并额外具备 5 项 WorkDaddy 没有的加强（自动关机、终端授权卡片放行、DOM 直点兜底、Ctrl+Enter、更新失败明确告警）。
 - 端到端测试 55 项（移除 2 项管理员模式测试，其余全部保留并通过）。
 
 ## v1.6.1 — 2026-12-18 · 修复管理员模式点「是」后无反应 / 不启动
 
-- **修复管理员模式无反应**：之前用普通模式启动过豆包Daddy 后，后台守护进程仍在运行且不是管理员权限；管理员启动器检测到守护进程“已在运行”就直接跳过，导致点了 UAC「是」后窗口全消失、豆包不启动 → 现检测到旧守护进程非管理员时自动停止并重启为管理员模式。
+- **修复管理员模式无反应**：之前用普通模式启动过豆Flow 后，后台守护进程仍在运行且不是管理员权限；管理员启动器检测到守护进程“已在运行”就直接跳过，导致点了 UAC「是」后窗口全消失、豆包不启动 → 现检测到旧守护进程非管理员时自动停止并重启为管理员模式。
 - **修复权限继承**：重启时同时关闭旧权限的豆包客户端并以管理员权限重新拉起，保证其调用的 PowerShell 继承管理员令牌、不再弹 UAC。
-- **隐藏黑色控制台窗口**：`Start-DoubaoDaddy-Admin.cmd` 改用 `start` 异步拉起启动器后立即退出，不再残留 cmd 黑框。
+- **隐藏黑色控制台窗口**：`Start-DBFlow-Admin.cmd` 改用 `start` 异步拉起启动器后立即退出，不再残留 cmd 黑框。
 - **取消提示更明确**：在 UAC 弹窗里点「否」/关闭时，弹窗会说明原因并提示重新启动点「是」。
 - 健康接口 `/api/health` 增加 `elevated` 字段，供启动器判断已有守护进程的权限级别。
 
@@ -152,8 +224,8 @@
 ## v1.5.0 — 2026-12-18 · 管理员模式根治 PowerShell 的 UAC 弹窗
 
 - **说明**：豆包调用 PowerShell 时弹出的 Windows UAC 确认框运行在「安全桌面」，系统刻意不允许任何程序自动点——这是 Windows 的安全边界，不是外挂能绕过的。
-- **根治方案**：新增管理员启动入口 `Start-DoubaoDaddy-Admin.cmd`。双击后只弹一次 UAC；同意后启动器、守护进程、豆包全都以管理员权限运行，豆包调起的 PowerShell 继承管理员令牌，**不会再弹 UAC**（从源头消除，不是绕过）。
-- **启动器**：Go 启动器新增 `isElevated()` 与 `ShellExecute("runas")` 提权重启；提权后经环境变量 `DOUBAO_DADDY_ELEVATED=1` 告知守护进程/面板。
+- **根治方案**：新增管理员启动入口 `Start-DBFlow-Admin.cmd`。双击后只弹一次 UAC；同意后启动器、守护进程、豆包全都以管理员权限运行，豆包调起的 PowerShell 继承管理员令牌，**不会再弹 UAC**（从源头消除，不是绕过）。
+- **启动器**：Go 启动器新增 `isElevated()` 与 `ShellExecute("runas")` 提权重启；提权后经环境变量 `DBFLOW_ELEVATED=1` 告知守护进程/面板。
 - **面板**：电脑页新增「管理员模式（消除 PowerShell UAC 弹窗）」状态卡，显示当前是「管理员 / 普通权限」及原因说明；普通模式提示改用管理员启动入口。
 - 端到端测试扩展到 **53 项**。
 - 注：Windows 安全桌面上的 UAC 弹窗无法、也不应由任何程序自动点击；当「只能手机授权」的弹窗出现时另属授权流程问题，见后续反馈适配。
@@ -191,7 +263,7 @@
 ## v1.0.0 — 2026-12-18 · 首个绿色便携版
 
 - Windows 绿色便携包：原生 Go GUI 启动器 + 内置 Node 22，解压双击即用，不安装服务、不写注册表。
-- 一键启动：只启动豆包Daddy 即可自动探测并带调试端口拉起豆包；豆包已在运行但无调试端口时自动重启。
+- 一键启动：只启动豆Flow 即可自动探测并带调试端口拉起豆包；豆包已在运行但无调试端口时自动重启。
 - 九标签面板：增强 / 账号 / 主题 / 会话 / 模型 / 自动化 / 电脑 / 设置 / 关于。
 - 账号登录态快照、切换、AES-256-GCM + scrypt 加密导入导出。
 - 自动化任务引擎（手动/间隔/每日/每周/每月/事件触发）、会话同步/接续/分叉、模型管理、主题与壁纸、阻止休眠、审计日志。

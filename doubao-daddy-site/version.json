@@ -1,9 +1,0 @@
-{
-  "version": "1.8.6",
-  "note": "修复 10 分钟空闲关机不生效：关机/重启带 /f 强制关闭阻止关机的应用，捕获 shutdown.exe 退出码与错误输出，未生效时写审计/日志并自动强制重试一次；142 项测试全部通过并完成真机只读复验",
-  "downloadUrl": "https://doubao-daddy-release.app.workbuddy.host/downloads/DoubaoDaddy-Portable-1.8.6.zip?sharecode=EUEJPZPSTN",
-  "pageUrl": "https://doubao-daddy-release.app.workbuddy.host/?sharecode=EUEJPZPSTN",
-  "sha256": "d88a74bd977a16e4697f628fb4de9462599481e269378c881f38b4bb0cd2cc0c",
-  "size": 35466581,
-  "releasedAt": "2026-12-20"
-}

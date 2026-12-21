@@ -4,7 +4,7 @@
  * 页面侧注入脚本（通过 CDP Runtime.evaluate 注入豆包页面）。
  *
  * 重要：pageSide 函数体不能引用 Node 侧的任何变量；配置只能从参数 cfg 拿。
- * 它是豆包Daddy 在页面里的全部运行时：
+ * 它是豆Flow在页面里的全部运行时：
  *  1. 右下角机器人按钮（状态徽标）+ 五组导航面板（首页/运行/资产/自动化/系统，保留经典九标签回退）
  *  2. 授权弹窗识别 + 免打扰规则匹配 + 放行黑名单（真正的点击由守护进程 Input.dispatchMouseEvent 完成）
  *  3. 主题接管（六种外观 + 壁纸）
@@ -13,16 +13,16 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.8.6';
+const VERSION = '1.9.3';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.8.6';
-  if (window.__DOUBAO_DADDY__) {
-    if (window.__DOUBAO_DADDY__.version === VERSION) return 'already-injected';
-    if (typeof window.__DOUBAO_DADDY__.teardown === 'function') {
-      try { window.__DOUBAO_DADDY__.teardown(); } catch (e) { /* ignore */ }
-      try { delete window.__DOUBAO_DADDY__; } catch (e2) { window.__DOUBAO_DADDY__ = null; }
+  var VERSION = '1.9.3';
+  if (window.__DBFLOW__) {
+    if (window.__DBFLOW__.version === VERSION) return 'already-injected';
+    if (typeof window.__DBFLOW__.teardown === 'function') {
+      try { window.__DBFLOW__.teardown(); } catch (e) { /* ignore */ }
+      try { delete window.__DBFLOW__; } catch (e2) { window.__DBFLOW__ = null; }
     } else {
       // 旧版（≤v1.7.0）没有 teardown，无法清掉旧闭包里的定时器/监听器：
       // 交给守护进程刷新页面后再注入，避免新旧两套运行时并存。
@@ -31,8 +31,8 @@ function pageSide(cfg) {
   }
   var API_BASE = cfg.apiBase || 'http://127.0.0.1:47832';
   var TOKEN = cfg.token || '';
-  var STORE_KEY = 'doubao_daddy_state_v1';
-  var SIZE_KEY = 'doubao_daddy_panel_size_v1';
+  var STORE_KEY = 'dbflow_state_v1';
+  var SIZE_KEY = 'dbflow_panel_size_v1';
   var CFG_VERSION = 3; // 版本 3 起：任务/项目运行时自动开启增强（待命 → 运行中全开 → 结束还原），也支持手动开启
   var MAX_LOGS = 60;
   var disposed = false;
@@ -129,8 +129,8 @@ function pageSide(cfg) {
 
   /* ============ 导航 / 审计 / 校准 / 外观（v1.8） ============ */
 
-  var UI_KEY = 'doubao_daddy_ui_v1';
-  var BLOCK_KEY = 'doubao_daddy_block_v1';
+  var UI_KEY = 'dbflow_ui_v1';
+  var BLOCK_KEY = 'dbflow_block_v1';
   var MAX_BLOCK = 50;
 
   // 五组导航（每组下是叶子标签；首页只有一张状态台）
@@ -182,6 +182,7 @@ function pageSide(cfg) {
     'panic-resume': ['恢复运行', 'Resumed'],
     'auto-enhance': ['自动增强', 'Auto-enhance'],
     'auto-shutdown-scheduled': ['安排电源动作', 'Power scheduled'],
+    'auto-shutdown-idle-confirmed': ['空闲关机已确认', 'Idle power confirmed'],
     'auto-shutdown-cancelled': ['取消自动电源', 'Auto power cancelled'],
     'shutdown-cancelled': ['取消电源倒计时', 'Power cancelled'],
     'shutdown-now': ['立即电源动作', 'Power now'],
@@ -190,6 +191,8 @@ function pageSide(cfg) {
     'session-fork': ['会话分叉', 'Session fork'],
     'doubao-auto-restart': ['豆包自动拉起', 'Doubao relaunched'],
     'doubao-auto-restart-failed': ['豆包拉起失败', 'Doubao relaunch failed'],
+    'guard-selftest': ['自愈链路自检', 'Healing self-check'],
+    'login-expired': ['登录失效', 'Login expired'],
     'update-verified': ['更新包校验通过', 'Update verified'],
     'update-staged': ['更新已暂存', 'Update staged']
   };
@@ -204,6 +207,8 @@ function pageSide(cfg) {
     { type: 'auto-resume-skipped', zh: '现场待办', en: 'On-site' },
     { type: 'auto-continue-failed', zh: '续接失败', en: 'Continue failed' },
     { type: 'auto-shutdown-failed', zh: '关机未生效', en: 'Power failed' },
+    { type: 'doubao-auto-restart', zh: '豆包自愈', en: 'Doubao healed' },
+    { type: 'guard-selftest', zh: '自愈自检', en: 'Healing test' },
     { type: 'uac-pending', zh: 'UAC', en: 'UAC' }
   ];
   function auditTypeLabel(t) {
@@ -275,6 +280,11 @@ function pageSide(cfg) {
     '.dd-alert.warn{background:var(--dd-warn-bg);color:var(--dd-warn-t);}',
     '.dd-alert.err{background:var(--dd-err-bg);color:var(--dd-err-t);}',
     '.dd-alert-txt{flex:1;min-width:0;}',
+    '.dd-power-alert{font-weight:600;box-shadow:inset 0 0 0 1px var(--dd-err-t);}',
+    '.dd-alert-pulse{color:var(--dd-err-t);animation:ddPowerPulse 1s ease-in-out infinite;}',
+    '@keyframes ddPowerPulse{0%,100%{opacity:1;}50%{opacity:.35;}}',
+    '.dd-alert-cancel{border:1px solid currentColor;background:transparent;color:inherit;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:.9em;font-weight:600;white-space:nowrap;}',
+    '.dd-alert-cancel:hover{background:var(--dd-err-t);color:var(--dd-err-bg);}',
     '.dd-tabs{display:flex;gap:2px;padding:5px 8px;background:var(--dd-bg3);border-bottom:1px solid var(--dd-line);overflow-x:auto;flex:none;scrollbar-width:none;}',
     '.dd-tabs::-webkit-scrollbar{display:none;}',
     '.dd-tab{border:none;background:transparent;color:var(--dd-mut);font-size:.96em;padding:4px 8px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit;}',
@@ -287,6 +297,9 @@ function pageSide(cfg) {
     '.dd-subtab.on{background:var(--dd-accent);border-color:transparent;color:#fff;font-weight:600;}',
     '.dd-body{padding:var(--dd-cardpad);overflow-y:auto;overflow-x:hidden;flex:1;min-height:160px;}',
     '.dd-card{margin:0 0 10px;padding:var(--dd-cardpad);background:var(--dd-bg2);border:1px solid var(--dd-line);border-radius:10px;}',
+    '.dd-card-warn{border-color:var(--dd-warn-t);background:var(--dd-warn-bg);}',
+    '.dd-tag-warn{display:inline-block;font-size:.82em;font-weight:600;color:var(--dd-warn-t);border:1px solid var(--dd-warn-t);border-radius:5px;padding:0 6px;margin-left:4px;}',
+    '.dd-tag-off{display:inline-block;font-size:.82em;font-weight:600;color:var(--dd-dim);border:1px solid var(--dd-line);border-radius:5px;padding:0 6px;margin-left:4px;}',
     '.dd-master{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(135deg,rgba(255,90,95,.16),rgba(74,168,255,.06));border-color:rgba(255,90,95,.3);}',
     '.dd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:var(--dd-rowpad) 0;border-bottom:1px solid var(--dd-line2);}',
     '.dd-row:last-child{border-bottom:none;}',
@@ -384,7 +397,7 @@ function pageSide(cfg) {
   ].join('\n');
 
   var PAGE_STYLE = [
-    'html.dd-theme #doubao-daddy-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;pointer-events:none;display:block;}',
+    'html.dd-theme #dbflow-wallpaper{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;z-index:0;pointer-events:none;display:block;}',
     '.dd-fork-btn{margin-left:6px;font-size:10px;padding:1px 7px;border-radius:5px;border:1px solid #3c4759;background:#1c2230;color:#9fb0c8;cursor:pointer;}',
     '.dd-fork-btn:hover{color:#fff;border-color:#ff8a5b;}'
   ].join('\n');
@@ -548,7 +561,7 @@ function pageSide(cfg) {
     for (var i = 0; i < COMPOSER_SELECTORS.length; i++) {
       var list = document.querySelectorAll(COMPOSER_SELECTORS[i]);
       for (var j = 0; j < list.length; j++) {
-        if (list[j].closest('#doubao-daddy-host')) continue;
+        if (list[j].closest('#dbflow-host')) continue;
         if (isVisible(list[j])) return list[j];
       }
     }
@@ -607,12 +620,12 @@ function pageSide(cfg) {
    */
   function findSendButton() {
     var real = document.querySelector('[data-testid="chat_input_send_button"]');
-    if (real && !real.closest('#doubao-daddy-host') && isVisible(real) &&
+    if (real && !real.closest('#dbflow-host') && isVisible(real) &&
         !real.disabled && real.getAttribute('aria-disabled') !== 'true') return real;
     var btns = document.querySelectorAll('button, [role="button"]');
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
-      if (b.closest('#doubao-daddy-host')) continue;
+      if (b.closest('#dbflow-host')) continue;
       if (b.disabled || b.getAttribute('aria-disabled') === 'true') continue;
       if (!isVisible(b)) continue;
       var t = labelOf(b);
@@ -691,7 +704,7 @@ function pageSide(cfg) {
     var nodes = document.querySelectorAll('[data-testid="conversation-list-v2-item"], [data-conversation-id], [data-conv-id], .conversation-item, nav [role="listitem"]');
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
-      if (n.closest('#doubao-daddy-host')) continue;
+      if (n.closest('#dbflow-host')) continue;
       var id = n.getAttribute('data-conv-id') || n.getAttribute('data-conversation-id') || n.getAttribute('data-id') || '';
       if (!id) {
         var a = n.querySelector && n.querySelector('a[id^="conversation_"]');
@@ -713,7 +726,7 @@ function pageSide(cfg) {
     var nodes = document.querySelectorAll('[data-message-role], .message-item');
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
-      if (n.closest('#doubao-daddy-host')) continue;
+      if (n.closest('#dbflow-host')) continue;
       var role = n.getAttribute('data-message-role') || (n.classList.contains('assistant') ? 'assistant' : 'user');
       var text = (n.innerText || n.textContent || '').trim();
       if (text) out.push({ role: role, text: text.slice(0, 4000) });
@@ -746,7 +759,7 @@ function pageSide(cfg) {
     var out = [];
     for (var i = 0; i < menus.length; i++) {
       var m = menus[i];
-      if (m.closest('#doubao-daddy-host')) continue;
+      if (m.closest('#dbflow-host')) continue;
       if (!isVisible(m)) continue;
       var items = m.querySelectorAll('[role="menuitem"], [role="option"]');
       for (var j = 0; j < items.length; j++) {
@@ -921,10 +934,10 @@ function pageSide(cfg) {
     // 真实豆包 v2.40.x：data-testid="create_conversation_button" 内 role="button"
     var pref = document.querySelector('[data-testid="create_conversation_button"] [role="button"]') ||
       document.querySelector('[data-testid="create_conversation_button"]');
-    if (pref && !pref.closest('#doubao-daddy-host') && isVisible(pref)) return pref;
+    if (pref && !pref.closest('#dbflow-host') && isVisible(pref)) return pref;
     var btns = document.querySelectorAll('button, [role="button"], a');
     for (var i = 0; i < btns.length; i++) {
-      if (btns[i].closest('#doubao-daddy-host')) continue;
+      if (btns[i].closest('#dbflow-host')) continue;
       if (!isVisible(btns[i])) continue;
       if (isNewChatLabel(labelOf(btns[i]))) return btns[i];
     }
@@ -953,7 +966,7 @@ function pageSide(cfg) {
   function isOurPanelNode(el) {
     var n = el;
     while (n) {
-      if (n === host || (n.id && n.id === 'doubao-daddy-host')) return true;
+      if (n === host || (n.id && n.id === 'dbflow-host')) return true;
       n = n.getRootNode ? n.getRootNode().host : null;
     }
     return false;
@@ -1387,31 +1400,58 @@ function pageSide(cfg) {
    * 此时不能再只依赖停止按钮，否则会死锁。因此把「检测到授权弹窗」也视为
    * 需要放行的运行信号——这是本次修复的核心。
    */
+  /**
+   * 页面自身的运行信号（0/1，不含引擎任务数）：
+   * 停止/取消按钮、生成标记、授权待确认弹窗任一出现即视为当前会话有任务在跑。
+   * v1.9：从 detectRunning 抽出，供 countRunningTasks 复用，避免与引擎任务数重复计数。
+   */
+  function pageRunSignal() {
+    var btns = document.querySelectorAll('button, [role="button"], [aria-label]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.closest && b.closest('#dbflow-host')) continue;
+      if (!isVisible(b)) continue;
+      var label = labelOf(b) || String(b.getAttribute('aria-label') || '').replace(/\s+/g, '');
+      if (label && label.length <= 14 && (STOP_RUN_RE.test(label) || STOP_WITH_RUN_RE.test(label))) return 1;
+    }
+    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [data-testid="chat_input_local_break_button"], [class*="generating"], [class*="streaming"]');
+    for (var j = 0; j < marks.length; j++) {
+      if (marks[j].closest && marks[j].closest('#dbflow-host')) continue;
+      if (isVisible(marks[j])) return 1;
+    }
+    if (probeAuthDialog()) return 1;
+    return 0;
+  }
+
   function detectRunning(extRunningTasks) {
     // 1) 外挂自身的自动化任务引擎在跑
     if (typeof extRunningTasks === 'number' && extRunningTasks > 0) return true;
     if (remote && remote.runtime && Number(remote.runtime.runningTasks) > 0) return true;
-    // 2) 页面上出现「停止生成 / 取消运行 / stop」等按钮 → 豆包正在生成或执行任务
-    var btns = document.querySelectorAll('button, [role="button"], [aria-label]');
-    for (var i = 0; i < btns.length; i++) {
-      var b = btns[i];
-      if (b.closest && b.closest('#doubao-daddy-host')) continue;
-      if (!isVisible(b)) continue;
-      var label = labelOf(b) || String(b.getAttribute('aria-label') || '').replace(/\s+/g, '');
-      if (label && label.length <= 14 && (STOP_RUN_RE.test(label) || STOP_WITH_RUN_RE.test(label))) return true;
-    }
-    // 3) 明确的运行中标记（aria-busy / data-running / data-streaming / 生成中文案）
-    //    真实豆包 v2.40.x：本地电脑/工作模式生成或等待确认时，输入区右侧出现
-    //    [data-testid="chat_input_local_break_button"]（36×36 停止按钮，svg 无文字）；空闲时不存在。
-    var marks = document.querySelectorAll('[aria-busy="true"], [data-running="true"], [data-streaming="true"], [data-testid="chat_input_local_break_button"], [class*="generating"], [class*="streaming"]');
-    for (var j = 0; j < marks.length; j++) {
-      if (marks[j].closest && marks[j].closest('#doubao-daddy-host')) continue;
-      if (isVisible(marks[j])) return true;
-    }
-    // 4) ★核心修复★：页面出现等待确认的授权弹窗 = 有任务需要放行
-    //    即使此时"停止生成"按钮已消失（豆包请求授权时会暂停生成流），也要自动开启放行。
-    if (probeAuthDialog()) return true;
-    return false;
+    // 2) 页面运行信号：停止按钮 / 生成标记 / 授权待确认弹窗
+    return pageRunSignal() > 0;
+  }
+
+  /**
+   * v1.9：统计页面侧运行任务数。原 detectRunning 只返回布尔，导致
+   *  ① 开两个任务只显示一个；② 漏判时把"有任务"误判为"空闲"而触发关机。
+   * 计数 = 当前会话运行信号(0/1) + 侧边栏其它会话的待确认任务数（挂起等待授权的任务）。
+   * 引擎任务数由守护进程单独累加，这里不计入，避免重复。
+   */
+  function countRunningTasks() {
+    var current = pageRunSignal();
+    var pending = 0;
+    try {
+      var marks = document.querySelectorAll(PENDING_BADGE_SEL);
+      var hrefs = {};
+      for (var i = 0; i < marks.length; i++) {
+        var a = marks[i].closest ? marks[i].closest('a[href*="/chat/"]') : null;
+        if (!a) continue;
+        var href = a.getAttribute('href') || '';
+        if (!href || hrefs[href]) continue;
+        hrefs[href] = 1; pending++;
+      }
+    } catch (e) { /* ignore */ }
+    return { count: current + pending, current: current, pending: pending };
   }
 
   /** 用户手动改动总开关/规则时调用：此后不再由自动逻辑接管 */
@@ -1504,7 +1544,8 @@ function pageSide(cfg) {
   function autoEnhanceTick(extRunningTasks) {
     var r = detectRunning(extRunningTasks);
     var changed = false;
-    if (r === state.running) return { running: r, changed: false, master: state.master, autoArmed: state.autoArmed };
+    var cnt = countRunningTasks();
+    if (r === state.running) return { running: r, changed: false, master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending };
     state.running = r;
     if (r) {
       // 开始运行：自动开关开启、用户未手动关闭、且当前不是全开 → 快照当前设置并全开
@@ -1533,7 +1574,7 @@ function pageSide(cfg) {
         try { renderActive(); } catch (e) { /* ignore */ }
       }
     }
-    return { running: r, changed: changed, master: state.master, autoArmed: state.autoArmed };
+    return { running: r, changed: changed, master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending };
   }
 
   function markAuto(rule, text) {
@@ -1551,7 +1592,7 @@ function pageSide(cfg) {
     var btns = document.querySelectorAll('button, [role="button"]');
     for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
-      if (b.closest('#doubao-daddy-host')) continue;
+      if (b.closest('#dbflow-host')) continue;
       if (!isVisible(b)) continue;
       var label = labelOf(b);
       if (!/^(继续|继续生成|重试|重新生成|Continue)$/i.test(label)) continue;
@@ -1643,7 +1684,7 @@ function pageSide(cfg) {
     var nodes = document.querySelectorAll('[data-message-role], .message-item');
     for (var i = nodes.length - 1; i >= 0; i--) {
       var n = nodes[i];
-      if (n.closest && n.closest('#doubao-daddy-host')) continue;
+      if (n.closest && n.closest('#dbflow-host')) continue;
       var role = n.getAttribute('data-message-role') || (n.classList && n.classList.contains('assistant') ? 'assistant' : 'user');
       var text = String(n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
       if (!text) continue;
@@ -1778,9 +1819,9 @@ function pageSide(cfg) {
   /* ============ 主题接管 ============ */
 
   function ensurePageStyle() {
-    if (document.getElementById('doubao-daddy-page-style')) return;
+    if (document.getElementById('dbflow-page-style')) return;
     var s = document.createElement('style');
-    s.id = 'doubao-daddy-page-style';
+    s.id = 'dbflow-page-style';
     s.textContent = PAGE_STYLE;
     (document.head || document.documentElement).appendChild(s);
   }
@@ -1788,21 +1829,21 @@ function pageSide(cfg) {
   function applyTheme(payload) {
     payload = payload || {};
     ensurePageStyle();
-    var styleEl = document.getElementById('doubao-daddy-theme');
+    var styleEl = document.getElementById('dbflow-theme');
     if (!styleEl) {
       styleEl = document.createElement('style');
-      styleEl.id = 'doubao-daddy-theme';
+      styleEl.id = 'dbflow-theme';
       (document.head || document.documentElement).appendChild(styleEl);
     }
     styleEl.textContent = payload.css || '';
     if (payload.takeOver) document.documentElement.classList.add('dd-theme');
     else document.documentElement.classList.remove('dd-theme');
 
-    var old = document.getElementById('doubao-daddy-wallpaper');
+    var old = document.getElementById('dbflow-wallpaper');
     if (payload.video && payload.video.value) {
       if (!old) {
         old = document.createElement('video');
-        old.id = 'doubao-daddy-wallpaper';
+        old.id = 'dbflow-wallpaper';
         old.autoplay = true;
         old.muted = true;
         old.loop = true;
@@ -1830,7 +1871,7 @@ function pageSide(cfg) {
     }
     if (composerBar && composerBar.isConnected) return;
     var bar = document.createElement('div');
-    bar.id = 'doubao-daddy-composer-bar';
+    bar.id = 'dbflow-composer-bar';
     bar.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:6px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;';
     if (remote.enhance.stagedPrompt) {
       var b1 = document.createElement('button');
@@ -1878,7 +1919,7 @@ function pageSide(cfg) {
     if (phraseMenu) { phraseMenu.remove(); phraseMenu = null; return; }
     var phrases = (remote && remote.phrases) || [];
     var menu = document.createElement('div');
-    menu.id = 'doubao-daddy-phrase-menu';
+    menu.id = 'dbflow-phrase-menu';
     menu.style.cssText = 'position:fixed;z-index:2147483647;background:#161b24;border:1px solid #2a3240;border-radius:10px;padding:6px;min-width:180px;max-width:260px;max-height:220px;overflow:auto;box-shadow:0 12px 34px rgba(0,0,0,.5);font-family:-apple-system,"PingFang SC",sans-serif;';
     var r = anchor.getBoundingClientRect();
     menu.style.left = Math.max(8, r.left) + 'px';
@@ -1935,7 +1976,7 @@ function pageSide(cfg) {
           var seen = 0;
           var collected = [];
           for (var k = 0; k < allNodes.length; k++) {
-            if (allNodes[k].closest('#doubao-daddy-host')) continue;
+            if (allNodes[k].closest('#dbflow-host')) continue;
             collected.push({ role: allNodes[k].getAttribute('data-message-role') || 'user', text: (allNodes[k].innerText || '').trim() });
             if (k === pos) break;
           }
@@ -1953,8 +1994,8 @@ function pageSide(cfg) {
   function L(zh, en) { return ui.lang === 'en' ? en : zh; }
 
   var host = document.createElement('div');
-  host.id = 'doubao-daddy-host';
-  host.setAttribute('data-doubao-daddy', '1');
+  host.id = 'dbflow-host';
+  host.setAttribute('data-dbflow', '1');
   host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;';
 
   var shadow = host.attachShadow({ mode: 'open' });
@@ -1967,7 +2008,7 @@ function pageSide(cfg) {
 
   var head = mk('div', 'dd-head');
   var titleBox = mk('div', 'dd-title');
-  titleBox.appendChild(mk('span', 'dd-name', '豆包Daddy'));
+  titleBox.appendChild(mk('span', 'dd-name', '豆Flow'));
   var verBadge = mk('span', 'dd-badge', 'v' + VERSION);
   titleBox.appendChild(verBadge);
   var headPills = mk('div', 'dd-pills');
@@ -2042,13 +2083,13 @@ function pageSide(cfg) {
   var savedSize = loadPanelSize();
   if (savedSize) applyPanelSize(savedSize.w, savedSize.h);
   try {
-    var cachedUpdate = JSON.parse(localStorage.getItem('doubao_daddy_update_info') || 'null');
+    var cachedUpdate = JSON.parse(localStorage.getItem('dbflow_update_info') || 'null');
     if (cachedUpdate && cachedUpdate.checkedAt) ui.updateInfo = cachedUpdate;
   } catch (e) { /* ignore */ }
 
   var fab = mk('button', 'dd-fab');
-  fab.setAttribute('title', '豆包Daddy · 点击展开面板');
-  fab.setAttribute('aria-label', L('豆包Daddy 面板', 'Doubao Daddy panel'));
+  fab.setAttribute('title', '豆Flow · 点击展开面板');
+  fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
   fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>' +
     '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span>';
   dom.fab = fab;
@@ -2176,7 +2217,10 @@ function pageSide(cfg) {
 
   function taskCount() {
     var rt = (remote && remote.runtime) || {};
-    return (Number(rt.runningTasks) || 0) + (rt.pageRunning ? 1 : 0);
+    var page = Number(rt.pageRunningCount);
+    // 兼容旧守护进程：没有 pageRunningCount 字段时退回旧的布尔口径
+    if (!isFinite(page) || page < 0) page = rt.pageRunning ? 1 : 0;
+    return (Number(rt.runningTasks) || 0) + page;
   }
   function uacInfo() {
     var u = (remote && (remote.uac || remote.manualPending)) || null;
@@ -2247,15 +2291,27 @@ function pageSide(cfg) {
     // 顶部提示条
     var alertHtml = '';
     var cls = '';
+    var sd = (remote && remote.power && remote.power.shutdown) || {};
     if (!online) {
       alertHtml = L('本地服务未连接：', 'Local API offline: ') + esc(remoteError || '');
+      cls = 'err';
+    } else if (sd.scheduled) {
+      // v1.9：关机/重启倒计时醒目提醒——常驻顶部，带剩余秒数与一键取消，避免"不知不觉被关机"
+      var left = Math.max(0, Math.ceil(((sd.at || 0) - Date.now()) / 1000));
+      var pAct = sd.action || 'shutdown';
+      var pActZh = { shutdown: '关机', restart: '重启', sleep: '睡眠', hibernate: '休眠', lock: '锁屏' }[pAct] || pAct;
+      var pActEn = { shutdown: 'shut down', restart: 'restart', sleep: 'sleep', hibernate: 'hibernate', lock: 'lock' }[pAct] || pAct;
+      var pReason = { idle: '空闲超时', 'schedule-at': '定时', daily: '每日定时', 'tasks-done': '任务结束', 'page-tasks-done': '页面任务结束', manual: '手动' }[sd.reason] || sd.reason || '';
+      alertHtml = '<b class="dd-alert-pulse">⏻</b> ' + L('将在 ', 'Will ') + '<b>' + left + L(' 秒后', 's, ') + pActZh + '</b>' +
+        (pReason ? L('（', ' (') + esc(pReason) + L('）', ')') : '') + ' · ' +
+        '<button class="dd-alert-cancel" data-act="home-cancel-power">' + L('立即取消', 'Cancel now') + '</button>';
       cls = 'err';
     } else if (uac.pending) {
       alertHtml = L('检测到 Windows 管理员弹窗（UAC），请手动点「是」；不影响自动授权，已暂停关机倒计时。', 'Windows UAC prompt detected: please click Yes manually; auto-allow keeps running and power countdown is paused.');
       cls = 'warn';
     }
     if (dom.alertBar) {
-      dom.alertBar.className = 'dd-alert' + (alertHtml ? ' show ' + cls : '');
+      dom.alertBar.className = 'dd-alert' + (alertHtml ? ' show ' + cls : '') + (sd.scheduled ? ' dd-power-alert' : '');
       dom.alertBar.innerHTML = alertHtml ? '<span class="dd-alert-txt">' + alertHtml + '</span>' : '';
     }
     renderFab();
@@ -2270,11 +2326,11 @@ function pageSide(cfg) {
     f.classList.toggle('offline', !online);
     f.classList.toggle('run', online && tasks > 0 && !uac.pending);
     f.classList.toggle('warn', online && uac.pending);
-    var tip = '豆包Daddy · 点击展开面板';
-    if (!online) tip = L('豆包Daddy · 本地服务离线', 'Doubao Daddy · local API offline');
-    else if (uac.pending) tip = L('豆包Daddy · 请手动确认 Windows 管理员弹窗（UAC）', 'Doubao Daddy · please confirm the Windows UAC prompt manually');
-    else if (tasks > 0) tip = L('豆包Daddy · 任务运行中 ×' + tasks, 'Doubao Daddy · ' + tasks + ' task(s) running');
-    else if (state.running || state.master) tip = L('豆包Daddy · 增强运行中', 'Doubao Daddy · enhancement active');
+    var tip = '豆Flow · 点击展开面板';
+    if (!online) tip = L('豆Flow · 本地服务离线', 'DBFlow · local API offline');
+    else if (uac.pending) tip = L('豆Flow · 请手动确认 Windows 管理员弹窗（UAC）', 'DBFlow · please confirm the Windows UAC prompt manually');
+    else if (tasks > 0) tip = L('豆Flow · 任务运行中 ×' + tasks, 'DBFlow · ' + tasks + ' task(s) running');
+    else if (state.running || state.master) tip = L('豆Flow · 增强运行中', 'DBFlow · enhancement active');
     f.setAttribute('title', tip);
     wrap.classList.toggle('dd-active', online && (uac.pending || tasks > 0 || !!state.master));
   }
@@ -2313,7 +2369,7 @@ function pageSide(cfg) {
     if (!body) return;
     if (remoteError && !remote) {
       body.innerHTML = '<div class="dd-err">本地服务未连接：' + esc(remoteError) + '</div>' +
-        '<div class="dd-desc">确认已运行 <code>doubao-daddy start/attach</code>，本地 API ' + esc(API_BASE) + '</div>' +
+        '<div class="dd-desc">确认已运行 <code>dbflow start/attach</code>，本地 API ' + esc(API_BASE) + '</div>' +
         '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="reload">重试连接</button></div>';
       bindDelegates();
       return;
@@ -2410,17 +2466,20 @@ function pageSide(cfg) {
     var warn = /failed$/.test(e.type) || e.type === 'panic-pause' || e.type === 'uac-pending';
     var good = /^auto-(allow|continue)$/.test(e.type) || /^update-/.test(e.type) || e.type === 'panic-resume' || e.type === 'uac-cleared';
     var tagCls = warn ? 'warn' : (good ? 'on' : '');
+    // v1.9.1 U3：审计可解释——中文可读标签，回答"为什么放行/为什么没点"
+    var methodLabel = { dom: L('页面直点', 'DOM click'), mouse: L('鼠标点击', 'Mouse click'), key: L('键盘回车', 'Enter key') };
     var meta = [];
-    if (e.rule) meta.push('rule=' + e.rule);
-    if (e.label) meta.push('label=' + e.label);
-    if (e.method) meta.push('method=' + e.method);
-    if (e.background) meta.push('background=true');
-    if (e.page) meta.push('page=' + e.page);
-    if (e.reason) meta.push('reason=' + e.reason);
-    if (e.buttons) meta.push('buttons=' + String(e.buttons).slice(0, 120));
-    if (e.signal) meta.push('signal=' + String(e.signal).slice(0, 80));
-    if (e.version) meta.push('version=' + e.version);
-    if (e.durationMs !== undefined) meta.push('durationMs=' + e.durationMs);
+    if (e.rule) meta.push(L('命中规则', 'Rule') + '=' + e.rule);
+    if (e.label) meta.push(L('按钮', 'Button') + '「' + e.label + '」');
+    if (e.method) meta.push(L('点击方式', 'Method') + '=' + (methodLabel[e.method] || e.method));
+    if (e.background) meta.push(L('后台页面', 'Background'));
+    if (e.page) meta.push(L('页面', 'Page') + '=' + e.page);
+    if (e.reason) meta.push(L('原因', 'Reason') + '=' + e.reason);
+    if (e.error) meta.push(L('错误', 'Error') + '=' + String(e.error).slice(0, 80));
+    if (e.tried) meta.push(L('已尝试', 'Tried') + '=' + e.tried + L(' 种方式', ' ways'));
+    if (e.buttons) meta.push(L('候选按钮', 'Buttons') + '=' + String(e.buttons).slice(0, 120));
+    if (e.signal) meta.push(L('页面信号', 'Signal') + '=' + String(e.signal).slice(0, 80));
+    if (e.durationMs !== undefined) meta.push(L('耗时', 'Duration') + '=' + e.durationMs + 'ms');
     var body = '';
     if (e.text) body = '<div class="dd-audit-text">' + esc(String(e.text).slice(0, 160)) + '</div>';
     else if (e.note) body = '<div class="dd-audit-text">' + esc(String(e.note).slice(0, 160)) + '</div>';
@@ -2481,23 +2540,69 @@ function pageSide(cfg) {
     h += '<div class="dd-scard" data-home="guard"><div class="dd-scard-t">' + L('今日防护', 'Today guard') + '</div>' +
       '<div class="dd-scard-v ok" data-k="guard-allow">' + L('放行 ', 'Allowed ') + (Number(usage.autoAllows) || 0) + '</div>' +
       '<div class="dd-scard-d" data-k="guard-detail">' + L('续接 ', 'Continued ') + (Number(usage.autoContinues) || 0) + L(' · 失败 ', ' · failed ') + failed + '</div></div>';
-    // 4) 自动化与关机
+    // 4) 自动化与关机（v1.9：显示空闲关机状态 + 真实任务数）
     var planDesc = nextPlanText();
+    var idleM = Number(pw.shutdownWhenIdleMinutes) || 0;
+    planDesc += idleM > 0 ? ' · ' + L('空闲关机 ', 'idle power ') + idleM + 'min' : ' · ' + L('空闲关机关', 'idle off');
     if (sd.scheduled) {
       var left = Math.max(0, Math.ceil(((sd.at || 0) - Date.now()) / 1000));
-      planDesc += ' · ' + L('关机倒计时 ', 'power in ') + left + 's';
+      planDesc += ' · ⏻ ' + L('关机倒计时 ', 'power in ') + left + 's';
     }
     h += '<div class="dd-scard" data-home="automation"><div class="dd-scard-t">' + L('自动化', 'Automation') + '</div>' +
       '<div class="dd-scard-v ' + (enabled > 0 ? 'ok' : 'muted') + '" data-k="auto-count">' + L('启用 ', 'Enabled ') + enabled + '/' + list.length + '</div>' +
       '<div class="dd-scard-d" data-k="auto-next">' + esc(planDesc) + '</div></div>';
+    // 5) 豆包健康（v1.9.1 R1）：豆包进程在线/离线、累计自愈次数、上次拉起结果、最近检测时间
+    var dg = remote.doubao || {};
+    var dgRunning = dg.running === true ? L('运行中', 'Running') : (dg.running === false ? L('未运行', 'Offline') : L('未知', 'Unknown'));
+    var dgCls = dg.running === true ? 'ok' : (dg.running === false ? 'err' : 'muted');
+    var dgDesc = '';
+    if (dg.lastCheckAt) dgDesc += L('检测 ', 'check ') + fmtTime(dg.lastCheckAt);
+    if (dg.launchCount) dgDesc += ' · ' + L('自愈 ', 'healed ') + dg.launchCount + L(' 次', '×');
+    if (dg.lastLaunchAt) {
+      dgDesc += ' · ' + L('上次拉起 ', 'last ') + fmtTime(dg.lastLaunchAt) + (dg.lastLaunchOk === false ? L('（失败）', ' (failed)') : L('（成功）', ' (ok)'));
+    }
+    if (dg.autoRestart === false) dgDesc += ' · ' + L('自动拉起关', 'auto-launch off');
+    if (dg.lastError) dgDesc += ' · ' + String(dg.lastError).slice(0, 30);
+    h += '<div class="dd-scard" data-home="doubao"><div class="dd-scard-t">' + L('豆包健康', 'Doubao health') + '</div>' +
+      '<div class="dd-scard-v ' + dgCls + '" data-k="doubao-state">' + dgRunning + '</div>' +
+      '<div class="dd-scard-d" data-k="doubao-detail">' + esc(dgDesc || L('尚未检测', 'Not checked yet')) + '</div></div>';
     h += '</div>';
+
+    // v1.9.1 R3：异常聚合告警条——最近 30 分钟内的失败/漏检/未生效事件，一键直达审计
+    var issues = (remote.audit && remote.audit.issues) || [];
+    var issueCounts = (remote.audit && remote.audit.issueCounts) || {};
+    var winMin = (remote.audit && remote.audit.windowMin) || 30;
+    if (issues.length) {
+      var issueParts = [];
+      var issueLabel = {
+        'auto-allow-failed': L('放行失败', 'Allow failed'), 'auto-allow-missed': L('授权漏检', 'Missed'),
+        'auto-continue-failed': L('续接失败', 'Continue failed'), 'auto-resume-failed': L('追问失败', 'Resume failed'),
+        'auto-shutdown-failed': L('关机未生效', 'Power failed'), 'doubao-auto-restart-failed': L('豆包拉起失败', 'Relaunch failed'),
+        'guard-selftest': L('自愈自检失败', 'Self-check failed'), 'uac-pending': L('UAC 待确认', 'UAC pending'),
+        'login-expired': L('登录失效', 'Login expired')
+      };
+      Object.keys(issueCounts).forEach(function (k) { issueParts.push((issueLabel[k] || k) + ' ×' + issueCounts[k]); });
+      h += '<div class="dd-card dd-card-warn" data-el="home-issue-alert"><div class="dd-row"><div class="dd-col">' +
+        '<div class="dd-label">⚠ ' + L('最近 ', 'Last ') + winMin + L(' 分钟有 ', ' min: ') + issues.length + L(' 项异常', ' issues') + '</div>' +
+        '<div class="dd-desc">' + esc(issueParts.join(' · ')) + '</div>' +
+        '</div><button class="dd-btn dd-sm dd-danger" data-act="home-audit-issue">' + L('查看审计', 'View audit') + '</button></div></div>';
+    }
+
+    // v1.9：空闲关机醒目状态条（开启时黄底常驻，一眼可见"这台机器会自动关机"）
+    if (idleM > 0) {
+      h += '<div class="dd-card dd-card-warn" data-el="home-idle-notice"><div class="dd-row"><div class="dd-col">' +
+        '<div class="dd-label">⏻ ' + L('空闲自动关机已开启', 'Idle auto power is ON') + ' · ' + idleM + L(' 分钟', ' min') + '</div>' +
+        '<div class="dd-desc">' + L('连续空闲且多次确认无任务后自动关机/重启；随时可在「电脑」页关闭或点顶部横幅取消倒计时', 'Runs after confirmed idle; turn off in Computer tab or cancel via the top banner') + '</div>' +
+        '</div></div></div>';
+    }
 
     // 快捷操作
     h += '<div class="dd-note" data-el="home-quick">' + L('快捷操作：', 'Quick actions: ');
     var actBtn = function (act, label, cls) { return '<button class="dd-btn dd-sm ' + (cls || '') + '" data-act="' + act + '">' + label + '</button>'; };
     h += actBtn('home-toggle-auto', (state.master ? L('关闭自动授权', 'Disable auto-allow') : L('开启自动授权', 'Enable auto-allow')), 'dd-primary') + ' ';
     if (sd.scheduled) h += actBtn('home-cancel-power', L('取消关机倒计时', 'Cancel power countdown'), 'dd-danger') + ' ';
-    h += actBtn('home-audit', L('审计', 'Audit')) + ' ' + actBtn('home-calibrate', L('自检', 'Self-check')) + '</div>';
+    h += actBtn('home-audit', L('审计', 'Audit')) + ' ' + actBtn('home-calibrate', L('自检', 'Self-check')) + ' ' +
+      actBtn('home-guard-selftest', L('自愈自检', 'Healing test')) + '</div>';
 
     // 最近事件
     h += '<div class="dd-sec">' + L('最近事件', 'Recent events') + '</div>';
@@ -2759,10 +2864,22 @@ function pageSide(cfg) {
     var list = remote.automations || [];
     var h = '';
     h += '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="auto-new">' + L('＋ 新建任务', '+ New task') + '</button>' +
+      '<button class="dd-btn" data-act="auto-tpl">' + L('模板库', 'Templates') + '</button>' +
       '<button class="dd-btn" data-act="auto-export">' + L('导出', 'Export') + '</button>' +
       '<button class="dd-btn" data-act="auto-import">' + L('导入', 'Import') + '</button></div>';
     h += '<input class="dd-inp" id="dd-auto-file" type="file" accept=".json,application/json" style="display:none">';
     h += '<div class="dd-inline"><input class="dd-inp" id="dd-auto-repo" placeholder="' + L('发现任务：GitHub / Gitee 仓库地址', 'Discover: GitHub / Gitee repo URL') + '" style="margin-top:0"><button class="dd-btn dd-sm" data-act="auto-discover">' + L('发现', 'Find') + '</button></div>';
+
+    if (ui.autoTpl) {
+      var tpls = ui.templates || [];
+      h += '<div class="dd-card" data-el="auto-templates"><div class="dd-label">' + L('任务模板库（使用后默认停用，可先预览再启用）', 'Task templates (created disabled)') + '</div>';
+      if (!tpls.length) h += '<div class="dd-desc">' + L('正在加载模板…', 'Loading templates…') + '</div>';
+      tpls.forEach(function (tp) {
+        h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + esc(tp.name) + '</div><div class="dd-desc">' + esc(tp.desc) + '</div></div>' +
+          '<button class="dd-btn dd-sm" data-act="auto-tpl-use" data-id="' + esc(tp.id) + '">' + L('使用', 'Use') + '</button></div>';
+      });
+      h += '</div>';
+    }
 
     if (!list.length) h += '<div class="dd-empty">' + L('暂无自动化任务。可以新建，或从公开仓库发现导入。', 'No automation tasks yet.') + '</div>';
     list.forEach(function (t) {
@@ -2771,14 +2888,16 @@ function pageSide(cfg) {
         '<div class="dd-col"><div class="dd-item-title">' + esc(t.name) + (t.enabled ? '<span class="dd-tag on">' + L('启用', 'on') + '</span>' : '') + '</div>' +
         '<div class="dd-item-sub">' + esc(triggerSummary(t)) + ' · ' + (t.steps || []).length + L(' 步', ' steps') + (t.lastResult ? ' · ' + esc(t.lastResult.slice(0, 40)) : '') + '</div>' +
         '<div class="dd-item-acts" style="margin-top:5px"><button class="dd-btn dd-sm dd-primary" data-act="auto-run" data-id="' + esc(t.id) + '">' + L('运行', 'Run') + '</button>' +
+        '<button class="dd-btn dd-sm" data-act="auto-dry" data-id="' + esc(t.id) + '">' + L('预览', 'Preview') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="auto-logs" data-id="' + esc(t.id) + '">' + L('日志', 'Logs') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="auto-del" data-id="' + esc(t.id) + '">✕</button></div>' +
+        '<div class="dd-pre" data-dry-for="' + esc(t.id) + '" style="display:none"></div>' +
         '<div class="dd-pre" data-logs-for="' + esc(t.id) + '" style="display:none">' + ((t.logs || []).slice(-6).map(function (lg) {
           return (lg.ok ? '✓ ' : '✗ ') + fmtDate(lg.t) + ' ' + esc(lg.msg.slice(0, 140));
         }).join('\n') || L('暂无运行日志', 'No logs')) + '</div></div></div>';
     });
 
-    h += '<div class="dd-note">' + L('触发：手动 / 间隔 / 每日 / 每周 / 每月 / 事件（panel-open、page-ready、account-switch）。步骤：免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、通知。', 'Triggers: manual / interval / daily / weekly / monthly / event. Steps: noDisturb, sendMessage, switchAccount, captureAccount, applyTheme, syncSessions, power, wait, notify.') + '</div>';
+    h += '<div class="dd-note">' + L('触发：手动 / 间隔 / 每日 / 每周 / 每月 / 事件（panel-open、page-ready、account-switch、uac-pending、uac-cleared、doubao-offline、doubao-online、login-expired、idle）；定时可设错过补偿（skip / run-once）。步骤：免打扰、发送消息、切换账号、备份账号、切主题、同步会话、休眠控制、等待、等待条件 waitFor、条件分支 condition、通知、webhook（仅 https）。变量：{{date}} {{time}} {{weekday}} {{task}} {{account}} {{lastResult}}；任务可设总超时、重试与出错策略。', 'Triggers: manual/interval/daily/weekly/monthly/event. Steps: ..., waitFor, condition, notify, webhook (https only). Variables: {{date}} {{time}} {{weekday}} {{task}} {{account}} {{lastResult}}. Task-level timeout, retry and onError are supported.') + '</div>';
     return h;
   };
 
@@ -2822,9 +2941,16 @@ function pageSide(cfg) {
     // 场景 2：豆包页面任务/项目运行结束
     h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 2 · 豆包页面任务/项目运行结束后', '2 · After Doubao page task/project ends') + '</div><div class="dd-desc">' + L('页面上的生成/任务从运行中变为结束（停止按钮或授权弹窗消失）时执行', 'When page generation/task stops running') + '</div></div>' + sw('pc-shutdown-page', !!p.shutdownAfterPageTasks) + '</div></div>';
 
-    // 场景 3：无任务空闲 N 分钟
-    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('场景 3 · 无任务空闲 N 分钟后', '3 · After idle for N minutes') + '</div><div class="dd-desc">' + L('0 表示关闭；没有自动化任务、页面也不在生成时开始计时', '0 disables; counts when no tasks are running') + '</div></div>' +
-      '<input type="number" min="0" max="1440" step="1" class="dd-inp" data-act="pc-idle-minutes" value="' + esc(String(Number(p.shutdownWhenIdleMinutes) || 0)) + '" style="width:74px;margin-top:0;flex:none">' +
+    // 场景 3：无任务空闲 N 分钟（v1.9：加醒目开关 + 状态，避免"不知不觉被关机"）
+    var idleMin = Number(p.shutdownWhenIdleMinutes) || 0;
+    var idleOn = idleMin > 0;
+    h += '<div class="dd-card' + (idleOn ? ' dd-card-warn' : '') + '"><div class="dd-row"><div class="dd-col"><div class="dd-label">' +
+      L('场景 3 · 无任务空闲自动关机', '3 · Auto power after idle') +
+      (idleOn ? ' <span class="dd-tag-warn">' + L('已开启', 'ON') + ' · ' + idleMin + L(' 分钟', ' min') + '</span>' : ' <span class="dd-tag-off">' + L('已关闭', 'OFF') + '</span>') +
+      '</div><div class="dd-desc">' + L('开关开启后，连续空闲 N 分钟且多次确认无任务才执行；切走会话、授权待确认、页面任务都不会误判为空闲', 'When on: runs only after N minutes of confirmed idle; pending authorizations and page tasks never count as idle') + '</div></div>' +
+      sw('pc-idle-enable', idleOn) + '</div>' +
+      '<div class="dd-row"><div class="dd-col"><div class="dd-desc">' + L('空闲分钟数（0=关闭）', 'Idle minutes (0=off)') + '</div></div>' +
+      '<input type="number" min="0" max="1440" step="1" class="dd-inp" data-act="pc-idle-minutes" value="' + esc(String(idleMin)) + '" style="width:74px;margin-top:0;flex:none">' +
       '</div></div>';
 
     // 场景 4/5：一次性定时 + 每日定时 + waitForIdle
@@ -2889,7 +3015,7 @@ function pageSide(cfg) {
   RENDER.about = function () {
     var a = remote.about || {};
     var h = '';
-    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">豆包Daddy</div><div class="dd-desc">v' + esc(a.version || VERSION) + ' · ' + L('豆包桌面端外挂（CDP 注入，不改安装包）', 'Doubao desktop add-on via CDP') + '</div></div></div>';
+    h += '<div class="dd-card"><div class="dd-row"><div class="dd-col"><div class="dd-label">豆Flow</div><div class="dd-desc">v' + esc(a.version || VERSION) + ' · ' + L('豆包桌面端自动化控制台（DBFlow · CDP 注入，不改安装包）', 'DBFlow desktop automation console via CDP') + '</div></div></div>';
     h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('数据目录', 'Data dir') + '</div><div class="dd-desc">' + esc(a.home || '') + '</div></div></div>';
     h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('审计日志', 'Audit logs') + '</div><div class="dd-desc">' + esc(a.auditDir || '') + '</div></div></div>';
     h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L('运行环境', 'Runtime') + '</div><div class="dd-desc">' + esc(a.platform || '') + ' · Node ' + esc(a.node || '') + '</div></div></div>';
@@ -2926,7 +3052,7 @@ function pageSide(cfg) {
     if (up.staged) {
       h += '<div class="dd-update dd-no-update"><div class="dd-update-t">✓ ' + L('已暂存 v', 'Staged v') + esc(up.staged.version) + '</div>' +
         '<div class="dd-update-d">' + esc(fmtDate(Date.parse(up.staged.stagedAt) || Date.now())) + ' · ' + (up.staged.files || 0) + L(' 个文件 · ', ' files · ') + fmtBytes(up.staged.bytes) + '<br>' + esc(up.staged.dir || '') + '</div>' +
-        '<div class="dd-update-d">' + L('请先停止当前版本（Stop-DoubaoDaddy.cmd），再运行上面新目录里的 Start-DoubaoDaddy.cmd；账号与数据保留在数据目录。', 'Stop the current version first (Stop-DoubaoDaddy.cmd), then run Start-DoubaoDaddy.cmd in the new folder above; accounts and data stay in the data dir.') + '</div></div>';
+        '<div class="dd-update-d">' + L('请先停止当前版本（Stop-DBFlow.cmd），再运行上面新目录里的 Start-DBFlow.cmd；账号与数据保留在数据目录。', 'Stop the current version first (Stop-DBFlow.cmd), then run Start-DBFlow.cmd in the new folder above; accounts and data stay in the data dir.') + '</div></div>';
     }
     if (up.lastDownload) {
       h += '<div class="dd-btnrow"><button class="dd-btn" data-act="upd-stage">' + L('校验并解压暂存', 'Verify & extract to staging') + '</button>' +
@@ -3047,8 +3173,17 @@ function pageSide(cfg) {
       api('POST', '/api/power', { powerAction: el.value }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-shutdown-page') {
       api('POST', '/api/power', { shutdownAfterPageTasks: !!el.checked }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+    } else if (act === 'pc-idle-enable') {
+      var on = !!el.checked;
+      var mins = on ? (Number(localStorage.getItem('dd-idle-last-min')) || 5) : 0;
+      api('POST', '/api/power', { shutdownWhenIdleMinutes: mins }).then(function () {
+        toast(on ? L('已开启空闲自动关机（' + mins + ' 分钟）', 'Idle auto power ON (' + mins + ' min)') : L('已关闭空闲自动关机', 'Idle auto power OFF'));
+        refresh();
+      }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-idle-minutes') {
-      api('POST', '/api/power', { shutdownWhenIdleMinutes: Number(el.value) || 0 }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
+      var im = Number(el.value) || 0;
+      if (im > 0) { try { localStorage.setItem('dd-idle-last-min', String(im)); } catch (e) {} }
+      api('POST', '/api/power', { shutdownWhenIdleMinutes: im }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-schedule-at') {
       api('POST', '/api/power', { scheduleAt: el.value || '' }).then(function () { refresh(); }).catch(function (err) { toast(err.message); });
     } else if (act === 'pc-daily-time') {
@@ -3115,7 +3250,37 @@ function pageSide(cfg) {
     }
     if (act === 'home-cancel-power') { api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () { done('已取消关机倒计时'); }).catch(fail); return; }
     if (act === 'home-audit') { ui.tab = 'audit'; renderTabs(); renderHead(); renderActive(); return; }
+    if (act === 'home-audit-issue') {
+      // v1.9.1 R3：从异常告警条直达审计，优先筛到最近一条异常类型
+      var issues = (remote && remote.audit && remote.audit.issues) || [];
+      var firstType = issues.length ? issues[0].type : '';
+      ui.audit = ui.audit || {};
+      ui.audit.type = firstType || '';
+      ui.tab = 'audit';
+      renderTabs(); renderHead(); renderActive();
+      ensureAudit(true);
+      return;
+    }
     if (act === 'home-calibrate') { ui.tab = 'calibrate'; renderTabs(); renderHead(); renderActive(); return; }
+    if (act === 'home-guard-selftest') {
+      // v1.9.1 R2：自愈链路自检（只读演练，不真杀豆包/不影响运行任务）
+      var btn = body.querySelector('[data-act="home-guard-selftest"]');
+      if (btn) { btn.disabled = true; btn.textContent = L('自检中…', 'Testing…'); }
+      api('POST', '/api/doubao', { action: 'selftest' }).then(function (r) {
+        if (r && r.ok && r.ok !== true && r.launched !== 1) {
+          toast(L('自检未通过：自愈链路异常，请看审计', 'Self-check failed: healing link abnormal, see audit'));
+        } else if (r && r.launched === 1) {
+          toast(L('✓ 自愈自检通过：断连时守护能正常拉起（mock 演练，未动豆包）', '✓ Self-check passed: guard relaunches on disconnect (mock, Doubao untouched)'));
+        } else {
+          toast(L('自检结果：', 'Self-check: ') + JSON.stringify(r).slice(0, 120));
+        }
+        refresh();
+      }).catch(function (err) {
+        toast(L('自检请求失败：', 'Self-check request failed: ') + err.message);
+        refresh();
+      });
+      return;
+    }
     if (act === 'uac-check') {
       api('POST', '/api/uac', { action: 'check' }).then(function (r) {
         toast(r && r.pending ? L('检测到 UAC 弹窗，请手动确认', 'UAC prompt detected — confirm manually') : L('当前未检测到 UAC 弹窗', 'No UAC prompt detected'));
@@ -3155,14 +3320,14 @@ function pageSide(cfg) {
     }
     if (act === 'audit-reload') { ui.audit.fetchedAt = 0; renderActive(); return; }
     if (act === 'audit-export') {
-      downloadFile('doubao-daddy-audit-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ exportedAt: new Date().toISOString(), type: ui.audit.type || 'all', count: ui.audit.items.length, items: ui.audit.items }, null, 2));
+      downloadFile('dbflow-audit-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ exportedAt: new Date().toISOString(), type: ui.audit.type || 'all', count: ui.audit.items.length, items: ui.audit.items }, null, 2));
       toast(L('已导出审计列表（仅元数据）', 'Audit list exported (metadata only)'));
       return;
     }
     if (act === 'cal-reload') { if (ui.calibrating) return; ui.calibrate = null; ui.calibrateError = ''; renderActive(); return; }
     if (act === 'cal-copy') {
       var pack = JSON.stringify({
-        app: 'doubao-daddy', version: VERSION,
+        app: 'dbflow', product: 'DBFlow', version: VERSION,
         checkedAt: (ui.calibrate && ui.calibrate.checkedAt) || new Date().toISOString(),
         pages: ((ui.calibrate && ui.calibrate.pages) || []).map(function (p) {
           return { title: p.title, url: p.url, okCount: p.okCount, total: p.total, items: p.items };
@@ -3271,7 +3436,7 @@ function pageSide(cfg) {
       var pwd = (body.querySelector('#dd-acc-pwd') || {}).value || '';
       if (pwd.length < 4) return toast('导出密码至少 4 位');
       api('POST', '/api/accounts/export', { password: pwd }).then(function (blob) {
-        downloadFile('doubao-daddy-accounts-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(blob, null, 2));
+        downloadFile('dbflow-accounts-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(blob, null, 2));
         toast('账号已加密导出');
       }).catch(fail);
       return;
@@ -3323,6 +3488,29 @@ function pageSide(cfg) {
     }
 
     if (act === 'auto-new') { openTaskForm(); return; }
+    if (act === 'auto-tpl') {
+      ui.autoTpl = !ui.autoTpl;
+      if (ui.autoTpl) {
+        api('POST', '/api/automations', { action: 'templates' }).then(function (r) { ui.templates = r.templates || []; renderActive(); }).catch(function (err) { fail(err); renderActive(); });
+      } else renderActive();
+      return;
+    }
+    if (act === 'auto-tpl-use') {
+      el.disabled = true;
+      api('POST', '/api/automations', { action: 'template-save', templateId: id }).then(function () {
+        toast(L('已从模板创建（默认停用，可在列表里启用）', 'Created from template (disabled by default)'));
+        refresh();
+      }).catch(function (err) { el.disabled = false; fail(err); });
+      return;
+    }
+    if (act === 'auto-dry') {
+      api('POST', '/api/automations', { action: 'dryrun', id: id }).then(function (r) {
+        var box = body.querySelector('[data-dry-for="' + id + '"]');
+        if (box) { box.style.display = 'block'; box.textContent = r.ok ? r.plan.join('\n') : ('✗ ' + (r.errors || []).join('；')); }
+        toast(r.ok ? L('预览已生成', 'Preview ready') : L('任务校验失败', 'Invalid task'));
+      }).catch(fail);
+      return;
+    }
     if (act === 'auto-del') { api('POST', '/api/automations', { action: 'delete', id: id }).then(function () { done('已删除任务'); }).catch(fail); return; }
     if (act === 'auto-run') {
       el.disabled = true; el.textContent = '…';
@@ -3362,7 +3550,7 @@ function pageSide(cfg) {
       toast(L('正在检查更新…', 'Checking for updates…'));
       api('POST', '/api/about', { action: 'check-update' }).then(function (r) {
         ui.updateInfo = r;
-        try { localStorage.setItem('doubao_daddy_update_info', JSON.stringify(r)); } catch (e) {}
+        try { localStorage.setItem('dbflow_update_info', JSON.stringify(r)); } catch (e) {}
         renderActive();
         toast(r.failed ? (L('检查更新失败', 'Update check failed') + '：' + (r.note || '')) : (r.updateAvailable ? (L('发现新版本', 'New version') + ' ' + r.latest) : (L('已是最新', 'Up to date') + ' v' + (r.current || r.latest))));
       }).catch(function (err) {
@@ -3414,11 +3602,21 @@ function pageSide(cfg) {
     var t = e.target;
     if (t && t.id === 'dd-auto-file' && t.files && t.files[0]) {
       t.files[0].text().then(function (txt) {
-        api('POST', '/api/automations', { action: 'import', payload: txt }).then(function (r) {
-          toast('导入 ' + r.report.added.length + ' 个任务，跳过 ' + r.report.skipped.length + ' 个');
-          refresh();
-        }).catch(function (err) { toast('导入失败：' + err.message); });
-      });
+        return api('POST', '/api/automations', { action: 'import-preview', payload: txt }).then(function (pv) {
+          var p = pv.preview || { add: [], invalid: [], duplicates: [] };
+          var skipN = (p.invalid || []).length + (p.duplicates || []).length;
+          if (!p.add.length) {
+            toast(L('没有可导入任务（无效 ', 'Nothing to import: invalid ') + (p.invalid || []).length + L('，重复 ', ', duplicate ') + (p.duplicates || []).length + '）');
+            return null;
+          }
+          var msg = L('将导入 ' + p.add.length + ' 个任务（默认停用），跳过 ' + skipN + ' 个。确定导入？', 'Import ' + p.add.length + ' task(s) (disabled), skip ' + skipN + '?');
+          if (typeof window.confirm === 'function' && !window.confirm(msg)) return null;
+          return api('POST', '/api/automations', { action: 'import', payload: txt }).then(function (r) {
+            toast(L('导入 ' + r.report.added.length + ' 个，跳过 ', 'Imported ' + r.report.added.length + ', skipped ') + r.report.skipped.length);
+            refresh();
+          });
+        });
+      }).catch(function (err) { toast(L('导入失败：', 'Import failed: ') + err.message); });
     }
     if (t && t.id === 'dd-ses-filter') {
       var q = t.value.trim().toLowerCase();
@@ -3514,7 +3712,7 @@ function pageSide(cfg) {
       var visible = [];
       for (var j = 0; j < nodes.length; j++) {
         var n = nodes[j];
-        if (n.closest && n.closest('#doubao-daddy-host')) continue;
+        if (n.closest && n.closest('#dbflow-host')) continue;
         try { if (isVisible(n)) visible.push(n); } catch (e2) { /* ignore */ }
       }
       var count = visible.length;
@@ -3535,7 +3733,7 @@ function pageSide(cfg) {
 
   /* ============ 对外 API ============ */
 
-  window.__DOUBAO_DADDY__ = {
+  window.__DBFLOW__ = {
     version: VERSION,
     ping: function () { return 'pong'; },
     teardown: function () {
@@ -3553,18 +3751,18 @@ function pageSide(cfg) {
       try { if (mqDark) { if (mqDark.removeEventListener) mqDark.removeEventListener('change', onSchemeChange); else if (mqDark.removeListener) mqDark.removeListener(onSchemeChange); } } catch (e) { /* ignore */ }
       try { if (phraseMenu) { phraseMenu.remove(); phraseMenu = null; } } catch (e) { /* ignore */ }
       try { if (composerBar) { composerBar.remove(); composerBar = null; } } catch (e) { /* ignore */ }
-      try { var pm = document.getElementById('doubao-daddy-phrase-menu'); if (pm) pm.remove(); } catch (e) { /* ignore */ }
+      try { var pm = document.getElementById('dbflow-phrase-menu'); if (pm) pm.remove(); } catch (e) { /* ignore */ }
       try {
         var fbs = document.querySelectorAll('.dd-fork-btn');
         for (var j = 0; j < fbs.length; j++) fbs[j].remove();
       } catch (e) { /* ignore */ }
-      try { var pgs = document.getElementById('doubao-daddy-page-style'); if (pgs) pgs.remove(); } catch (e) { /* ignore */ }
-      try { var ths = document.getElementById('doubao-daddy-theme'); if (ths) ths.remove(); } catch (e) { /* ignore */ }
-      try { var wps = document.getElementById('doubao-daddy-wallpaper'); if (wps) wps.remove(); } catch (e) { /* ignore */ }
+      try { var pgs = document.getElementById('dbflow-page-style'); if (pgs) pgs.remove(); } catch (e) { /* ignore */ }
+      try { var ths = document.getElementById('dbflow-theme'); if (ths) ths.remove(); } catch (e) { /* ignore */ }
+      try { var wps = document.getElementById('dbflow-wallpaper'); if (wps) wps.remove(); } catch (e) { /* ignore */ }
       try { document.documentElement.classList.remove('dd-theme'); } catch (e) { /* ignore */ }
       try { document.documentElement.classList.remove('dd-resizing'); } catch (e) { /* ignore */ }
       try { host.remove(); } catch (e) { /* ignore */ }
-      try { delete window.__DOUBAO_DADDY__; } catch (e) { window.__DOUBAO_DADDY__ = null; }
+      try { delete window.__DBFLOW__; } catch (e) { window.__DBFLOW__ = null; }
       return true;
     },
     getState: function () {
@@ -3642,6 +3840,7 @@ function pageSide(cfg) {
       return state.autoOnRun;
     },
     detectRunning: detectRunning,
+    countRunningTasks: countRunningTasks,
     autoEnhanceTick: autoEnhanceTick,
     isAllOn: isAllOn,
     findAllowCandidate: findAllowCandidate,

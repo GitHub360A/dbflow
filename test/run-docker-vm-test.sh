@@ -6,7 +6,7 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-IMAGE="doubao-daddy-test:v1"
+IMAGE="dbflow-test:v1"
 NET="dd-net"
 
 cleanup() {
@@ -24,7 +24,7 @@ docker network create --subnet 172.28.0.0/16 "$NET" >/dev/null
 echo "==> 启动外挂机容器 dd-daemon"
 docker run -d --name dd-daemon --hostname daemon --network "$NET" \
   -v "$DIR":/app -w /app \
-  -e DOUBAO_DADDY_HOME=/tmp/dd-docker-home \
+  -e DBFLOW_HOME=/tmp/dd-docker-home \
   -e DD_CDP_HOST=client \
   "$IMAGE" node test/docker-daemon.js >/dev/null
 

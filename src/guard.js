@@ -4,7 +4,7 @@
  * 豆包状态守护：
  *   豆包自动更新后有时会把自己关掉且不再启动。这里定期检查豆包进程是否还在，
  *   若已关闭且用户开启了「豆包关闭时自动开启」开关，则找到客户端路径并以
- *   --remote-debugging-port=<port> 重新拉起，让豆包Daddy面板可以继续注入。
+ *   --remote-debugging-port=<port> 重新拉起，让豆Flow面板可以继续注入。
  *
  * 设计要点：
  *   - 纯逻辑 + 依赖注入，便于单测（checkFn / findFn / launchFn / isEnabled / now）
@@ -177,6 +177,40 @@ class DoubaoGuard {
       this.launching = false;
     }
     return this.status();
+  }
+
+  /**
+   * v1.9.1 自愈链路健康自检（只读演练，不真杀豆包 / 不影响运行任务）：
+   * 用注入的 mock 构造一个临时实例，模拟 CDP 不可达（checkFn 返回 false），
+   * 验证守护在「豆包不可达」路径上仍会走到拉起逻辑——正是 v1.8.8 死锁回归的点。
+   * 拉起用 mock launchFn，只记录不真启动，绝对不碰真实豆包进程。
+   * 返回 { ok, launched, launchCount, audit, at }。
+   */
+  static selfTest() {
+    let launched = 0;
+    const auditEvents = [];
+    const g = new DoubaoGuard({
+      port: 0,
+      checkFn: function () { return Promise.resolve(false); }, // 模拟豆包不可达 / CDP 断开
+      findFn: function () { return { path: '<selftest>' }; },
+      launchFn: function () { launched++; return Promise.resolve({ ok: true, pid: 0 }); }, // 只记录，不真启动
+      isEnabled: function () { return true; },
+      downThreshold: 1,
+      cooldownMs: 0,
+      intervalMs: 0,
+      onAudit: function (e) { auditEvents.push(e); },
+      logger: function () {}
+    });
+    return g.tick(true).then(function (st) {
+      const relaunched = auditEvents.some(function (e) { return e.type === 'doubao-auto-restart'; });
+      return {
+        ok: launched > 0 && relaunched,
+        launched: launched,
+        launchCount: st.launchCount,
+        audit: auditEvents.map(function (e) { return e.type; }),
+        at: Date.now()
+      };
+    });
   }
 }
 

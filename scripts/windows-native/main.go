@@ -1,15 +1,15 @@
 //go:build windows
 
-// 豆包Daddy 绿色版原生入口（Windows GUI，无控制台窗口）。
+// 豆Flow（DBFlow）绿色版原生入口（Windows GUI，无控制台窗口）。
 //
-// 与 WorkDaddy 便携版一致：双击 Start-DoubaoDaddy.cmd（或本 exe）即可，
+// 便携版：双击 Start-DBFlow.cmd（或本 exe）即可，
 // 由内置 Node 运行时（scripts/runtime/node/node.exe）在后台拉起守护进程，
 // 本进程只负责：单实例锁 → 启动/复用守护进程 → 探测本地 API 健康 → 失败时弹窗；不驻留。
 //
 // 支持：
-//   DoubaoDaddyLauncher.exe                          启动（默认）
-//   DoubaoDaddyLauncher.exe --stop-lifecycle --app-dir <dir>  停止当前包对应的守护进程
-//   DoubaoDaddyLauncher.exe --version                输出版本号
+//   DBFlowLauncher.exe                           启动（默认）
+//   DBFlowLauncher.exe --stop-lifecycle --app-dir <dir>   停止当前包对应的守护进程
+//   DBFlowLauncher.exe --version                 输出版本号
 package main
 
 import (
@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.8.6"
+	launcherVersion = "1.9.3"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -96,14 +96,14 @@ func executableDir() (string, error) {
 }
 
 func dataDir() string {
-	if v := strings.TrimSpace(os.Getenv("DOUBAO_DADDY_HOME")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("DBFLOW_HOME")); v != "" {
 		return v
 	}
 	if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
-		return filepath.Join(appData, "DoubaoDaddy")
+		return filepath.Join(appData, "DBFlow")
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, "AppData", "Roaming", "DoubaoDaddy")
+	return filepath.Join(home, "AppData", "Roaming", "DBFlow")
 }
 
 func ensureDir(dir string) {
@@ -177,7 +177,7 @@ func healthState(port int) bool {
 	if json.Unmarshal(body, &h) != nil {
 		return false
 	}
-	return h.App == "doubao-daddy"
+	return h.App == "dbflow"
 }
 
 // daemonRunning 依次探测 daemon.json 里记录的 API 端口与默认端口段。
@@ -187,7 +187,7 @@ func daemonRunning(data string) bool {
 		ports = append(ports, info.APIPort)
 	}
 	base := 47832
-	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("DOUBAO_DADDY_API_PORT"))); err == nil && v > 0 {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv("DBFLOW_API_PORT"))); err == nil && v > 0 {
 		base = v
 	}
 	for i := 0; i < 10; i++ {
@@ -204,7 +204,7 @@ func daemonRunning(data string) bool {
 func acquireMutex(appDir string) (syscall.Handle, bool) {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(strings.ToLower(appDir)))
-	name := fmt.Sprintf("Local\\DoubaoDaddyLauncher-%08x", h.Sum32())
+	name := fmt.Sprintf("Local\\DBFlowLauncher-%08x", h.Sum32())
 	handle, _, lastErr := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(utf16Ptr(name))))
 	if handle == 0 {
 		return 0, false
@@ -221,7 +221,7 @@ func bundledNode(appDir string) string {
 }
 
 func cliScript(appDir string) string {
-	return filepath.Join(appDir, "scripts", "bin", "doubao-daddy.js")
+	return filepath.Join(appDir, "scripts", "bin", "dbflow.js")
 }
 
 func startupFailureText(data string, reason string) string {
@@ -229,7 +229,7 @@ func startupFailureText(data string, reason string) string {
 	if tail == "" {
 		tail = "（没有更多日志）"
 	}
-	return "豆包Daddy 启动失败：" + reason +
+	return "豆Flow 启动失败：" + reason +
 		"\n\n常见原因：\n" +
 		"  1) 没有找到豆包客户端：已自动查注册表/快捷方式/运行进程仍失败时，请手动指定路径 ——\n" +
 		"     在 scripts 文件夹新建 doubao-app.txt，把 Doubao.exe 完整路径贴进去（一行）后重试。\n" +
@@ -244,11 +244,11 @@ func runStart(appDir, data string) int {
 	node := bundledNode(appDir)
 	script := cliScript(appDir)
 	if _, err := os.Stat(node); err != nil {
-		messageBox("豆包Daddy", "安装文件不完整：找不到内置 Node 运行时（scripts\\runtime\\node\\node.exe）。请重新解压完整压缩包。", mbOK|mbIconError)
+		messageBox("豆Flow", "安装文件不完整：找不到内置 Node 运行时（scripts\\runtime\\node\\node.exe）。请重新解压完整压缩包。", mbOK|mbIconError)
 		return 4
 	}
 	if _, err := os.Stat(script); err != nil {
-		messageBox("豆包Daddy", "安装文件不完整：找不到 scripts\\bin\\doubao-daddy.js。请重新解压完整压缩包。", mbOK|mbIconError)
+		messageBox("豆Flow", "安装文件不完整：找不到 scripts\\bin\\dbflow.js。请重新解压完整压缩包。", mbOK|mbIconError)
 		return 4
 	}
 
@@ -261,17 +261,17 @@ func runStart(appDir, data string) int {
 	logPath := filepath.Join(data, "logs", "launcher.log")
 	logFile, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		messageBox("豆包Daddy", "无法写入日志："+logPath+"\n"+err.Error(), mbOK|mbIconError)
+		messageBox("豆Flow", "无法写入日志："+logPath+"\n"+err.Error(), mbOK|mbIconError)
 		return 4
 	}
 	defer logFile.Close()
 
 	logLine(data, "launch appDir=%s dataDir=%s", appDir, data)
-	_, _ = logFile.WriteString("\r\n===== " + time.Now().Format("2006-01-02 15:04:05") + " 豆包Daddy 启动 =====\r\n")
+	_, _ = logFile.WriteString("\r\n===== " + time.Now().Format("2006-01-02 15:04:05") + " 豆Flow 启动 =====\r\n")
 
 	env := append(os.Environ(),
-		"DOUBAO_DADDY_HOME="+data,
-		"DOUBAO_DADDY_LAUNCHER=1",
+		"DBFLOW_HOME="+data,
+		"DBFLOW_LAUNCHER=1",
 	)
 
 	cmd := exec.Command(node, script, "start")
@@ -284,7 +284,7 @@ func runStart(appDir, data string) int {
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	if err := cmd.Start(); err != nil {
-		messageBox("豆包Daddy", "无法启动内置 Node：\n"+err.Error(), mbOK|mbIconError)
+		messageBox("豆Flow", "无法启动内置 Node：\n"+err.Error(), mbOK|mbIconError)
 		return 4
 	}
 
@@ -317,7 +317,7 @@ func runStart(appDir, data string) int {
 				reason = "守护进程提前退出：" + err.Error()
 			}
 			logLine(data, "start failed: %s", reason)
-			messageBox("豆包Daddy", startupFailureText(data, reason), mbOK|mbIconError)
+			messageBox("豆Flow", startupFailureText(data, reason), mbOK|mbIconError)
 			return 4
 		default:
 		}
@@ -329,7 +329,7 @@ func runStart(appDir, data string) int {
 	}
 
 	logLine(data, "start timeout after %ds", startupTimeoutSecond)
-	messageBox("豆包Daddy", startupFailureText(data, "等待本地服务就绪超时（"+strconv.Itoa(startupTimeoutSecond)+" 秒）"), mbOK|mbIconError)
+	messageBox("豆Flow", startupFailureText(data, "等待本地服务就绪超时（"+strconv.Itoa(startupTimeoutSecond)+" 秒）"), mbOK|mbIconError)
 	return 4
 }
 
@@ -347,7 +347,7 @@ func runStop(appDir, data string) int {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, node, script, "stop")
 	cmd.Dir = filepath.Join(appDir, "scripts")
-	cmd.Env = append(os.Environ(), "DOUBAO_DADDY_HOME="+data)
+	cmd.Env = append(os.Environ(), "DBFLOW_HOME="+data)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createNoWindow,
@@ -406,8 +406,8 @@ func main() {
 	code := runStart(appDir, data)
 	for {
 		if code == exitClientRunning {
-			choice := messageBox("豆包Daddy",
-				"豆包已在运行，但豆包Daddy 无法自动关闭它并开启调试端口。\n\n通常是因为豆包以管理员身份运行，或正忙无法退出。\n请先从托盘/菜单手动完全退出豆包，然后点击「重试」。",
+			choice := messageBox("豆Flow",
+				"豆包已在运行，但豆Flow 无法自动关闭它并开启调试端口。\n\n通常是因为豆包以管理员身份运行，或正忙无法退出。\n请先从托盘/菜单手动完全退出豆包，然后点击「重试」。",
 				mbRetryCancel|mbIconWarning)
 			if choice != idRetry {
 				os.Exit(0)
@@ -416,7 +416,7 @@ func main() {
 			continue
 		}
 		if code == exitPortNotReady {
-			messageBox("豆包Daddy",
+			messageBox("豆Flow",
 				"豆包已启动，但调试端口未能开启。\n\n当前豆包版本可能不支持调试端口。请在豆包完全退出后重试；若仍失败，查看日志：\n"+filepath.Join(data, "logs", "launcher.log"),
 				mbOK|mbIconWarning)
 			os.Exit(0)

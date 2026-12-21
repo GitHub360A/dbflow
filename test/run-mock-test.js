@@ -25,8 +25,8 @@ const fs = require('fs');
 const http = require('http');
 
 // 隔离数据目录 + 端口（必须在 require 项目模块之前设置）
-const HOME_DIR = path.join(os.tmpdir(), 'doubao-daddy-test-home-' + Date.now());
-process.env.DOUBAO_DADDY_HOME = HOME_DIR;
+const HOME_DIR = path.join(os.tmpdir(), 'dbflow-test-home-' + Date.now());
+process.env.DBFLOW_HOME = HOME_DIR;
 // 更新源指向本地 mock（server.js 在 require 时读取一次），避免外网依赖
 const UPDATE_PORT = Number(process.env.MOCK_UPDATE_PORT || 9470);
 process.env.DD_UPDATE_URL = 'http://127.0.0.1:' + UPDATE_PORT + '/version.json';
@@ -41,7 +41,7 @@ const store = require('../src/store');
 const PORT = Number(process.env.MOCK_CDP_PORT || 9460);
 const API_PORT = Number(process.env.MOCK_API_PORT || 47850);
 const PAGE_PORT = Number(process.env.MOCK_PAGE_PORT || 9461);
-const PROFILE = path.join(os.tmpdir(), 'doubao-daddy-mock-profile');
+const PROFILE = path.join(os.tmpdir(), 'dbflow-mock-profile');
 const MOCK_FILE = path.resolve(__dirname, 'mock-doubao.html');
 const REAL_MOCK_FILE = path.resolve(__dirname, 'mock-real-doubao.html');
 
@@ -163,7 +163,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
   async function waitInjected() {
     await waitFor(async function () {
       try {
-        if (!(await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong"'))) return false;
+        if (!(await page('!!window.__DBFLOW__ && window.__DBFLOW__.ping() === "pong"'))) return false;
         const st = await api('GET', '/api/state');
         return Array.isArray(st.pages) && st.pages.some(function (p) { return p.injected; });
       } catch (e) { return false; }
@@ -195,7 +195,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     let st = await api('GET', '/api/state');
     assert(st.pages.length === 1 && st.pages[0].injected, 'state.pages 应显示 1 个已注入页面');
-    assert(await page('!!document.querySelector("#doubao-daddy-host")'), '悬浮入口应挂载');
+    assert(await page('!!document.querySelector("#dbflow-host")'), '悬浮入口应挂载');
     ok('本地 API /api/state 可访问，页面状态正常');
 
     // 测试隔离：v1.8.3「任务停下自动追问继续」默认开启，会打扰其它用例的消息计数断言；
@@ -204,7 +204,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     /* ---------- 1. 增强自动开启（任务/项目运行 → 自动全开；也可手动开启） ---------- */
     console.log('\n[1] 增强自动开启');
-    const st0 = await page('window.__DOUBAO_DADDY__.getState()');
+    const st0 = await page('window.__DBFLOW__.getState()');
     assert(st0.master === false, '默认待命：总开关应为关');
     assert(st0.autoOnRun === true, '默认应启用「任务/项目运行时自动开启」');
     assert(Object.keys(st0.rules).every(function (k) { return st0.rules[k] === false; }), '默认 5 条规则应关闭');
@@ -215,13 +215,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('document.getElementById("trigger").click()');
     await waitFor(async function () { return (await page('window.__allowed')) === 1; }, 6000, '待命时授权弹窗自动放行');
     assert(!(await page('!!document.querySelector(".mock-dialog")')), '授权弹窗应被自动点允许');
-    const stProbe = await page('window.__DOUBAO_DADDY__.getState()');
+    const stProbe = await page('window.__DBFLOW__.getState()');
     assert(stProbe.autoArmed === true, '弹窗触发的放行应标记 autoArmed，弹窗消失后还原');
     ok('★核心修复★：无运行按钮、仅出现授权弹窗也自动放行（不再死锁）');
 
     // 1a2. 弹窗消失后自动还原待命
     await waitFor(async function () {
-      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      const s = await page('window.__DBFLOW__.getState()');
       return s.running === false && s.master === false && s.autoArmed === false;
     }, 6000, '弹窗消失后还原待命');
     ok('授权弹窗处理后自动还原待命');
@@ -237,10 +237,10 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 1b. 任务/项目开始运行 → 自动全开（总开关 + 5 条规则）
     await page('document.getElementById("running-btn").click()');
     await waitFor(async function () {
-      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      const s = await page('window.__DBFLOW__.getState()');
       return s.master === true && Object.keys(s.rules).every(function (k) { return s.rules[k]; });
     }, 6000, '任务运行时自动开启全开');
-    const stRun = await page('window.__DOUBAO_DADDY__.getState()');
+    const stRun = await page('window.__DBFLOW__.getState()');
     assert(stRun.running === true && stRun.autoArmed === true, '应标记为运行自动开启状态');
     ok('任务运行中：自动开启总开关 + 5 条规则（autoArmed）');
 
@@ -253,31 +253,31 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 1d. 任务结束 → 自动还原关闭
     await page('document.getElementById("running-btn").click()');
     await waitFor(async function () {
-      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      const s = await page('window.__DBFLOW__.getState()');
       return s.running === false && s.master === false && s.autoArmed === false;
     }, 6000, '任务结束后自动还原');
     ok('任务结束：自动还原为全关，回到待命');
 
     // 1e. 手动开启：无任务运行时手动全开 → 弹窗自动允许
     await sleep(1600);
-    await page('window.__DOUBAO_DADDY__.setAll(true)');
+    await page('window.__DBFLOW__.setAll(true)');
     await page('document.getElementById("trigger").click()');
     await waitFor(async function () { return (await page('window.__allowed')) === 3; }, 6000, '手动开启后自动放行');
-    const stManual = await page('window.__DOUBAO_DADDY__.getState()');
+    const stManual = await page('window.__DBFLOW__.getState()');
     assert(stManual.master === true && stManual.autoArmed === false, '手动开启不应被标为自动');
     ok('可手动开启：无任务运行时手动全开 → 弹窗自动允许');
 
     // 1f. 手动开启后任务开始又结束 → 保持开启，不被自动关闭
     await sleep(1600);
     await page('document.getElementById("running-btn").click()');
-    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getState()')).running === true; }, 6000, '进入运行中');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.getState()')).running === true; }, 6000, '进入运行中');
     await page('document.getElementById("running-btn").click()');
-    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getState()')).running === false; }, 6000, '结束运行');
-    assert((await page('window.__DOUBAO_DADDY__.getState()')).master === true, '手动开启不应被任务结束关闭');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.getState()')).running === false; }, 6000, '结束运行');
+    assert((await page('window.__DBFLOW__.getState()')).master === true, '手动开启不应被任务结束关闭');
     ok('手动开启保持：任务结束不会把手动开启关掉');
 
     // 1g. 总开关可手动关闭
-    await page('window.__DOUBAO_DADDY__.setMaster(false)');
+    await page('window.__DBFLOW__.setMaster(false)');
     await sleep(1600);
     await page('document.getElementById("trigger").click()');
     await sleep(900);
@@ -287,25 +287,25 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await sleep(100);
 
     // 1h. 具体规则识别：关闭自动开启开关以隔离，再全关后仅开 outsideWrite
-    await page('window.__DOUBAO_DADDY__.setAutoOnRun(false)');
-    await page('window.__DOUBAO_DADDY__.setAll(false)');
-    await page('window.__DOUBAO_DADDY__.setRule("outsideWrite", true)');
+    await page('window.__DBFLOW__.setAutoOnRun(false)');
+    await page('window.__DBFLOW__.setAll(false)');
+    await page('window.__DBFLOW__.setRule("outsideWrite", true)');
     await sleep(1600);
     await page('document.getElementById("trigger").click()');
     await waitFor(async function () { return (await page('window.__allowed')) === 4; }, 6000, 'outsideWrite 自动允许');
     ok('规则识别：仅开 outsideWrite 时「本地文件访问」弹窗被自动允许');
 
     // 1i. autoApprove 兜底
-    await page('window.__DOUBAO_DADDY__.setAll(false)');
-    await page('window.__DOUBAO_DADDY__.setRule("autoApprove", true)');
+    await page('window.__DBFLOW__.setAll(false)');
+    await page('window.__DBFLOW__.setRule("autoApprove", true)');
     await sleep(1600);
     await page('document.getElementById("trigger").click()');
     await waitFor(async function () { return (await page('window.__allowed')) === 5; }, 6000, 'autoApprove 兜底');
     ok('兜底 autoApprove：任何授权弹窗自动允许');
 
     // 恢复到默认（自动开启开启 + 手动全开），供后续测试
-    await page('window.__DOUBAO_DADDY__.setAutoOnRun(true)');
-    await page('window.__DOUBAO_DADDY__.setAll(true)');
+    await page('window.__DBFLOW__.setAutoOnRun(true)');
+    await page('window.__DBFLOW__.setAll(true)');
 
     // 1j. 变体弹窗识别：「确定」按钮 + class 关键词（对齐 WorkDaddy「选择登录方式」）
     await sleep(1600);
@@ -320,7 +320,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('Shadow DOM 弹窗：穿透 shadow root 自动点「允许一次」');
 
     // 1l. 诊断接口：返回完整识别状态，便于真实环境校准
-    const diag = await page('window.__DOUBAO_DADDY__.diagnose()');
+    const diag = await page('window.__DBFLOW__.diagnose()');
     assert(diag && typeof diag.master === 'boolean' && Array.isArray(diag.scanned), 'diagnose() 应返回状态与扫描列表');
     assert(typeof diag.autoOnRun === 'boolean' && 'probe' in diag, 'diagnose() 应含 autoOnRun/probe 字段');
     ok('诊断接口 diagnose() 可用（含按钮扫描 / 弹窗探测 / 日志）');
@@ -351,7 +351,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await sleep(400);
     await page('document.getElementById("stuck-btn").click()');
     await waitFor(async function () {
-      const d = await page('window.__DOUBAO_DADDY__.diagnose()');
+      const d = await page('window.__DBFLOW__.diagnose()');
       return d && d.allowStuck >= 1;
     }, 8000, '点不动弹窗记录告警');
     assert((await page('window.__stuckAllowed')) === 0, '点不动弹窗不应被记为成功放行');
@@ -361,7 +361,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 1q. 超长授权卡片（真实豆包把整篇脚本/Markdown 塞进确认卡，实测 4576 字符）：
     //     旧版上下文识别有 4000 字符上限，整张卡片被跳过 → 找不到「允许一次」 → 不自动放行
     await sleep(400);
-    const longInfo = await page('(function(){document.getElementById("long-btn").click();var c=document.getElementById("mock-long-card");var a=window.__DOUBAO_DADDY__;return {len:c.innerText.length,probe:a.probeAuthDialog(),cand:a.findAllowCandidate()};})()');
+    const longInfo = await page('(function(){document.getElementById("long-btn").click();var c=document.getElementById("mock-long-card");var a=window.__DBFLOW__;return {len:c.innerText.length,probe:a.probeAuthDialog(),cand:a.findAllowCandidate()};})()');
     assert(longInfo.len > 4000, '超长卡片正文应超过 4000 字符，实际：' + longInfo.len);
     assert(longInfo.probe && /是否允许/.test(longInfo.probe.text || ''), '超长卡片应被探测为待放行授权弹窗: ' + JSON.stringify(longInfo.probe));
     assert(longInfo.cand && /允许一次/.test(longInfo.cand.label || ''), '超长卡片应识别到「允许一次」按钮: ' + JSON.stringify(longInfo.cand));
@@ -372,7 +372,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 1r. 超长内联卡片（无 dialog role / 无 fixed 定位）走「问句窗口 + 紧凑卡片」兜底
     // 等上一张卡片的守护流程（点击 → 确认 → 审计）完全收敛，避免测试自身并发干扰
     await sleep(1600);
-    const longInlineInfo = await page('(function(){document.getElementById("long-inline-btn").click();var c=document.getElementById("mock-long-inline-card");var a=window.__DOUBAO_DADDY__;return {len:c.innerText.length,probe:a.probeAuthDialog(),cand:a.findAllowCandidate()};})()');
+    const longInlineInfo = await page('(function(){document.getElementById("long-inline-btn").click();var c=document.getElementById("mock-long-inline-card");var a=window.__DBFLOW__;return {len:c.innerText.length,probe:a.probeAuthDialog(),cand:a.findAllowCandidate()};})()');
     assert(longInlineInfo.len > 4000, '超长内联卡片正文应超过 4000 字符，实际：' + longInlineInfo.len);
     assert(longInlineInfo.cand && /允许一次/.test(longInlineInfo.cand.label || ''), '超长内联卡片应识别到「允许一次」按钮: ' + JSON.stringify(longInlineInfo.cand));
     await waitFor(async function () { return (await page('window.__longInlineAllowed')) === 1; }, 8000, '超长内联卡片自动允许');
@@ -391,64 +391,64 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     /* ---------- 2. 面板五组导航与首页状态台 ---------- */
     console.log('\n[2] 面板五组导航与首页状态台');
-    await page('window.__DOUBAO_DADDY__.openPanel()');
-    await waitFor(async function () { const p = await page('window.__DOUBAO_DADDY__.getPanel()'); return p.groups.length === 5 && p.tabs.length >= 1; }, 6000, '面板导航渲染');
-    const panelInfo = await page('window.__DOUBAO_DADDY__.getPanel()');
+    await page('window.__DBFLOW__.openPanel()');
+    await waitFor(async function () { const p = await page('window.__DBFLOW__.getPanel()'); return p.groups.length === 5 && p.tabs.length >= 1; }, 6000, '面板导航渲染');
+    const panelInfo = await page('window.__DBFLOW__.getPanel()');
     assert(panelInfo.open === true, '面板应打开');
     assert(panelInfo.groups.join(',') === '首页,运行,资产,自动化,系统', '导航应为五组: ' + panelInfo.groups.join(','));
     assert(panelInfo.classic === false && panelInfo.tab === 'home' && panelInfo.group === 'home' && panelInfo.tabs.join(',') === '首页', '默认应停在首页状态台: ' + JSON.stringify(panelInfo));
-    // 首页 4 张状态卡：自动授权 / 人工待确认 / 今日防护 / 自动化
-    await waitFor(async function () { return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-scard").length') === 4; }, 4000, '首页状态台渲染');
-    const homeTxt = await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;return JSON.stringify({auto:!!sr.querySelector("[data-home=\\"auto\\"]"),manual:!!sr.querySelector("[data-home=\\"manual\\"]"),guard:!!sr.querySelector("[data-home=\\"guard\\"]"),automation:!!sr.querySelector("[data-home=\\"automation\\"]"),cards:sr.querySelectorAll(".dd-scard").length,recent:!!sr.querySelector("[data-el=\\"home-recent\\"]"),pills:sr.querySelectorAll(".dd-head .dd-pill").length});})()');
+    // 首页 5 张状态卡：自动授权 / 人工待确认 / 今日防护 / 自动化 / 豆包健康（v1.9.1 R1）
+    await waitFor(async function () { return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-scard").length') === 5; }, 4000, '首页状态台渲染');
+    const homeTxt = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return JSON.stringify({auto:!!sr.querySelector("[data-home=\\"auto\\"]"),manual:!!sr.querySelector("[data-home=\\"manual\\"]"),guard:!!sr.querySelector("[data-home=\\"guard\\"]"),automation:!!sr.querySelector("[data-home=\\"automation\\"]"),doubao:!!sr.querySelector("[data-home=\\"doubao\\"]"),cards:sr.querySelectorAll(".dd-scard").length,recent:!!sr.querySelector("[data-el=\\"home-recent\\"]"),pills:sr.querySelectorAll(".dd-head .dd-pill").length});})()');
     const homeInfo = JSON.parse(homeTxt);
-    assert(homeInfo.auto && homeInfo.manual && homeInfo.guard && homeInfo.automation && homeInfo.cards === 4 && homeInfo.recent && homeInfo.pills >= 2, '首页应有 4 张状态卡 + 最近事件 + 头部状态胶囊: ' + homeTxt);
+    assert(homeInfo.auto && homeInfo.manual && homeInfo.guard && homeInfo.automation && homeInfo.doubao && homeInfo.cards === 5 && homeInfo.recent && homeInfo.pills >= 2, '首页应有 5 张状态卡（含豆包健康）+ 最近事件 + 头部状态胶囊: ' + homeTxt);
     // 344px 默认宽度下不出现横向滚动
-    await page('window.__DOUBAO_DADDY__.setPanelSize(344, 500); true');
+    await page('window.__DBFLOW__.setPanelSize(344, 500); true');
     await sleep(180);
-    const ovRaw = await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var panel=sr.querySelector(".dd-panel");var bodyEl=sr.querySelector(".dd-body");var head=sr.querySelector(".dd-head");var pills=sr.querySelector(".dd-pills");var hb=sr.querySelector(".dd-hbtns").getBoundingClientRect();var overflowPill=false;for(var i=0;i<pills.children.length;i++){var b=pills.children[i].getBoundingClientRect();if(b.right>hb.left+0.5)overflowPill=true;}if(pills.scrollWidth>pills.clientWidth+1)overflowPill=true;return JSON.stringify({panelW:panel.clientWidth,panelSW:panel.scrollWidth,bodyCW:bodyEl.clientWidth,bodySW:bodyEl.scrollWidth,headSW:head.scrollWidth,headCW:head.clientWidth,overflowPill:overflowPill});})()');
+    const ovRaw = await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var panel=sr.querySelector(".dd-panel");var bodyEl=sr.querySelector(".dd-body");var head=sr.querySelector(".dd-head");var pills=sr.querySelector(".dd-pills");var hb=sr.querySelector(".dd-hbtns").getBoundingClientRect();var overflowPill=false;for(var i=0;i<pills.children.length;i++){var b=pills.children[i].getBoundingClientRect();if(b.right>hb.left+0.5)overflowPill=true;}if(pills.scrollWidth>pills.clientWidth+1)overflowPill=true;return JSON.stringify({panelW:panel.clientWidth,panelSW:panel.scrollWidth,bodyCW:bodyEl.clientWidth,bodySW:bodyEl.scrollWidth,headSW:head.scrollWidth,headCW:head.clientWidth,overflowPill:overflowPill});})()');
     const ov = JSON.parse(ovRaw);
     assert(ov.panelSW <= ov.panelW + 1 && ov.bodySW <= ov.bodyCW + 1 && ov.headSW <= ov.headCW + 1 && !ov.overflowPill, '344px 下首页不应横向溢出: ' + ovRaw);
-    ok('首页状态台：4 张状态卡 + 头部状态胶囊 + 最近事件，344px 无横向滚动');
-    await page('window.__DOUBAO_DADDY__.setTab("theme")');
-    await waitFor(async function () { return (await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-body").innerHTML')).indexOf('接管主题') !== -1; }, 4000, '切到主题标签');
-    const assetsPanel = await page('window.__DOUBAO_DADDY__.getPanel()');
+    ok('首页状态台：5 张状态卡（含豆包健康）+ 头部状态胶囊 + 最近事件，344px 无横向滚动');
+    await page('window.__DBFLOW__.setTab("theme")');
+    await waitFor(async function () { return (await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-body").innerHTML')).indexOf('接管主题') !== -1; }, 4000, '切到主题标签');
+    const assetsPanel = await page('window.__DBFLOW__.getPanel()');
     assert(assetsPanel.group === 'assets' && assetsPanel.tabs.join(',') === '账号,会话,模型,主题', '资产组子标签应为 账号,会话,模型,主题: ' + JSON.stringify(assetsPanel));
     ok('面板五组导航齐全（首页/运行/资产/自动化/系统），子标签与切换正常');
-    await page('window.__DOUBAO_DADDY__.setTab("automations")');
+    await page('window.__DBFLOW__.setTab("automations")');
     await waitFor(async function () {
-      const html = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-body").innerHTML');
+      const html = await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-body").innerHTML');
       return html.indexOf('新建任务') !== -1;
     }, 4000, '切到自动化标签');
     ok('自动化标签渲染正常');
 
     // 面板外观（CSS 变量 Token）+ 经典九标签回退 + Esc 关闭
-    await page('window.__DOUBAO_DADDY__.setTab("settings")');
+    await page('window.__DBFLOW__.setTab("settings")');
     await sleep(350);
-    assert(await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"light\\"]")'), '设置页应提供外观切换');
-    await page('(function(){var el=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"light\\"]"); el.click(); return true;})()');
+    assert(await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"light\\"]")'), '设置页应提供外观切换');
+    await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"light\\"]"); el.click(); return true;})()');
     await sleep(220);
-    assert(await page('document.getElementById("doubao-daddy-host").classList.contains("dd-light")'), '浅色外观应给宿主加 dd-light 类');
-    await page('(function(){var el=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"system\\"]"); el.click(); return true;})()');
+    assert(await page('document.getElementById("dbflow-host").classList.contains("dd-light")'), '浅色外观应给宿主加 dd-light 类');
+    await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"system\\"]"); el.click(); return true;})()');
     await sleep(220);
-    assert(await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"ui-classic\\"]")'), '设置页应有经典九标签回退开关');
-    await page('(function(){var el=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"ui-classic\\"]"); el.click(); return true;})()');
-    await waitFor(async function () { const p = await page('window.__DOUBAO_DADDY__.getPanel()'); return p.classic === true && p.tabs.length === 9; }, 4000, '经典九标签回退');
-    const classicInfo = await page('window.__DOUBAO_DADDY__.getPanel()');
+    assert(await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-classic\\"]")'), '设置页应有经典九标签回退开关');
+    await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-classic\\"]"); el.click(); return true;})()');
+    await waitFor(async function () { const p = await page('window.__DBFLOW__.getPanel()'); return p.classic === true && p.tabs.length === 9; }, 4000, '经典九标签回退');
+    const classicInfo = await page('window.__DBFLOW__.getPanel()');
     assert(classicInfo.tabs.join(',') === '增强,账号,主题,会话,模型,自动化,电脑,关于,设置' && classicInfo.groups.length === 0, '经典模式应渲染九标签: ' + JSON.stringify(classicInfo));
-    await page('(function(){var el=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"ui-classic\\"]"); el.click(); return true;})()');
-    await waitFor(async function () { const p = await page('window.__DOUBAO_DADDY__.getPanel()'); return p.classic === false && p.groups.length === 5; }, 4000, '切回五组导航');
-    await page('window.__DOUBAO_DADDY__.openPanel(); true');
+    await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-classic\\"]"); el.click(); return true;})()');
+    await waitFor(async function () { const p = await page('window.__DBFLOW__.getPanel()'); return p.classic === false && p.groups.length === 5; }, 4000, '切回五组导航');
+    await page('window.__DBFLOW__.openPanel(); true');
     await page('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true');
     await sleep(150);
-    assert((await page('window.__DOUBAO_DADDY__.getPanel()')).open === false, 'Esc 应关闭面板');
-    await page('window.__DOUBAO_DADDY__.openPanel(); true');
+    assert((await page('window.__DBFLOW__.getPanel()')).open === false, 'Esc 应关闭面板');
+    await page('window.__DBFLOW__.openPanel(); true');
     ok('面板外观与交互：浅色/跟随系统即时生效、经典九标签可回退再切回、Esc 可关闭面板');
 
     /* ---------- 3. 主题 ---------- */
     console.log('\n[3] 主题接管');
     await api('POST', '/api/theme', { takeOver: true, mode: 'dark', wallpaper: { type: 'preset', value: 'aurora' } });
     await waitFor(async function () { return await page('document.documentElement.classList.contains("dd-theme")'); }, 4000, '主题 class 生效');
-    const css = await page('(document.getElementById("doubao-daddy-theme")||{}).textContent||""');
+    const css = await page('(document.getElementById("dbflow-theme")||{}).textContent||""');
     assert(css.indexOf('#0f1319') !== -1 && css.indexOf('linear-gradient') !== -1, '主题 CSS 应包含深色背景与预设壁纸');
     ok('主题接管：深色 + 极光壁纸 CSS 已注入页面');
     await api('POST', '/api/theme', { takeOver: false });
@@ -457,10 +457,10 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     /* ---------- 4. 输入框 / 暂存 / 快捷短语 ---------- */
     console.log('\n[4] 暂存提示词与快捷短语');
-    await page('window.__DOUBAO_DADDY__.setComposerText("  测试草稿内容  ")');
-    assert((await page('window.__DOUBAO_DADDY__.getComposerText()')) === '  测试草稿内容  ', '输入框写入/读取应一致');
-    await page('window.__DOUBAO_DADDY__.clearComposer()');
-    assert((await page('window.__DOUBAO_DADDY__.getComposerText()')) === '', '清空输入框应生效');
+    await page('window.__DBFLOW__.setComposerText("  测试草稿内容  ")');
+    assert((await page('window.__DBFLOW__.getComposerText()')) === '  测试草稿内容  ', '输入框写入/读取应一致');
+    await page('window.__DBFLOW__.clearComposer()');
+    assert((await page('window.__DBFLOW__.getComposerText()')) === '', '清空输入框应生效');
 
     await api('POST', '/api/phrases', { action: 'add', text: '帮我总结今天的会议纪要' });
     await api('POST', '/api/enhance', { patch: { stagedPrompt: true, quickPhrases: true } });
@@ -468,16 +468,16 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     st = await api('GET', '/api/state');
     assert(st.phrases.length === 1 && st.staged.length === 1, '短语与暂存应已写入');
     const beforeSent = await page('window.__sentCount');
-    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
-    await waitFor(async function () { return await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=staged-send]")'); }, 4000, '暂存条目渲染');
-    await page('window.__DOUBAO_DADDY__.clickAct("staged-send")');
+    await page('window.__DBFLOW__.setTab("enhance")');
+    await waitFor(async function () { return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=staged-send]")'); }, 4000, '暂存条目渲染');
+    await page('window.__DBFLOW__.clickAct("staged-send")');
     await waitFor(async function () { return (await page('window.__sentCount')) === beforeSent + 1; }, 5000, '暂存草稿发送');
     assert((await page('window.__lastSent')) === '这是一段暂存草稿', '发送内容应为暂存草稿');
     st = await api('GET', '/api/state');
     assert(st.staged.length === 0, '发送后暂存队列应清空');
     ok('暂存提示词：入队 → 面板一键发送 → 队列清空');
-    await waitFor(async function () { return await page('!!document.getElementById("doubao-daddy-composer-bar")'); }, 5000, '输入框旁增强按钮出现');
-    assert((await page('document.getElementById("doubao-daddy-composer-bar").textContent')).indexOf('快捷语') !== -1, '输入框旁应有快捷语按钮');
+    await waitFor(async function () { return await page('!!document.getElementById("dbflow-composer-bar")'); }, 5000, '输入框旁增强按钮出现');
+    assert((await page('document.getElementById("dbflow-composer-bar").textContent')).indexOf('快捷语') !== -1, '输入框旁应有快捷语按钮');
     ok('输入框旁注入「暂存 / 快捷语」按钮');
 
     /* ---------- 5. 自动续接 ---------- */
@@ -521,7 +521,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     // 新对话里目前只有一条 user 消息，模拟一条助手回复用于测试「分叉」按钮
     await page('(function(){var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.textContent="好的，这是助手回复。";document.getElementById("transcript").appendChild(d);return true;})()');
     await api('POST', '/api/enhance', { patch: { sessionFork: true } });
-    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DBFLOW__.refresh()');
     await waitFor(async function () { return (await page('document.querySelectorAll(".dd-fork-btn").length')) > 0; }, 8000, '分叉按钮出现');
     ok('开启会话分支：助手消息旁出现「从此分叉」按钮');
     const sentBefore2 = await page('window.__sentCount');
@@ -536,12 +536,12 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     const capA = await api('POST', '/api/accounts', { action: 'capture', name: '工作号' });
     assert(capA.account.name === '工作号' && capA.accounts.length === 1, '应生成账号 A');
     await page('localStorage.setItem("mock_account","私人号")');
-    await page('window.__DOUBAO_DADDY__.setComposerText("")');
+    await page('window.__DBFLOW__.setComposerText("")');
     await page('window.__dd_reload_marker = 1; true');
     await page('location.reload(); true').catch(function () {});
     await waitFor(async function () {
       try {
-        return await page('(!window.__dd_reload_marker) && !!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong" && document.getElementById("acc-badge").textContent === "私人号"');
+        return await page('(!window.__dd_reload_marker) && !!window.__DBFLOW__ && window.__DBFLOW__.ping() === "pong" && document.getElementById("acc-badge").textContent === "私人号"');
       } catch (e) { return false; }
     }, 12000, '重载后识别私人号');
     await waitInjected();
@@ -553,7 +553,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(sw.account.name === '工作号', '切换目标应为工作号');
     await sleep(300);
     await waitFor(async function () {
-      try { return await page('!!window.__DOUBAO_DADDY__ && document.getElementById("acc-badge").textContent === "默认账号"'); } catch (e) { return false; }
+      try { return await page('!!window.__DBFLOW__ && document.getElementById("acc-badge").textContent === "默认账号"'); } catch (e) { return false; }
     }, 15000, '切换账号后登录态还原');
     ok('账号切换：恢复快照 → 页面重载 → 登录态还原为「工作号」快照内容');
 
@@ -573,18 +573,18 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('账号导入导出：加密导出 → 错误密码被拒 → 正确密码恢复 2 个账号');
 
     // 登录方式：对话框渲染 + incognito API（不动当前登录态）
-    await page('window.__DOUBAO_DADDY__.setTab("accounts")');
+    await page('window.__DBFLOW__.setTab("accounts")');
     await waitFor(async function () {
-      return await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=acc-login]")');
+      return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=acc-login]")');
     }, 4000, '登录新账号按钮渲染');
-    await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=acc-login]").click()');
+    await page('document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=acc-login]").click()');
     await waitFor(async function () {
-      return await page('(function(){var m=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-login-modal");return !!m && m.style.display === "flex";})()');
+      return await page('(function(){var m=document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-login-modal");return !!m && m.style.display === "flex";})()');
     }, 4000, '选择登录方式对话框打开');
-    const modeCount = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll("input[name=dd-login-mode]").length');
+    const modeCount = await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll("input[name=dd-login-mode]").length');
     assert(modeCount === 2, '对话框应有假退出/无痕两种登录方式');
     ok('登录方式对话框：渲染「假退出（推荐）/无痕登录」两种选项');
-    await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=login-cancel]").click()');
+    await page('document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=login-cancel]").click()');
     await sleep(100);
     const loginR = await api('POST', '/api/accounts', { action: 'login', mode: 'incognito' });
     assert(loginR.mode === 'incognito' && /无痕|private/i.test(loginR.message), 'incognito 应返回引导信息');
@@ -643,6 +643,31 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     }, 6000, '定时任务自动触发');
     ok('定时触发：interval 任务到点由守护进程自动执行');
 
+    // v1.9.2 自动化 2.0：waitFor/condition 真机（mock 页面）执行 + 模板库 + dry-run + 导入预览
+    const wf = await api('POST', '/api/automations', { action: 'save', task: {
+      name: '等待与分支', trigger: { type: 'manual' },
+      steps: [
+        { type: 'waitFor', match: { selector: 'body' }, state: 'appear', timeoutMs: 1000, intervalMs: 100 },
+        { type: 'condition', check: { selector: 'body' }, then: [{ type: 'notify', text: '分支-{{task}}' }], else: [{ type: 'notify', text: 'else' }] }
+      ]
+    } });
+    const wfRun = await api('POST', '/api/automations', { action: 'run', id: wf.task.id });
+    assert(wfRun.ok === true && /waitFor/.test(wfRun.summary) && /condition/.test(wfRun.summary), 'waitFor+condition 应成功: ' + wfRun.summary);
+    const dry = await api('POST', '/api/automations', { action: 'dryrun', id: wf.task.id });
+    assert(dry.ok === true && dry.plan.length >= 3 && dry.plan.join(' ').indexOf('分支-等待与分支') !== -1, 'dry-run 应返回含变量插值的计划: ' + JSON.stringify(dry.plan));
+    const tpls = await api('POST', '/api/automations', { action: 'templates' });
+    assert(tpls.templates.length >= 8, '模板库应返回 ≥8 个模板: ' + tpls.templates.length);
+    const tplSaved = await api('POST', '/api/automations', { action: 'template-save', templateId: 'tpl-daily-backup' });
+    assert(tplSaved.task.enabled === false && tplSaved.task.trigger.type === 'daily', '模板创建应默认停用');
+    const pv = await api('POST', '/api/automations', { action: 'import-preview', payload: { format: 'dbflow-automation/v2', tasks: [
+      { name: '预览新任务', trigger: { type: 'manual' }, steps: [{ type: 'notify', text: 'p' }] },
+      { name: '预览坏任务', trigger: { type: 'manual' }, steps: [{ type: 'bogus' }] },
+      { id: wf.task.id, name: '预览重复任务', trigger: { type: 'manual' }, steps: [{ type: 'notify', text: 'd' }] }
+    ] } });
+    assert(pv.preview.add.length === 1 && pv.preview.invalid.length === 1 && pv.preview.duplicates.length === 1, '导入预览应区分新增/无效/重复: ' + JSON.stringify(pv.preview));
+    await api('POST', '/api/automations', { action: 'delete', id: tplSaved.task.id });
+    ok('自动化 2.0：waitFor + condition 执行 + dry-run + 模板库 + 导入预览');
+
     /* ---------- 10. 电脑 / 语言 / 关于 / 审计 ---------- */
     console.log('\n[10] 电脑 / 设置 / 关于 / 审计');
     const p1 = await api('POST', '/api/power', { action: 'prevent' });
@@ -653,16 +678,16 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('电脑页：恢复允许休眠');
 
     await api('POST', '/api/config', { lang: 'en' });
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
-    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DBFLOW__.setTab("home")');
+    await page('window.__DBFLOW__.refresh()');
     await waitFor(async function () {
-      const p = await page('window.__DOUBAO_DADDY__.getPanel()');
+      const p = await page('window.__DBFLOW__.getPanel()');
       return p.groups.indexOf('Home') !== -1 && p.tabs.indexOf('Home') !== -1;
     }, 5000, '英文导航生效');
     ok('设置：语言切换为 English，五组导航与首页标签变英文');
     await api('POST', '/api/config', { lang: 'zh' });
-    await page('window.__DOUBAO_DADDY__.refresh()');
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
+    await page('window.__DBFLOW__.refresh()');
+    await page('window.__DBFLOW__.setTab("home")');
 
     const upd = await api('POST', '/api/about', { action: 'check-update' });
     assert(upd.current === require('../package.json').version, '关于页版本应一致');
@@ -680,37 +705,37 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     mockUpdateDownloadUrl = 'https://example.com/download.zip';
 
     // 通过面板按钮触发检查更新，结果应渲染成「发现新版本」卡片 + 下载入口
-    await page('window.__DOUBAO_DADDY__.setTab("about")');
-    assert(await page('window.__DOUBAO_DADDY__.clickAct("about-check")'), '应能点击检查更新按钮');
+    await page('window.__DBFLOW__.setTab("about")');
+    assert(await page('window.__DBFLOW__.clickAct("about-check")'), '应能点击检查更新按钮');
     await waitFor(async function () {
-      return await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-has-update")');
+      return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-has-update")');
     }, 5000, '发现新版本卡片渲染');
-    assert(await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"about-download\\"]")'), '应有前往下载按钮');
+    assert(await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"about-download\\"]")'), '应有前往下载按钮');
     ok('关于页：点击检查更新后渲染新版本卡片与下载入口');
 
     /* ---------- 11. 面板拖拽缩放 ---------- */
     console.log('\n[11] 面板调整大小');
-    await page('window.__DOUBAO_DADDY__.openPanel()');
+    await page('window.__DBFLOW__.openPanel()');
     await sleep(200);
-    const sizeBefore = await page('window.__DOUBAO_DADDY__.getPanelSize()');
+    const sizeBefore = await page('window.__DBFLOW__.getPanelSize()');
     assert(sizeBefore && sizeBefore.w > 0 && sizeBefore.h > 0, '面板应有有效初始尺寸');
-    await page('window.__DOUBAO_DADDY__.setPanelSize(560, 520)');
-    const sizeAfter = await page('window.__DOUBAO_DADDY__.getPanelSize()');
+    await page('window.__DBFLOW__.setPanelSize(560, 520)');
+    const sizeAfter = await page('window.__DBFLOW__.getPanelSize()');
     assert(sizeAfter.w === 560 && sizeAfter.h === 520, '面板尺寸应变更为 560x520: ' + JSON.stringify(sizeAfter));
-    assert(await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(".dd-panel").style.width') === '560px', '面板 DOM 宽度应同步');
+    assert(await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-panel").style.width') === '560px', '面板 DOM 宽度应同步');
     // 持久化：localStorage 应写入，重新注入后仍生效（这里直接验证存储值）
-    const stored = await page('JSON.parse(localStorage.getItem("doubao_daddy_panel_size_v1")||"null")');
+    const stored = await page('JSON.parse(localStorage.getItem("dbflow_panel_size_v1")||"null")');
     assert(stored && stored.w === 560 && stored.h === 520, '尺寸应持久化到 localStorage');
     ok('面板缩放：调整到 560x520 并持久化');
     // 恢复默认尺寸供后续（虽然已是最后）
-    await page('window.__DOUBAO_DADDY__.setPanelSize(344, 500)');
+    await page('window.__DBFLOW__.setPanelSize(344, 500)');
 
     /* ---------- 12. 自动关机（任务完成后） ---------- */
     console.log('\n[12] 自动关机（任务完成后）');
-    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await page('window.__DBFLOW__.setTab("computer")');
     await sleep(400);
-    assert(await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"pc-shutdown\\"]")'), '电脑页应显示「任务完成后自动关机」开关');
-    assert(await page('!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"pc-shutdown-delay\\"]")'), '电脑页应显示关机延迟选择');
+    assert(await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"pc-shutdown\\"]")'), '电脑页应显示「任务完成后自动关机」开关');
+    assert(await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"pc-shutdown-delay\\"]")'), '电脑页应显示关机延迟选择');
     ok('电脑页：渲染「任务完成后自动关机」开关与延迟选择');
     let pw = await api('POST', '/api/power', { shutdownAfterTasks: true, shutdownDelaySec: 300 });
     assert(pw.shutdownAfterTasks === true && pw.shutdownDelaySec === 300, '应保存开关与延迟: ' + JSON.stringify(pw));
@@ -754,10 +779,10 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       powerAction: 'shutdown', shutdownAfterPageTasks: false, shutdownWhenIdleMinutes: 0,
       scheduleAt: '', dailyTime: '', waitForIdle: true
     });
-    await page('window.__DOUBAO_DADDY__.refresh()');
-    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await page('window.__DBFLOW__.refresh()');
+    await page('window.__DBFLOW__.setTab("computer")');
     await sleep(350);
-    const shadowSel = function (sel) { return '!!document.querySelector("#doubao-daddy-host").shadowRoot.querySelector(' + JSON.stringify(sel) + ')'; };
+    const shadowSel = function (sel) { return '!!document.querySelector("#dbflow-host").shadowRoot.querySelector(' + JSON.stringify(sel) + ')'; };
     assert(await page(shadowSel('[data-act="pc-power-action"]')), '电脑页应有动作选择下拉');
     assert(await page(shadowSel('[data-act="pc-shutdown-page"]')), '电脑页应有「页面任务结束」开关');
     assert(await page(shadowSel('[data-act="pc-idle-minutes"]')), '电脑页应有「空闲 N 分钟」输入框');
@@ -815,10 +840,14 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       // 场景：无任务空闲 1 分钟
       await api('POST', '/api/power', { powerAction: 'sleep', shutdownWhenIdleMinutes: 1 });
       daemon.pageRunning = false;
+      daemon.pageRunningCount = 0;
+      daemon.pendingConfirmCount = 0;
       daemon.idleSince = Date.now() - 61000;
+      daemon._idleConfirmTicks = 0; // v1.9 二次确认：需连续多个 tick 判定空闲
       daemon.power.cancelShutdown();
       daemon.pendingPower = null;
-      daemon.checkPowerScenarios(Date.now());
+      // v1.9 空闲关机加二次确认（连续 6 tick 都空闲才安排），循环调用模拟
+      for (let i = 0; i < 6; i++) daemon.checkPowerScenarios(Date.now());
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'idle' && pw.shutdown.action === 'sleep', '空闲场景应安排睡眠倒计时: ' + JSON.stringify(pw.shutdown));
       assert(pw.shutdown.delaySec === 300, '延迟应为 300 秒');
@@ -855,6 +884,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === false && daemon.pendingPower && daemon.pendingPower.reason === 'schedule-at', '仍有任务时应延后不立即安排: ' + JSON.stringify({ sd: pw.shutdown, pending: daemon.pendingPower }));
       daemon.pageRunning = false;
+      // 先等后台自动化任务（如定时任务）收尾，避免 engine.running 占用导致判定仍忙
+      await waitFor(function () { return daemon.engine.running.size === 0; }, 3000, '后台自动化任务收尾');
       daemon.checkPowerScenarios(Date.now() + 3 * 60 * 1000);
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'schedule-at' && pw.shutdown.action === 'hibernate', '任务结束后应执行延后的定时休眠: ' + JSON.stringify(pw.shutdown));
@@ -913,52 +944,52 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     /* ---------- 13. 真实豆包 DOM 校准回归（test/mock-real-doubao.html） ---------- */
     console.log('\n[13] 真实豆包 DOM 校准回归');
-    await page('localStorage.removeItem("doubao_daddy_state_v1"); localStorage.removeItem("doubao_daddy_update_info"); true');
+    await page('localStorage.removeItem("dbflow_state_v1"); localStorage.removeItem("dbflow_update_info"); true');
     await page('location.href = "http://127.0.0.1:' + PAGE_PORT + '/mock-real-doubao.html"; true').catch(function () {});
     await waitFor(async function () {
       try {
-        return await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.ping() === "pong" && !!document.querySelector(\'[data-testid="chat_input"]\') && !!document.querySelector(".tiptap.ProseMirror")');
+        return await page('!!window.__DBFLOW__ && window.__DBFLOW__.ping() === "pong" && !!document.querySelector(\'[data-testid="chat_input"]\') && !!document.querySelector(".tiptap.ProseMirror")');
       } catch (e) { return false; }
     }, 15000, '真实 DOM 模拟页注入');
     ok('真实 DOM 模拟页：导航后守护进程自动重新注入');
 
     // 13a. 会话列表与消息
-    const realConvs = JSON.parse(await page('JSON.stringify(window.__DOUBAO_DADDY__.listConversations())'));
+    const realConvs = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.listConversations())'));
     assert(realConvs.length === 2, '应读取到 2 个真实结构会话: ' + JSON.stringify(realConvs));
     assert(realConvs[0].id === '38459560120780034' && realConvs[0].title === '电话沟通', '会话 1 应使用 data-conversation-id 与干净标题: ' + JSON.stringify(realConvs[0]));
     assert(realConvs[1].id === '38459026613659650' && realConvs[1].title === '周报整理', '会话 2 标题应为周报整理');
     ok('校准：会话列表识别 data-conversation-id，标题去掉隐藏副本与「待确认」徽标');
 
-    const realTr = JSON.parse(await page('JSON.stringify(window.__DOUBAO_DADDY__.getTranscript())'));
+    const realTr = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.getTranscript())'));
     assert(realTr.length === 2 && realTr[0].role === 'user' && realTr[0].text.indexOf('旧问题') !== -1 && realTr[1].role === 'assistant' && realTr[1].text.indexOf('旧回答') !== -1, '按 data-message-role 读取对话失败: ' + JSON.stringify(realTr));
     ok('校准：getTranscript 按 data-message-role 读取 user/assistant 消息');
 
     // 13b. 真实 ProseMirror 输入框
-    await page('window.__DOUBAO_DADDY__.setComposerText("真实输入框测试")');
-    assert((await page('window.__DOUBAO_DADDY__.getComposerText()')) === '真实输入框测试', 'ProseMirror 输入框写入/读取应一致');
+    await page('window.__DBFLOW__.setComposerText("真实输入框测试")');
+    assert((await page('window.__DBFLOW__.getComposerText()')) === '真实输入框测试', 'ProseMirror 输入框写入/读取应一致');
     assert(await page('!!(document.activeElement && document.activeElement.closest && document.activeElement.closest("[data-testid=\\"chat_input_input\\"]"))'), '应定位到 chat_input_input 内的 contenteditable');
-    await page('window.__DOUBAO_DADDY__.clearComposer()');
+    await page('window.__DBFLOW__.clearComposer()');
     ok('校准：优先定位 [data-testid=chat_input_input] 内的 ProseMirror contenteditable');
 
     // 13c. 发送：等真实发送按钮异步出现后再点击
-    const realSend = await page('window.__DOUBAO_DADDY__.sendMessage("真实校准发送")');
+    const realSend = await page('window.__DBFLOW__.sendMessage("真实校准发送")');
     assert(realSend && realSend.ok === true && realSend.via === 'button', 'sendMessage 应等到发送按钮出现并点击: ' + JSON.stringify(realSend));
     assert((await page('window.__sentCount')) === 1 && (await page('window.__lastSent')) === '真实校准发送', '发送内容应记录到页面');
     await waitFor(async function () { return (await page('document.querySelector(\'[data-testid="chat_input_send_button"]\').disabled')) === true; }, 4000, '发送后按钮复位');
     ok('校准：异步等待 [data-testid=chat_input_send_button] 可点击后发送，并清空输入框');
 
     // 13d. 运行中信号：chat_input_local_break_button
-    assert((await page('window.__DOUBAO_DADDY__.detectRunning()')) === false, '空闲时不应判定运行中');
+    assert((await page('window.__DBFLOW__.detectRunning()')) === false, '空闲时不应判定运行中');
     await page('window.__setRealBreak(true)');
-    assert((await page('window.__DOUBAO_DADDY__.detectRunning()')) === true, '出现 chat_input_local_break_button 应判定运行中');
+    assert((await page('window.__DBFLOW__.detectRunning()')) === true, '出现 chat_input_local_break_button 应判定运行中');
     await waitFor(async function () {
-      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      const s = await page('window.__DBFLOW__.getState()');
       return s.master === true && s.running === true && s.autoArmed === true && Object.keys(s.rules).every(function (k) { return s.rules[k]; });
     }, 6000, '真实运行信号触发自动全开');
     ok('校准：chat_input_local_break_button 识别为运行中 → 自动全开（autoArmed）');
     await page('window.__setRealBreak(false)');
     await waitFor(async function () {
-      const s = await page('window.__DOUBAO_DADDY__.getState()');
+      const s = await page('window.__DBFLOW__.getState()');
       return s.running === false && s.master === false && s.autoArmed === false;
     }, 6000, '运行结束自动还原');
     ok('校准：break 按钮消失（运行结束）→ 自动还原待命');
@@ -986,11 +1017,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('校准：switchModel 经 Radix 下拉（pointerdown）切换模型、切回「自动」、已是目标时返回 already');
 
     // 13f. 授权模式下拉菜单里的「全部允许」不能被误判为授权弹窗自动点击
-    await page('window.__DOUBAO_DADDY__.setAll(true)');
+    await page('window.__DBFLOW__.setAll(true)');
     await sleep(400);
     await page('window.__openAuthMenu()');
     await sleep(1500);
-    const authProbe = await page('window.__DOUBAO_DADDY__.probeAuthDialog()');
+    const authProbe = await page('window.__DBFLOW__.probeAuthDialog()');
     assert(authProbe === null, '菜单打开时 probeAuthDialog 应为 null: ' + JSON.stringify(authProbe));
     assert((await page('window.__authPicked')) === 0, '菜单里的「全部允许」不应被自动点击');
     assert(await page('!!document.querySelector(".mock-portal-menu")'), '用户打开的菜单应保持打开');
@@ -1002,12 +1033,12 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('document.getElementById("show-inline").click()');
     await waitFor(async function () { return (await page('window.__inlineAllowed')) === 1; }, 7000, '真实形态内联终端卡片自动允许');
     assert(!(await page('!!document.getElementById("real-inline-card")')), '内联卡片应被点击允许并移除');
-    await page('window.__DOUBAO_DADDY__.setAll(false)');
+    await page('window.__DBFLOW__.setAll(false)');
     ok('校准：真实形态内联终端卡片（无 dialog role、按钮带 Ctrl+Enter 后缀）自动允许');
 
     // 13h. 本地模式回归：注入运行中切换模式生效且保持；只读不改豆包原生存储
     const storeBefore = await page('JSON.stringify({ mode: localStorage.getItem("mode_select_value"), auth: localStorage.getItem("doubao-authorization-mode"), cloud: localStorage.getItem("client_cloud_config") })');
-    const lm = await page('window.__DOUBAO_DADDY__.diagnose().localMode');
+    const lm = await page('window.__DBFLOW__.diagnose().localMode');
     assert(lm && lm.hasModeButton === true && lm.modeLabel === '本地电脑' && lm.pendingConfirmChats === 1 && lm.modeSelectValue === '7', 'localMode 诊断应反映真实结构: ' + JSON.stringify(lm));
     await page('window.__openModeMenu()');
     assert(await page('(function(){ var it = [].slice.call(document.querySelectorAll(".mock-portal-menu [role=menuitem]")).filter(function(x){ return (x.textContent||"").trim() === "工作 云电脑"; })[0]; if (!it) return false; it.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 })); return true; })()'), '模式菜单应有「工作 云电脑」项');
@@ -1016,8 +1047,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert((await page('window.__mode')) === '云电脑' && (await page('document.querySelector(\'[data-testid="chat_input_action_mode"]\').textContent.trim()')) === '云电脑', '模式切换后应保持（多轮注入 tick 不干扰）');
     const storeAfter = await page('JSON.stringify({ mode: localStorage.getItem("mode_select_value"), auth: localStorage.getItem("doubao-authorization-mode"), cloud: localStorage.getItem("client_cloud_config") })');
     assert(storeAfter === storeBefore, '注入不得改写豆包原生 localStorage: ' + storeAfter + ' vs ' + storeBefore);
-    const nativeKeys = await page('JSON.stringify(Object.keys(localStorage).filter(function(k){ return k.indexOf("doubao") === 0 && k.indexOf("doubao_daddy_") !== 0; }).sort())');
-    assert(nativeKeys === '["doubao-authorization-mode"]', '除自身 doubao_daddy_* 外不应写入豆包 key: ' + nativeKeys);
+    const nativeKeys = await page('JSON.stringify(Object.keys(localStorage).filter(function(k){ return k.indexOf("doubao") === 0 && k.indexOf("dbflow_") !== 0; }).sort())');
+    assert(nativeKeys === '["doubao-authorization-mode"]', '除自身 dbflow_* 外不应写入豆包 key: ' + nativeKeys);
     ok('本地模式回归：注入运行中模式切换生效且保持，未改写豆包原生存储（mode_select_value / doubao-authorization-mode / client_cloud_config）');
 
     // 13i. 修复：真实「新对话」按钮文案带快捷键（新对话 Ctrl Shift K），优先 create_conversation_button
@@ -1029,7 +1060,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     })()`);
     assert(newBtnInfo && /新对话/.test(newBtnInfo.text) && /Ctrl Shift K/.test(newBtnInfo.text) && newBtnInfo.vis, '模拟页应有带快捷键的真实结构新对话按钮: ' + JSON.stringify(newBtnInfo));
     const beforeChats = await page('window.__newChats');
-    const newRes = await page('window.__DOUBAO_DADDY__.startNewChatWith("真实新对话测试")');
+    const newRes = await page('window.__DBFLOW__.startNewChatWith("真实新对话测试")');
     assert(newRes && newRes.ok === true, 'startNewChatWith 应成功发送: ' + JSON.stringify(newRes));
     assert((await page('window.__newChats')) === beforeChats + 1, '应点击真实结构新对话按钮（create_conversation_button）');
     assert((await page('window.__lastSent')) === '真实新对话测试', '新对话应发送传入内容');
@@ -1039,13 +1070,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     const injectSrc = buildInjectScript({ apiBase: 'http://127.0.0.1:' + API_PORT, token: token });
     const sameRes = await page(injectSrc);
     assert(sameRes === 'already-injected', '同版本重复注入应返回 already-injected: ' + JSON.stringify(sameRes));
-    assert((await page('document.querySelectorAll("#doubao-daddy-host").length')) === 1, '同版本重复注入不应重复挂载面板');
-    await page('window.__DOUBAO_DADDY__.version = "1.6.9"; true');
+    assert((await page('document.querySelectorAll("#dbflow-host").length')) === 1, '同版本重复注入不应重复挂载面板');
+    await page('window.__DBFLOW__.version = "1.6.9"; true');
     const upRes = await page(injectSrc);
     assert(upRes === 'injected', '页面旧版带 teardown 时应就地清理并重装新版本: ' + JSON.stringify(upRes));
-    assert((await page('window.__DOUBAO_DADDY__.version')) === VERSION, '重装后应为新版本 ' + VERSION);
-    assert((await page('document.querySelectorAll("#doubao-daddy-host").length')) === 1, '重装后只应保留 1 个面板宿主');
-    assert((await page('window.__DOUBAO_DADDY__.ping()')) === 'pong', '重装后 API 应正常');
+    assert((await page('window.__DBFLOW__.version')) === VERSION, '重装后应为新版本 ' + VERSION);
+    assert((await page('document.querySelectorAll("#dbflow-host").length')) === 1, '重装后只应保留 1 个面板宿主');
+    assert((await page('window.__DBFLOW__.ping()')) === 'pong', '重装后 API 应正常');
     ok('热注入：同版本幂等不重复挂载；页面旧版带 teardown 时自动清理并就地升级到 v' + VERSION);
 
     const auditFile = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
@@ -1059,8 +1090,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('审计日志：auto-allow / auto-continue / account-switch / session-fork 均已落盘');
 
     // 13k. 热升级兜底：页面为旧版且没有 teardown → 注入返回 need-reload，守护进程自动刷新页面后注入新版
-    await page('window.__DOUBAO_DADDY__.version = "1.6.2"; delete window.__DOUBAO_DADDY__.teardown; typeof window.__DOUBAO_DADDY__.teardown !== "function"');
-    assert((await page('typeof window.__DOUBAO_DADDY__.teardown')) === 'undefined', '测试前置：应移除 teardown');
+    await page('window.__DBFLOW__.version = "1.6.2"; delete window.__DBFLOW__.teardown; typeof window.__DBFLOW__.teardown !== "function"');
+    assert((await page('typeof window.__DBFLOW__.teardown')) === 'undefined', '测试前置：应移除 teardown');
     const needReloadRes = await page(injectSrc);
     assert(needReloadRes === 'need-reload', '旧版无 teardown 时注入应返回 need-reload: ' + JSON.stringify(needReloadRes));
     let connForPage = null;
@@ -1070,11 +1101,11 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     const logsBeforeReload = logs.length;
     await waitFor(async function () {
       try {
-        return await page('!!window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.version === "' + VERSION + '" && window.__DOUBAO_DADDY__.ping() === "pong"');
+        return await page('!!window.__DBFLOW__ && window.__DBFLOW__.version === "' + VERSION + '" && window.__DBFLOW__.ping() === "pong"');
       } catch (e) { return false; }
     }, 15000, '旧版页面自动刷新并重注入新版');
     assert(logs.slice(logsBeforeReload).some(function (l) { return /旧版脚本|刷新页面/.test(l); }), '守护进程日志应记录旧版刷新: ' + JSON.stringify(logs.slice(logsBeforeReload)));
-    assert((await page('document.querySelectorAll("#doubao-daddy-host").length')) === 1, '刷新注入后只应有 1 个面板宿主');
+    assert((await page('document.querySelectorAll("#dbflow-host").length')) === 1, '刷新注入后只应有 1 个面板宿主');
     ok('热升级：页面为旧版且无 teardown 时守护进程自动刷新页面并注入 v' + VERSION);
 
     /* ---------- 14. 豆包状态检查与自动开启开关 ---------- */
@@ -1087,14 +1118,21 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(dgRes.autoRestart === false && dgRes.running === true, '应可关闭开关: ' + JSON.stringify(dgRes));
     ok('豆包状态 API：开关保存/读取 + 立即检查返回进程状态（running=true）');
 
+    // v1.9.1 R2：自愈链路自检（mock 演练，不真杀豆包/不影响运行任务）
+    const selfTest = await api('POST', '/api/doubao', { action: 'selftest' });
+    assert(selfTest.ok === true && selfTest.launched === 1 && selfTest.audit && selfTest.audit.indexOf('doubao-auto-restart') !== -1, '自愈自检应 mock 触发拉起并写审计: ' + JSON.stringify(selfTest));
+    const stAfterSelftest = await api('GET', '/api/state');
+    assert(stAfterSelftest.doubao && stAfterSelftest.doubao.running === true, '自检后真实豆包进程不应被影响: ' + JSON.stringify(stAfterSelftest.doubao));
+    ok('自愈链路自检：mock 断连可拉起 + 写审计，且不影响真实豆包');
+
     // 电脑页状态展示 + 立即检查按钮
-    await page('window.__DOUBAO_DADDY__.refresh()');
-    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await page('window.__DBFLOW__.refresh()');
+    await page('window.__DBFLOW__.setTab("computer")');
     await sleep(350);
-    const dgText = await page('(function(){var el=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"pc-doubao-auto\\"]");if(!el)return "";var c=el.closest(".dd-card");return c?c.innerText:"";})()');
+    const dgText = await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"pc-doubao-auto\\"]");if(!el)return "";var c=el.closest(".dd-card");return c?c.innerText:"";})()');
     assert(/豆包进程/.test(dgText) && /运行中/.test(dgText), '电脑页应显示豆包进程状态: ' + String(dgText).slice(0, 120));
     assert(await page(shadowSel('[data-act="pc-doubao-check"]')), '电脑页应有「立即检查豆包状态」按钮');
-    await page('window.__DOUBAO_DADDY__.clickAct("pc-doubao-check")');
+    await page('window.__DBFLOW__.clickAct("pc-doubao-check")');
     await sleep(400);
     ok('电脑页：展示豆包进程状态与「立即检查豆包状态」按钮');
 
@@ -1193,7 +1231,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await waitFor(async function () { return (await page('document.visibilityState')) === 'hidden'; }, 4000, '模拟豆包页进入后台');
 
       // 15a. 后台页面授权弹窗：CDP 坐标点击在隐藏页可能被丢，应优先 DOM 直点成功
-      await page('window.__DOUBAO_DADDY__.setAll(true)');
+      await page('window.__DBFLOW__.setAll(true)');
       const allowBefore = await page('window.__allowed');
       await page('document.getElementById("trigger").click(); true');
       await waitFor(async function () { return (await page('window.__allowed')) === allowBefore + 1; }, 7000, '后台页面授权弹窗自动放行');
@@ -1226,7 +1264,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       if (bgTab) { try { await fetch('http://127.0.0.1:' + PORT + '/json/close/' + bgTab.id); } catch (e) { /* ignore */ } }
       try { await fetch('http://127.0.0.1:' + PORT + '/json/activate/' + target.id); } catch (e) { /* ignore */ }
       await sleep(350);
-      try { await page('window.__DOUBAO_DADDY__.setAll(false)'); } catch (e) { /* ignore */ }
+      try { await page('window.__DBFLOW__.setAll(false)'); } catch (e) { /* ignore */ }
       try { await api('POST', '/api/enhance', { patch: { autoContinue: false } }); } catch (e) { /* ignore */ }
     }
 
@@ -1253,7 +1291,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('API 安全：CORS 仅放行本地/豆包来源，错误令牌返回 401（常量时间比较）');
 
     // 16b. 自动化导入校验：事件/星期/月份字段中的 HTML 与非法 id 一律拒绝
-    const badImport = await api('POST', '/api/automations', { action: 'import', payload: { format: 'doubao-daddy-automation/v1', tasks: [
+    const badImport = await api('POST', '/api/automations', { action: 'import', payload: { format: 'dbflow-automation/v1', tasks: [
       { id: 'xss-1', name: '事件XSS', trigger: { type: 'event', event: '"><img src=x onerror="window.__ddXss=1">' }, steps: [{ type: 'notify', text: 'x' }] },
       { id: 'xss-2', name: '每周XSS', trigger: { type: 'weekly', days: ['"><img src=x onerror="window.__ddXss=2">'], time: '09:00' }, steps: [{ type: 'notify', text: 'x' }] },
       { id: 'xss-3', name: '每月XSS', trigger: { type: 'monthly', day: '<img src=x onerror=window.__ddXss=3>', time: '09:00' }, steps: [{ type: 'notify', text: 'x' }] },
@@ -1273,13 +1311,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
         createdAt: new Date().toISOString(), lastRunAt: 0, lastResult: '', nextRunAt: 0, logs: []
       });
     });
-    await page('window.__DOUBAO_DADDY__.openPanel(); window.__DOUBAO_DADDY__.refresh(); true');
-    await page('window.__DOUBAO_DADDY__.setTab("automations"); true');
+    await page('window.__DBFLOW__.openPanel(); window.__DBFLOW__.refresh(); true');
+    await page('window.__DBFLOW__.setTab("automations"); true');
     await sleep(450);
     const xssRaw = await page(`JSON.stringify({
       xss: typeof window.__ddXss,
-      img: document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll("img").length,
-      text: (function(){ var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-item-sub"); for (var i=0;i<items.length;i++) if ((items[i].textContent||"").indexOf("onerror")!==-1) return items[i].textContent; return ""; })()
+      img: document.querySelector("#dbflow-host").shadowRoot.querySelectorAll("img").length,
+      text: (function(){ var items=document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-item-sub"); for (var i=0;i<items.length;i++) if ((items[i].textContent||"").indexOf("onerror")!==-1) return items[i].textContent; return ""; })()
     })`);
     const xssCheck = JSON.parse(xssRaw);
     assert(xssCheck.xss === 'undefined' && xssCheck.img === 0 && xssCheck.text.indexOf('<img') !== -1, '旧数据恶意 trigger 应被转义为纯文本且不执行脚本: ' + xssRaw);
@@ -1321,65 +1359,67 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     console.log('\n[17] v1.8 控制台：审计 / 黑名单 / UAC / 校准 / 更新');
     const auditFileV18 = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
 
-    // 17a. 首页状态台 4 卡数据与 API 一致
-    await page('window.__DOUBAO_DADDY__.openPanel(); true');
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
+    // 17a. 首页状态台 5 卡数据与 API 一致（v1.9.1 R1 加豆包健康卡）
+    await page('window.__DBFLOW__.openPanel(); true');
+    await page('window.__DBFLOW__.setTab("home")');
     await waitFor(async function () {
-      return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-scard").length') === 4;
+      return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-scard").length') === 5;
     }, 5000, '首页状态台渲染');
     const stHome = await api('GET', '/api/state');
     assert(stHome.audit && stHome.audit.today && Array.isArray(stHome.audit.recent), 'state 应包含 audit.today / audit.recent 汇总');
-    const homeCards = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;function t(k){var e=sr.querySelector("[data-k=\\""+k+"\\"]");return e?e.textContent:"";}return JSON.stringify({state:t("auto-state"),today:t("auto-today"),manual:t("manual-count"),count:t("auto-count"),pills:sr.querySelectorAll(".dd-head .dd-pill").length});})()'));
+    assert(stHome.doubao && 'running' in stHome.doubao, 'state 应包含 doubao 健康状态');
+    const homeCards = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;function t(k){var e=sr.querySelector("[data-k=\\""+k+"\\"]");return e?e.textContent:"";}return JSON.stringify({state:t("auto-state"),today:t("auto-today"),manual:t("manual-count"),count:t("auto-count"),doubao:t("doubao-state"),pills:sr.querySelectorAll(".dd-head .dd-pill").length});})()'));
     assert(/待命|Standby/.test(homeCards.state), '空闲时自动授权状态应为待命: ' + homeCards.state);
     assert(homeCards.today.indexOf(String(stHome.usage.autoAllows)) !== -1, '首页今日放行数应与 API 一致: ' + homeCards.today + ' vs ' + stHome.usage.autoAllows);
     assert(homeCards.manual.indexOf('0') !== -1, '无 UAC 时人工待确认应为 0 项: ' + homeCards.manual);
     const enabledAuto = (stHome.automations || []).filter(function (t) { return t.enabled; }).length;
     assert(homeCards.count.indexOf(enabledAuto + '/' + (stHome.automations || []).length) !== -1, '首页自动化启用数应与 API 一致: ' + homeCards.count + ' vs ' + enabledAuto + '/' + (stHome.automations || []).length);
+    assert(/运行中|未运行|未知|Running|Offline|Unknown/.test(homeCards.doubao), '首页豆包健康卡应显示在线状态: ' + homeCards.doubao);
     assert(homeCards.pills >= 3, '头部应有守护/豆包/任务状态胶囊: ' + homeCards.pills);
-    ok('首页状态台：自动授权 / 人工待确认 / 今日防护 / 自动化 4 卡与 /api/state 一致');
+    ok('首页状态台：自动授权 / 人工待确认 / 今日防护 / 自动化 / 豆包健康 5 卡与 /api/state 一致');
 
     // 17b. 审计中心：读取 / 筛选 / 字段展示
-    await page('window.__DOUBAO_DADDY__.setTab("audit")');
+    await page('window.__DBFLOW__.setTab("audit")');
     await waitFor(async function () {
-      return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
+      return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item").length') > 0;
     }, 6000, '审计中心加载列表');
-    const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("rule=")!==-1,hasLabel:all.indexOf("label=")!==-1,hasMethod:all.indexOf("method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
-    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 11 && auditInfo.exportBtn, '审计列表应展示规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
-    await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
+    const auditInfo = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var items=sr.querySelectorAll(".dd-audit-item");var txt=(items[0]||{}).textContent||"";var all="";for(var i=0;i<items.length;i++){all+=items[i].textContent+"|";}return JSON.stringify({count:items.length,hasRule:all.indexOf("命中规则=")!==-1||all.indexOf("Rule=")!==-1,hasLabel:all.indexOf("按钮「")!==-1||all.indexOf("Button=")!==-1,hasMethod:all.indexOf("点击方式=")!==-1||all.indexOf("Method=")!==-1,chips:sr.querySelectorAll("[data-act=\\"audit-filter\\"]").length,exportBtn:!!sr.querySelector("[data-act=\\"audit-export\\"]")});})()'));
+    assert(auditInfo.count > 0 && auditInfo.hasRule && auditInfo.hasMethod && auditInfo.chips === 13 && auditInfo.exportBtn, '审计列表应展示中文规则/按钮文案/点击方式并含筛选与导出: ' + JSON.stringify(auditInfo));
+    await page('(function(){var c=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"auto-allow\\"]"); c.click(); return true;})()');
     await waitFor(async function () {
-      return await page('(function(){var items=document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
+      return await page('(function(){var items=document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item");if(!items.length)return false;for(var i=0;i<items.length;i++){if(items[i].getAttribute("data-audit-type")!=="auto-allow")return false;}return true;})()');
     }, 6000, '审计筛选 auto-allow');
     const apiAudit = await api('GET', '/api/audit?limit=200&type=auto-allow');
     assert(apiAudit.items.length > 0 && apiAudit.items.every(function (e) { return e.type === 'auto-allow'; }), 'API /api/audit?type=auto-allow 应只返回 auto-allow 事件');
-    const shownAudit = await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-audit-item").length');
+    const shownAudit = await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-audit-item").length');
     assert(shownAudit === apiAudit.items.length, '筛选后列表数量应与 API 一致: ' + shownAudit + ' vs ' + apiAudit.items.length);
-    await page('(function(){var c=document.querySelector("#doubao-daddy-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"\\"]"); c.click(); return true;})()');
+    await page('(function(){var c=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"audit-filter\\"][data-type=\\"\\"]"); c.click(); return true;})()');
     await sleep(700);
     ok('审计中心：读取尾部事件并按类型筛选，展示规则/label/method，数量与 /api/audit 一致');
 
     // 17c. 放行黑名单：命中关键词时绝不自动允许；移除后恢复
-    await page('window.__DOUBAO_DADDY__.setAll(true); true');
+    await page('window.__DBFLOW__.setAll(true); true');
     await page('(function(){window.__payAllowed = 0; var dlg=document.createElement("div"); dlg.id="mock-pay-dlg"; dlg.className="mock-dialog pay-dialog"; dlg.setAttribute("role","dialog"); dlg.innerHTML="<div>豆包请求支付授权</div><div>是否允许本次支付操作？</div><div><button id=\\"pay-allow\\">允许</button></div>"; document.body.appendChild(dlg); dlg.querySelector("#pay-allow").addEventListener("click", function(){ window.__payAllowed++; dlg.remove(); }); return true;})()');
     await waitFor(async function () { return (await page('window.__payAllowed')) === 1; }, 6000, '未加黑名单时支付弹窗应自动允许');
     ok('黑名单前置：未加黑名单时含「支付」关键词的授权弹窗会被自动允许');
-    const blkAdded = await page('window.__DOUBAO_DADDY__.addBlock("支付")');
+    const blkAdded = await page('window.__DBFLOW__.addBlock("支付")');
     assert(Array.isArray(blkAdded) && blkAdded.indexOf('支付') !== -1, 'addBlock 应写入黑名单: ' + JSON.stringify(blkAdded));
-    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await page('window.__DBFLOW__.setTab("enhance")');
     await sleep(450);
-    const blkUi = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var card=sr.querySelector("[data-el=\\"blocklist\\"]");var stored=JSON.parse(localStorage.getItem("doubao_daddy_block_v1")||"[]");return JSON.stringify({hasCard:!!card,text:card?card.textContent:"",stored:stored});})()'));
+    const blkUi = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var card=sr.querySelector("[data-el=\\"blocklist\\"]");var stored=JSON.parse(localStorage.getItem("dbflow_block_v1")||"[]");return JSON.stringify({hasCard:!!card,text:card?card.textContent:"",stored:stored});})()'));
     assert(blkUi.hasCard && blkUi.text.indexOf('支付') !== -1 && blkUi.stored.indexOf('支付') !== -1, '授权页应显示黑名单关键词并持久化: ' + JSON.stringify(blkUi));
     await page('(function(){window.__payAllowed2 = 0; var dlg=document.createElement("div"); dlg.id="mock-pay-dlg2"; dlg.className="mock-dialog pay-dialog"; dlg.setAttribute("role","dialog"); dlg.innerHTML="<div>豆包请求支付授权</div><div>是否允许本次支付操作？</div><div><button id=\\"pay-allow2\\">允许</button></div>"; document.body.appendChild(dlg); dlg.querySelector("#pay-allow2").addEventListener("click", function(){ window.__payAllowed2++; dlg.remove(); }); return true;})()');
     await sleep(1600);
     assert((await page('window.__payAllowed2')) === 0 && await page('!!document.getElementById("mock-pay-dlg2")'), '黑名单命中的弹窗不应被自动允许');
-    assert((await page('window.__DOUBAO_DADDY__.findAllowCandidate()')) === null, 'findAllowCandidate 应排除黑名单弹窗');
-    assert((await page('window.__DOUBAO_DADDY__.probeAuthDialog()')) === null, 'probeAuthDialog 应同步排除黑名单弹窗');
+    assert((await page('window.__DBFLOW__.findAllowCandidate()')) === null, 'findAllowCandidate 应排除黑名单弹窗');
+    assert((await page('window.__DBFLOW__.probeAuthDialog()')) === null, 'probeAuthDialog 应同步排除黑名单弹窗');
     ok('放行黑名单：关键词命中时 findAllowCandidate / probeAuthDialog 均排除，弹窗保持等待人工确认');
-    assert(await page('window.__DOUBAO_DADDY__.clickAct("block-del")'), '应能点击移除黑名单按钮');
+    assert(await page('window.__DBFLOW__.clickAct("block-del")'), '应能点击移除黑名单按钮');
     await sleep(350);
-    assert((await page('window.__DOUBAO_DADDY__.getBlock()')).length === 0, '黑名单应已移除并持久化');
+    assert((await page('window.__DBFLOW__.getBlock()')).length === 0, '黑名单应已移除并持久化');
     await waitFor(async function () { return (await page('window.__payAllowed2')) === 1; }, 6000, '移除黑名单后恢复自动允许');
     await page('(function(){var d=document.getElementById("mock-pay-dlg2"); if(d) d.remove(); return true;})()');
-    await page('window.__DOUBAO_DADDY__.setAll(false); true');
+    await page('window.__DBFLOW__.setAll(false); true');
     ok('移除黑名单后恢复自动放行（黑名单与候选/探测同步生效）');
 
     // 17d. UAC 检测：模拟 consent.exe → uac-pending + 暂停/取消关机倒计时 + 首页/徽标提示
@@ -1394,24 +1434,24 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(stU.power.shutdown.scheduled === false, 'UAC 待确认期间应取消已安排的关机倒计时');
     assert(fs.readFileSync(auditFileV18, 'utf8').indexOf('"type":"uac-pending"') !== -1, '应写入 uac-pending 审计');
     // UAC 待人工确认期间：页面授权弹窗照常自动放行（UAC 是系统级弹窗、与豆包页面授权无关，不阻断自动授权）
-    await page('window.__DOUBAO_DADDY__.setAll(true); true');
+    await page('window.__DBFLOW__.setAll(true); true');
     const allowBeforeU = await page('window.__allowed');
     await page('document.getElementById("trigger").click(); true');
     await waitFor(async function () { return (await page('window.__allowed')) === allowBeforeU + 1 && !(await page('!!document.querySelector(".mock-dialog")')); }, 9000, 'UAC 待确认期间页面授权弹窗仍应自动放行');
     assert((await api('GET', '/api/state')).uac.pending === true, '自动放行后 UAC 待确认状态应保持（仅提示）');
-    await page('window.__DOUBAO_DADDY__.setAll(false); true');
+    await page('window.__DBFLOW__.setAll(false); true');
     await api('POST', '/api/power', { shutdownAfterTasks: true, powerAction: 'shutdown', shutdownDelaySec: 120 });
     const runU = await api('POST', '/api/automations', { action: 'run', id: taskId });
     assert(runU.ok === true, 'UAC 待确认期间自动化任务仍可手动运行: ' + runU.summary);
     stU = await api('GET', '/api/state');
     assert(stU.power.shutdown.scheduled === false, 'UAC 待确认期间不应安排自动关机倒计时: ' + JSON.stringify(stU.power.shutdown));
     await api('POST', '/api/power', { shutdownAfterTasks: false });
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
-    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DBFLOW__.setTab("home")');
+    await page('window.__DBFLOW__.refresh()');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var a=sr.querySelector(".dd-alert");return !!(a&&a.classList.contains("show")&&a.classList.contains("warn")&&a.textContent.indexOf("UAC")!==-1);})()');
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var a=sr.querySelector(".dd-alert");return !!(a&&a.classList.contains("show")&&a.classList.contains("warn")&&a.textContent.indexOf("UAC")!==-1);})()');
     }, 6000, 'UAC 顶部提示条');
-    const uacUi = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var fab=sr.querySelector(".dd-fab");var mc=sr.querySelector("[data-k=\\"manual-count\\"]");var badge=sr.querySelector(".dd-fab-badge");return JSON.stringify({manual:mc?mc.textContent:"",fabWarn:fab.classList.contains("warn"),badge:badge?getComputedStyle(badge).display:"none",pillUac:(function(){var ps=sr.querySelectorAll(".dd-head .dd-pill");for(var i=0;i<ps.length;i++){if(ps[i].textContent.indexOf("UAC")!==-1)return true;}return false;})()});})()'));
+    const uacUi = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var fab=sr.querySelector(".dd-fab");var mc=sr.querySelector("[data-k=\\"manual-count\\"]");var badge=sr.querySelector(".dd-fab-badge");return JSON.stringify({manual:mc?mc.textContent:"",fabWarn:fab.classList.contains("warn"),badge:badge?getComputedStyle(badge).display:"none",pillUac:(function(){var ps=sr.querySelectorAll(".dd-head .dd-pill");for(var i=0;i<ps.length;i++){if(ps[i].textContent.indexOf("UAC")!==-1)return true;}return false;})()});})()'));
     assert(uacUi.manual.indexOf('UAC') !== -1 && uacUi.fabWarn && uacUi.badge !== 'none' && uacUi.pillUac, '首页人工待确认、头部胶囊与悬浮球徽标应提示 UAC: ' + JSON.stringify(uacUi));
     ok('UAC 检测：模拟 consent.exe → uac-pending 审计 + 取消/暂停关机倒计时 + 自动放行不中断 + 首页/胶囊/徽标提示');
     // 检测命令暂不可用（返回 null）时应沿用上次结果，不误清除待确认状态
@@ -1423,9 +1463,9 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     const uacGone = await api('POST', '/api/uac', { action: 'check' });
     assert(uacGone.pending === false, 'UAC 消失后 pending 应为 false');
     assert(fs.readFileSync(auditFileV18, 'utf8').indexOf('"type":"uac-cleared"') !== -1, '应写入 uac-cleared 审计');
-    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DBFLOW__.refresh()');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var a=sr.querySelector(".dd-alert");return !a || !a.classList.contains("show");})()');
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var a=sr.querySelector(".dd-alert");return !a || !a.classList.contains("show");})()');
     }, 6000, 'UAC 提示消失');
     ok('UAC 解除：写入 uac-cleared 审计，提示条与徽标恢复正常');
 
@@ -1435,28 +1475,28 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     let pauseGone = false;
     try { await api('POST', '/api/emergency-pause', { paused: true }); } catch (e) { pauseGone = !!(e && e.status >= 400); }
     assert(pauseGone, 'POST /api/emergency-pause 应已移除（返回 4xx）');
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
-    await page('window.__DOUBAO_DADDY__.refresh()');
+    await page('window.__DBFLOW__.setTab("home")');
+    await page('window.__DBFLOW__.refresh()');
     await sleep(600);
-    const noEmg = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var st=window.__DOUBAO_DADDY__.getState();return JSON.stringify({btns:sr.querySelectorAll("[data-act=\\"emg-toggle\\"]").length, head:sr.querySelector(".dd-head").textContent, hasPaused:("paused" in st)});})()'));
+    const noEmg = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var st=window.__DBFLOW__.getState();return JSON.stringify({btns:sr.querySelectorAll("[data-act=\\"emg-toggle\\"]").length, head:sr.querySelector(".dd-head").textContent, hasPaused:("paused" in st)});})()'));
     assert(noEmg.btns === 0 && noEmg.head.indexOf('⏸') === -1 && noEmg.head.indexOf('▶') === -1 && noEmg.hasPaused === false, '面板不应再有紧急暂停按钮/状态: ' + JSON.stringify(noEmg));
     ok('v1.8.2：紧急暂停已移除（无按钮 / 无 paused 字段 / 接口 4xx），统一由增强总开关与运行自动开启控制');
 
     // 17f. 校准中心：选择器登记表逐项命中 + /api/calibrate 汇总 + 改版标红
-    const calDirect = await page('window.__DOUBAO_DADDY__.calibrate()');
+    const calDirect = await page('window.__DBFLOW__.calibrate()');
     assert(calDirect && Array.isArray(calDirect.items) && calDirect.items.length === 12 && calDirect.total === 12, '页面 calibrate() 应返回 12 项选择器检查');
     const calComposer = calDirect.items.find(function (x) { return x.key === 'composer'; });
     assert(calComposer && calComposer.ok === true && calComposer.state === 'hit' && /textarea/.test(calComposer.sample), '模拟页输入框应命中并返回样本节点: ' + JSON.stringify(calComposer));
     const calApi = await api('GET', '/api/calibrate');
     assert(calApi.ok === true && calApi.pages.length >= 1 && calApi.pages[0].items.length === 12 && calApi.pages[0].total === 12 && calApi.pages[0].okCount === calDirect.okCount, '守护进程 /api/calibrate 应汇总页面校准结果');
-    await page('window.__DOUBAO_DADDY__.setTab("calibrate")');
+    await page('window.__DBFLOW__.setTab("calibrate")');
     await waitFor(async function () {
-      return await page('document.querySelector("#doubao-daddy-host").shadowRoot.querySelectorAll(".dd-cal-item").length') >= 12;
+      return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-cal-item").length') >= 12;
     }, 6000, '校准中心渲染');
-    const calUi = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var hit=sr.querySelector(".dd-cal-item[data-cal-key=\\"composer\\"]");return JSON.stringify({hit:hit?hit.getAttribute("data-cal-state"):"",copy:!!sr.querySelector("[data-act=\\"cal-copy\\"]"),reload:!!sr.querySelector("[data-act=\\"cal-reload\\"]")});})()'));
+    const calUi = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var hit=sr.querySelector(".dd-cal-item[data-cal-key=\\"composer\\"]");return JSON.stringify({hit:hit?hit.getAttribute("data-cal-state"):"",copy:!!sr.querySelector("[data-act=\\"cal-copy\\"]"),reload:!!sr.querySelector("[data-act=\\"cal-reload\\"]")});})()'));
     assert(calUi.hit === 'hit' && calUi.copy && calUi.reload, '校准页应显示命中状态与诊断按钮: ' + JSON.stringify(calUi));
     await page('(function(){var cs=document.querySelectorAll("textarea"); for(var i=0;i<cs.length;i++){cs[i].style.display="none";} return true;})()');
-    const calHidden = await page('window.__DOUBAO_DADDY__.calibrate()');
+    const calHidden = await page('window.__DBFLOW__.calibrate()');
     const comp2 = calHidden.items.find(function (x) { return x.key === 'composer'; });
     assert(comp2 && comp2.state === 'miss' && comp2.ok === false, '模拟 DOM 改版（输入框消失）时校准项应标红 miss: ' + JSON.stringify(comp2));
     await page('(function(){var cs=document.querySelectorAll("textarea"); for(var i=0;i<cs.length;i++){cs[i].style.display="";} return true;})()');
@@ -1466,7 +1506,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     const zipMod = require('../src/zip');
     const nodeCrypto = require('crypto');
     const pkgFiles = [
-      { name: 'Start-DoubaoDaddy.cmd', data: '@echo off\r\necho mock 99.0.0\r\n' },
+      { name: 'Start-DBFlow.cmd', data: '@echo off\r\necho mock 99.0.0\r\n' },
       { name: 'README.txt', data: 'mock update package for tests\n' }
     ];
     const goodZip = zipMod.makeZip(pkgFiles, { deflate: true });
@@ -1532,7 +1572,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(dl3.ok === true && dl3.sha256 === goodSha, '重新下载合法包应校验通过');
     const stg = await api('POST', '/api/update', { action: 'stage' });
     assert(stg.ok === true && stg.version === '99.0.0' && stg.files === 2 && String(stg.dir).indexOf('staged-99.0.0') !== -1, '暂存应解压 2 个文件到新目录: ' + JSON.stringify({ ok: stg.ok, version: stg.version, files: stg.files, dir: stg.dir }));
-    assert(fs.existsSync(path.join(stg.dir, 'Start-DoubaoDaddy.cmd')) && fs.existsSync(path.join(stg.dir, 'README.txt')), '暂存目录应包含解压后的文件');
+    assert(fs.existsSync(path.join(stg.dir, 'Start-DBFlow.cmd')) && fs.existsSync(path.join(stg.dir, 'README.txt')), '暂存目录应包含解压后的文件');
     assert(stg.dir.indexOf(upDir) === 0, '暂存目录应位于数据目录 updates/ 下，不覆盖运行目录');
     const stateUpd = await api('GET', '/api/state');
     assert(stateUpd.about.update && stateUpd.about.update.staged && stateUpd.about.update.staged.version === '99.0.0' && stateUpd.about.update.lastDownload && stateUpd.about.update.lastDownload.sha256 === goodSha, 'state.about.update 应反映已下载与已暂存');
@@ -1541,13 +1581,13 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('更新暂存：二次校验 SHA 后解压到 updates/staged-99.0.0（不覆盖运行目录），写入审计');
 
     // 关于页更新面板展示 + 操作按钮
-    await page('window.__DOUBAO_DADDY__.setTab("about")');
-    await page('window.__DOUBAO_DADDY__.refresh()');
-    assert(await page('window.__DOUBAO_DADDY__.clickAct("about-check")'), '应能点击检查更新');
+    await page('window.__DBFLOW__.setTab("about")');
+    await page('window.__DBFLOW__.refresh()');
+    assert(await page('window.__DBFLOW__.clickAct("about-check")'), '应能点击检查更新');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var p=sr.querySelector("[data-el=\\"update-panel\\"]");return !!(p&&p.textContent.indexOf("99.0.0")!==-1);})()');
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var p=sr.querySelector("[data-el=\\"update-panel\\"]");return !!(p&&p.textContent.indexOf("99.0.0")!==-1);})()');
     }, 6000, '关于页更新面板');
-    const updUi = JSON.parse(await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var p=sr.querySelector("[data-el=\\"update-panel\\"]");return JSON.stringify({text:p?p.textContent:"",download:!!sr.querySelector("[data-act=\\"upd-download\\"]"),stage:!!sr.querySelector("[data-act=\\"upd-stage\\"]")});})()'));
+    const updUi = JSON.parse(await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var p=sr.querySelector("[data-el=\\"update-panel\\"]");return JSON.stringify({text:p?p.textContent:"",download:!!sr.querySelector("[data-act=\\"upd-download\\"]"),stage:!!sr.querySelector("[data-act=\\"upd-stage\\"]")});})()'));
     assert(updUi.download && updUi.stage && updUi.text.indexOf('已暂存') !== -1 && updUi.text.indexOf('校验通过') !== -1, '关于页应展示已下载校验/已暂存状态与下载、暂存按钮: ' + JSON.stringify(updUi).slice(0, 260));
     ok('关于页：展示更新包下载校验/已暂存状态与操作按钮');
     // 恢复 mock 更新源默认值
@@ -1560,7 +1600,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
      */
     console.log('\n[17h] 任务停下自动追问继续（v1.8.3）');
     await api('POST', '/api/enhance', { patch: { autoResume: true, resumePhrase: '继续执行', resumeIdle: 2, resumeMax: 3 } });
-    await page('window.__DOUBAO_DADDY__.setAll(true); window.__DOUBAO_DADDY__.clearComposer(); true');
+    await page('window.__DBFLOW__.setAll(true); window.__DBFLOW__.clearComposer(); true');
     const stResumeCfg = await api('GET', '/api/state');
     assert(stResumeCfg.enhance.autoResume === true && stResumeCfg.resume && stResumeCfg.resume.phrase === '继续执行' && stResumeCfg.resume.idleSec === 2 && stResumeCfg.resume.maxPerTask === 3,
       '/api/state 应暴露追问开关与参数: ' + JSON.stringify({ enhance: stResumeCfg.enhance, resume: stResumeCfg.resume }));
@@ -1572,7 +1612,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       return '(function(){var t=document.getElementById("transcript");var d=document.createElement("div");d.className="message-item";d.setAttribute("data-message-role","assistant");d.textContent=' + JSON.stringify(text) + ';t.appendChild(d);return true;})()';
     };
     const resumeRunning = async function () {
-      await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).lastRunning === true; }, 5000, '守护进程识别到任务运行中');
+      await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).lastRunning === true; }, 5000, '守护进程识别到任务运行中');
       await page(rmRunningBtn);
     };
 
@@ -1613,7 +1653,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     // ③ 用户手动关闭总开关后不再追问（自动行为仍由总开关体系统一控制）
     await sleep(4300);
-    await page('window.__DOUBAO_DADDY__.setAll(false); true');
+    await page('window.__DBFLOW__.setAll(false); true');
     const sentPreR3 = await page('window.__sentCount');
     await page(addAssistant('（生成已停止）还有 2 个文件未写入…'));
     await page(addRunningBtn);
@@ -1623,25 +1663,25 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('手动关闭免打扰总开关：自动追问立即停用（与任务运行时自动开启同一套控制）');
 
     // ④ 增强页开关与文案配置可见、可保存
-    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await page('window.__DBFLOW__.setTab("enhance")');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;return !!sr.querySelector("[data-el=\\"resume-config\\"]") && !!sr.querySelector("[data-act=\\"enh-toggle\\"][data-key=\\"autoResume\\"]");})()');
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !!sr.querySelector("[data-el=\\"resume-config\\"]") && !!sr.querySelector("[data-act=\\"enh-toggle\\"][data-key=\\"autoResume\\"]");})()');
     }, 6000, '增强页追问设置渲染');
-    await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;sr.querySelector("#dd-resume-phrase").value="接着做，不要停";return true;})()');
-    assert(await page('window.__DOUBAO_DADDY__.clickAct("resume-save")'), '应能点击保存追问设置');
+    await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;sr.querySelector("#dd-resume-phrase").value="接着做，不要停";return true;})()');
+    assert(await page('window.__DBFLOW__.clickAct("resume-save")'), '应能点击保存追问设置');
     await waitFor(async function () { return (await api('GET', '/api/state')).resume.phrase === '接着做，不要停'; }, 6000, '追问文案保存');
     ok('增强页：追问开关、文案/静止秒数/上限设置可编辑并保存到 /api/enhance');
 
     // 恢复默认，避免影响退出清理
     await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3 } });
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
+    await page('window.__DBFLOW__.setTab("home")');
 
     /* ---------- 17i. v1.8.4 需真人现场操作硬件时不追问（避免死循环） ----------
      * 豆包要求人工断电上电 / 解锁屏锁 / 开 WiFi / 连上离线设备时，
      * 发「继续执行」只会让它再问一遍，必须跳过并在审计里能看到原因。 */
     console.log('\n[17i] 现场硬件待办不追问（v1.8.4）');
     await api('POST', '/api/enhance', { patch: { autoResume: true, resumePhrase: '继续执行', resumeIdle: 2, resumeMax: 3, resumeSkipWords: '工装板拨到 DFU 档' } });
-    await page('window.__DOUBAO_DADDY__.setAll(true); window.__DOUBAO_DADDY__.clearComposer(); true');
+    await page('window.__DBFLOW__.setAll(true); window.__DBFLOW__.clearComposer(); true');
     const stSkipCfg = await api('GET', '/api/state');
     assert(stSkipCfg.resume.skipWords === '工装板拨到 DFU 档', '现场待办关键词应可通过 /api/enhance 保存: ' + JSON.stringify(stSkipCfg.resume));
     ok('现场待办关键词：可配置并出现在 /api/state');
@@ -1657,7 +1697,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page(addAssistant('需要人工现场对设备硬件断电，重新上电后告诉我，我才能继续连上设备。'));
     await page(addRunningBtn);
     await resumeRunning();
-    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === true; }, 8000, '识别现场断电上电并锁定本轮追问');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).manualBlocked === true; }, 8000, '识别现场断电上电并锁定本轮追问');
     await sleep(4200);
     assert((await page('window.__sentCount')) === sentPreM1, '需真人现场断电/上电时不应发「继续执行」');
     const skipAudit = await waitFor(async function () {
@@ -1670,7 +1710,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     // ② 用户发新消息（现场处理完）后解除锁定，后续不会永久停用
     await page(appendUser('已经断电重新上电，设备连上了。'));
-    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === false; }, 8000, '用户新消息解除现场等待锁定');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).manualBlocked === false; }, 8000, '用户新消息解除现场等待锁定');
     ok('现场处理完：用户发新消息立即解除锁定，不会永久停用追问');
 
     // ③ 屏锁 / WiFi 关闭 / 无法连接设备等同类回复同样不追问
@@ -1684,7 +1724,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await page(addAssistant(manualCases[mi]));
       await page(addRunningBtn);
       await resumeRunning();
-      await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === true; }, 8000, '识别现场待办回复 ' + mi);
+      await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).manualBlocked === true; }, 8000, '识别现场待办回复 ' + mi);
       await sleep(2600);
       assert((await page('window.__sentCount')) === sentPreMx, '屏锁/WiFi/设备离线类回复不应追问: ' + manualCases[mi]);
     }
@@ -1696,30 +1736,30 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page(addAssistant('工装板拨到 DFU 档，麻烦处理一下，我这边等着。'));
     await page(addRunningBtn);
     await resumeRunning();
-    await waitFor(async function () { return (await page('window.__DOUBAO_DADDY__.getResumeState()')).manualBlocked === true; }, 8000, '自定义现场关键词命中');
+    await waitFor(async function () { return (await page('window.__DBFLOW__.getResumeState()')).manualBlocked === true; }, 8000, '自定义现场关键词命中');
     await sleep(2600);
     assert((await page('window.__sentCount')) === sentPreM4, '自定义现场待办关键词命中时不应追问');
     ok('自定义关键词：新增的现场操作措辞也能拦住追问');
 
     // ⑤ 增强页可见该配置与说明
-    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await page('window.__DBFLOW__.setTab("enhance")');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;var i=sr.querySelector("#dd-resume-skip");return !!i && i.value.indexOf("工装板")!==-1;})()');
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;var i=sr.querySelector("#dd-resume-skip");return !!i && i.value.indexOf("工装板")!==-1;})()');
     }, 6000, '增强页现场关键词输入框渲染');
     ok('增强页：现场待办关键词输入框与规避说明可见');
 
     await api('POST', '/api/enhance', { patch: { autoResume: false, resumePhrase: '继续执行', resumeIdle: 8, resumeMax: 3, resumeSkipWords: '' } });
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
+    await page('window.__DBFLOW__.setTab("home")');
 
     console.log('\n[17j] 跨会话待确认巡检 / 通用兜底 / 漏检可观测（v1.8.5）');
     // 免打扰总开关与巡检开关都打开（自动行为仍由总开关统一控制）
-    await page('window.__DOUBAO_DADDY__.setAll(true)');
+    await page('window.__DBFLOW__.setAll(true)');
     await api('POST', '/api/enhance', { patch: { crossChatPatrol: true } });
     assert((await api('GET', '/api/state')).enhance.crossChatPatrol === true, '巡检开关应可持久化开启');
 
     // ① 侧边栏「待确认」徽标：真实豆包的 data-testid 形态
     await page('document.getElementById("expand-projects").click()');
-    const pend = await page('window.__DOUBAO_DADDY__.findPendingConfirmChats({expand:false})');
+    const pend = await page('window.__DBFLOW__.findPendingConfirmChats({expand:false})');
     assert(pend.enabled && pend.chats.length === 1 && /斐讯盒子/.test(pend.chats[0].title) && pend.chats[0].href === '/chat/38456677435706882',
       '应识别侧边栏待确认会话: ' + JSON.stringify(pend));
     ok('侧边栏「待确认」会话徽标可被结构化识别');
@@ -1754,14 +1794,14 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('window.__hideMissedCard()');
 
     // ⑤ 增强页开关与审计筛选项可见；总开关关闭后巡检立即停用
-    await page('window.__DOUBAO_DADDY__.setTab("enhance")');
+    await page('window.__DBFLOW__.setTab("enhance")');
     await waitFor(async function () {
-      return await page('(function(){var sr=document.querySelector("#doubao-daddy-host").shadowRoot;return !!sr.querySelector("[data-act=enh-toggle][data-key=crossChatPatrol]");})()');
+      return await page('(function(){var sr=document.querySelector("#dbflow-host").shadowRoot;return !!sr.querySelector("[data-act=enh-toggle][data-key=crossChatPatrol]");})()');
     }, 6000, '增强页巡检开关渲染');
     ok('增强页：跨会话待确认巡检开关可见');
-    await page('window.__DOUBAO_DADDY__.setTab("home")');
-    await page('window.__DOUBAO_DADDY__.setAll(false)');
-    const pendOff = await page('window.__DOUBAO_DADDY__.findPendingConfirmChats({expand:false})');
+    await page('window.__DBFLOW__.setTab("home")');
+    await page('window.__DBFLOW__.setAll(false)');
+    const pendOff = await page('window.__DBFLOW__.findPendingConfirmChats({expand:false})');
     assert(pendOff.enabled === false && pendOff.chats.length === 0, '总开关关闭后巡检应立即停用');
     ok('免打扰总开关关闭后跨会话巡检立即停用（体系一致）');
     await api('POST', '/api/enhance', { patch: { crossChatPatrol: false } });
@@ -1806,7 +1846,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(fp.forceShutdown === false, '强制开关应能关闭');
     fp = await api('POST', '/api/power', { forceShutdown: true });
     assert(fp.forceShutdown === true, '强制开关应能恢复');
-    await page('window.__DOUBAO_DADDY__.setTab("computer")');
+    await page('window.__DBFLOW__.setTab("computer")');
     await waitFor(async function () { return await page(shadowSel('[data-act="pc-force-shutdown"]')); }, 6000, '电脑页强制开关渲染');
     ok('强制关机开关经 API 持久化且在「电脑」页可见');
 
@@ -1862,17 +1902,17 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     }
 
     // 审计/首页可观测
-    await page('window.__DOUBAO_DADDY__.setTab("audit")');
+    await page('window.__DBFLOW__.setTab("audit")');
     await waitFor(async function () { return await page(shadowSel('[data-act="audit-filter"][data-type="auto-shutdown-failed"]')); }, 6000, '审计关机未生效筛选项渲染');
     assert((await api('GET', '/api/state')).audit.today.autoShutdownFailed >= 1, '今日汇总应计入关机未生效');
     ok('审计中心与首页状态台可观测「关机未生效」');
 
     console.log('\n[18] 优雅退出清理（无残留）');
-    await page('window.__DOUBAO_DADDY__.openPanel(); true');
-    assert(await page('!!document.getElementById("doubao-daddy-host")'), '退出前注入面板宿主应存在');
+    await page('window.__DBFLOW__.openPanel(); true');
+    assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');
     await daemon.stopGraceful();
     await sleep(180);
-    const leftRaw = await page('JSON.stringify({hosts:document.querySelectorAll("#doubao-daddy-host").length,api:typeof window.__DOUBAO_DADDY__,pageStyle:!!document.getElementById("doubao-daddy-page-style"),themeStyle:!!document.getElementById("doubao-daddy-theme"),wall:!!document.getElementById("doubao-daddy-wallpaper"),phrase:!!document.getElementById("doubao-daddy-phrase-menu"),fork:document.querySelectorAll(".dd-fork-btn").length,cls:document.documentElement.className})');
+    const leftRaw = await page('JSON.stringify({hosts:document.querySelectorAll("#dbflow-host").length,api:typeof window.__DBFLOW__,pageStyle:!!document.getElementById("dbflow-page-style"),themeStyle:!!document.getElementById("dbflow-theme"),wall:!!document.getElementById("dbflow-wallpaper"),phrase:!!document.getElementById("dbflow-phrase-menu"),fork:document.querySelectorAll(".dd-fork-btn").length,cls:document.documentElement.className})');
     const left = JSON.parse(leftRaw);
     assert(left.hosts === 0 && left.api === 'undefined' && !left.pageStyle && !left.themeStyle && !left.wall && !left.phrase && left.fork === 0 && left.cls.indexOf('dd-theme') === -1 && left.cls.indexOf('dd-resizing') === -1, '退出后页面应清理全部注入痕迹: ' + leftRaw);
     assert(!store.daemonInfo(), '退出后应删除 daemon.json');

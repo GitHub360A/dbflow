@@ -4,7 +4,7 @@
  * 主题接管：把 WorkDaddy 的「接管主题」搬到豆包。
  * 六种外观：跟随系统 / 浅色 / 深色 / 护眼绿 / 赛博紫 / 毛玻璃
  * 壁纸：预设渐变 / 图片 URL / 视频 URL（MP4/WebM，静音循环）
- * 生成一段 CSS，由注入脚本挂到页面 <style id="doubao-daddy-theme"> 上。
+ * 生成一段 CSS，由注入脚本挂到页面 <style id="dbflow-theme"> 上。
  */
 
 const MODES = {
@@ -67,7 +67,7 @@ function buildThemeCss(theme) {
   }
 
   if (mode === 'glass' || wp.type === 'video') {
-    rules.push('html.dd-theme #doubao-daddy-wallpaper{display:block;}');
+    rules.push('html.dd-theme #dbflow-wallpaper{display:block;}');
   }
 
   return rules.join('\n');

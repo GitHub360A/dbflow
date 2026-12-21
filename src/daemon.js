@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 豆包Daddy 守护进程：
+ * 豆Flow（DBFlow）守护进程：
  *   - 轮询 CDP 调试端口上的页面 target，注入面板运行时（inject.js）
  *   - 按免打扰规则找授权弹窗的「允许」按钮，用真实鼠标事件点击并记审计
  *   - 增强页的「异常中断自动续接」：找「继续生成/重试」按钮自动点击
@@ -83,16 +83,16 @@ class Daemon {
   constructor(opts) {
     opts = opts || {};
     this.port = Number(opts.port || 9222);
-    this.cdpHost = opts.host || process.env.DOUBAO_DADDY_CDP_HOST || '127.0.0.1';
+    this.cdpHost = opts.host || process.env.DBFLOW_CDP_HOST || '127.0.0.1';
     this.targetMatch = String(opts.target || '').toLowerCase();
     this.cycleMs = Number(opts.cycleMs || 700);
     this.logger = typeof opts.logger === 'function'
       ? opts.logger
       : function () { console.log.apply(console, arguments); };
 
-    this.apiPort = Number(opts.apiPort !== undefined ? opts.apiPort : (process.env.DOUBAO_DADDY_API_PORT || store.load().config.apiPort || 47832));
-    this.apiHost = opts.apiHost || process.env.DOUBAO_DADDY_API_HOST || '127.0.0.1';
-    this.apiBase = opts.apiBase || process.env.DOUBAO_DADDY_API_BASE || ('http://127.0.0.1:' + this.apiPort);
+    this.apiPort = Number(opts.apiPort !== undefined ? opts.apiPort : (process.env.DBFLOW_API_PORT || store.load().config.apiPort || 47832));
+    this.apiHost = opts.apiHost || process.env.DBFLOW_API_HOST || '127.0.0.1';
+    this.apiBase = opts.apiBase || process.env.DBFLOW_API_BASE || ('http://127.0.0.1:' + this.apiPort);
     this.serve = opts.serve !== false;
     this.token = store.token();
 
@@ -119,7 +119,17 @@ class Daemon {
 
     // 关机增强版：多场景调度状态
     this.pageRunning = false;
+    this.pageRunningCount = 0;   // v1.9：所有页面运行任务数之和（替代布尔，避免多任务只算 1 个）
+    this.pendingConfirmCount = 0;// v1.9：侧边栏待确认（挂起）任务数
+    // v1.9.2：自动化 2.0 事件触发辅助状态
+    this._lastDoubaoRunning = null;
+    this.lastAccountName = '';
+    this._idleSinceTs = 0;
+    this._idleEventFired = false;
+    this._loginExpired = false;
+    this._loginCheckTick = 0;
     this.idleSince = null;
+    this._idleConfirmTicks = 0;  // v1.9：空闲关机二次确认计数
     this.pendingPower = null;
     // v1.8.6：关机结果自检（触发后守护仍在运行 = 关机未生效，需要可观测 + 一次强制重试）
     this.powerVerifyMs = opts.powerVerifyMs !== undefined ? Number(opts.powerVerifyMs) : 90000;
@@ -152,6 +162,9 @@ class Daemon {
 
     ensureDir(AUDIT_DIR);
     ensureDir(store.ACCOUNTS_DIR);
+    if (store.MIGRATED_FROM_LEGACY) {
+      this.log('[数据] 已从旧版数据目录自动迁移到 ' + store.HOME + '（旧目录保留，未删除）');
+    }
   }
 
   log(msg) { this.logger(msg); }
@@ -161,6 +174,22 @@ class Daemon {
   async tick() {
     if (this.stopped || this.tickBusy) return;
     this.tickBusy = true;
+    // v1.8.8：豆包自愈守护必须先于 CDP 连接执行。
+    // 旧实现把 guard.tick() 放在 try 末尾、紧跟 await listTargets()，
+    // 豆包一崩/CDP 不可达时 listTargets 抛错直接跳到外层 catch，guard 永远执行不到，
+    // 导致「豆包死了反而检测不到、不会自动拉起」的死锁。这里提到最前面并独立兜底。
+    try {
+      const gst = await this.guard.tick();
+      // v1.9.2：豆包在线/离线事件触发（仅在状态翻转时发一次）
+      if (gst && typeof gst.running === 'boolean') {
+        if (this._lastDoubaoRunning === true && gst.running === false) {
+          this.engine.emitEvent('doubao-offline').catch(function () {});
+        } else if (this._lastDoubaoRunning === false && gst.running === true) {
+          this.engine.emitEvent('doubao-online').catch(function () {});
+        }
+        this._lastDoubaoRunning = gst.running;
+      }
+    } catch (e) { /* 守护失败不影响主循环 */ }
     try {
       const all = await listTargets(this.port, this.cdpHost);
       const targets = this.targetMatch
@@ -179,6 +208,8 @@ class Daemon {
 
       const enhance = store.load().enhance || {};
       let pageRunningNow = false;
+      let pageRunningCount = 0;
+      let pendingConfirmCount = 0;
       let sawPageState = false;
 
       for (const t of targets) {
@@ -214,11 +245,11 @@ class Daemon {
               conn.injected = false;
               continue;
             }
-            const ver = await conn.cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.version : null');
-            const ping = await conn.cdp.evaluate('window.__DOUBAO_DADDY__ ? window.__DOUBAO_DADDY__.ping() : null');
+            const ver = await conn.cdp.evaluate('window.__DBFLOW__ ? window.__DBFLOW__.version : null');
+            const ping = await conn.cdp.evaluate('window.__DBFLOW__ ? window.__DBFLOW__.ping() : null');
             if (ping === 'pong' && ver === VERSION) {
               conn.injected = true;
-              this.log('[注入] ✓ 已为页面装上豆包Daddy面板 v' + VERSION + ' → ' + conn.title);
+              this.log('[注入] ✓ 已为页面装上豆Flow面板 v' + VERSION + ' → ' + conn.title);
               await this.pushThemeTo(conn);
               this.engine.emitEvent('page-ready').catch(function () {});
             } else if (ver) {
@@ -231,7 +262,7 @@ class Daemon {
           try {
             const runCount = this.engine && this.engine.running ? this.engine.running.size : 0;
             const tk = await conn.cdp.evaluate(
-              '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.autoEnhanceTick?a.autoEnhanceTick(' + Number(runCount) + '):null;})()'
+              '(function(){var a=window.__DBFLOW__;return a&&a.autoEnhanceTick?a.autoEnhanceTick(' + Number(runCount) + '):null;})()'
             );
             if (tk && tk.changed) {
               this.audit({ type: 'auto-enhance', running: !!tk.running, master: !!tk.master, page: conn.title });
@@ -240,6 +271,9 @@ class Daemon {
             if (tk) {
               sawPageState = true;
               if (tk.running) pageRunningNow = true;
+              // v1.9：页面任务数（当前会话运行 1 + 侧边栏待确认 N）；与引擎任务分开累加
+              if (typeof tk.count === 'number' && tk.count > 0) pageRunningCount += tk.count;
+              if (typeof tk.pending === 'number' && tk.pending > 0) pendingConfirmCount += tk.pending;
             }
           } catch (e) { /* 页面跳转中，下一轮重试 */ }
 
@@ -249,7 +283,7 @@ class Daemon {
             const patNow = Date.now();
             if (patNow - (this.lastPatrolAt || 0) >= 12000) {
               const p = await conn.cdp.evaluate(
-                '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats():null;})()'
+                '(function(){var a=window.__DBFLOW__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats():null;})()'
               );
               if (p && p.enabled) {
                 this.lastPatrolAt = patNow;
@@ -259,7 +293,7 @@ class Daemon {
                 }
                 if (target) {
                   const opened = await conn.cdp.evaluate(
-                    '(function(){var a=window.__DOUBAO_DADDY__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(target.href) + '));})()'
+                    '(function(){var a=window.__DBFLOW__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(target.href) + '));})()'
                   );
                   if (opened) {
                     conn.patrolOrigin = p.current;
@@ -272,7 +306,7 @@ class Daemon {
                   this.log('[跨会话巡检] 已展开侧边栏项目列表，下一轮查找待确认会话');
                 } else if (conn.patrolOrigin && patNow - (conn.patrolAt || 0) > 3000) {
                   const back = await conn.cdp.evaluate(
-                    '(function(){var a=window.__DOUBAO_DADDY__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(conn.patrolOrigin) + '));})()'
+                    '(function(){var a=window.__DBFLOW__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(conn.patrolOrigin) + '));})()'
                   );
                   if (back) {
                     this.log('[跨会话巡检] 授权处理完毕，已切回原会话');
@@ -285,7 +319,7 @@ class Daemon {
 
           // 免打扰：找候选允许按钮（是否放行由总开关/规则/黑名单决定；Windows UAC 弹窗与本工具无关，不阻断自动放行）
           const cand = await conn.cdp.evaluate(
-            '(function(){var a=window.__DOUBAO_DADDY__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
+            '(function(){var a=window.__DBFLOW__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
           );
 
           if (cand && cand.gone) {
@@ -297,7 +331,7 @@ class Daemon {
           // 不再静默跳过（历史上每次都要靠用户截图才发现新样式）。
           if (!cand) {
             const snap = await conn.cdp.evaluate(
-              '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'
+              '(function(){var a=window.__DBFLOW__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'
             );
             if (snap && snap.missed) {
               const msig = String(snap.signal || '').slice(0, 60);
@@ -321,7 +355,7 @@ class Daemon {
               const stillThere = async function () {
                 try {
                   return !!(await conn.cdp.evaluate(
-                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.allowCandidateStillThere && window.__DOUBAO_DADDY__.allowCandidateStillThere(' + JSON.stringify(sig) + ')'
+                    'window.__DBFLOW__ && window.__DBFLOW__.allowCandidateStillThere && window.__DBFLOW__.allowCandidateStillThere(' + JSON.stringify(sig) + ')'
                   ));
                 } catch (e) { return false; }
               };
@@ -340,7 +374,7 @@ class Daemon {
                     await conn.cdp.clickAt(cand.x, cand.y);
                   } else if (method === 'dom') {
                     await conn.cdp.evaluate(
-                      'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickAllowCandidateDom && window.__DOUBAO_DADDY__.clickAllowCandidateDom(' + JSON.stringify(sig) + ')'
+                      'window.__DBFLOW__ && window.__DBFLOW__.clickAllowCandidateDom && window.__DBFLOW__.clickAllowCandidateDom(' + JSON.stringify(sig) + ')'
                     );
                   } else {
                     await conn.cdp.pressCtrlEnter();
@@ -354,7 +388,7 @@ class Daemon {
               if (!still) {
                 try {
                   await conn.cdp.evaluate(
-                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAuto(' + JSON.stringify(cand.rule) + ',' + JSON.stringify(cand.text) + ')'
+                    'window.__DBFLOW__ && window.__DBFLOW__.markAuto(' + JSON.stringify(cand.rule) + ',' + JSON.stringify(cand.text) + ')'
                   );
                 } catch (e) { /* 页面可能已经切走，不影响点击 */ }
 
@@ -365,7 +399,7 @@ class Daemon {
                 // 所有方式都点不动：很可能是豆包要求手机端确认（桌面端按钮失效），提示用户
                 try {
                   await conn.cdp.evaluate(
-                    'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAllowFailed && window.__DOUBAO_DADDY__.markAllowFailed(' + JSON.stringify(String(cand.text || '')) + ',' + JSON.stringify(String(cand.label || '')) + ')'
+                    'window.__DBFLOW__ && window.__DBFLOW__.markAllowFailed && window.__DBFLOW__.markAllowFailed(' + JSON.stringify(String(cand.text || '')) + ',' + JSON.stringify(String(cand.label || '')) + ')'
                   );
                 } catch (e) { /* ignore */ }
                 this.audit({ type: 'auto-allow-failed', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, tried: attempts, background: bgPage });
@@ -379,7 +413,7 @@ class Daemon {
           // 增强：异常中断自动续接（UAC 不阻断）
           if (enhance.autoContinue) {
             const cc = await conn.cdp.evaluate(
-              '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
+              '(function(){var a=window.__DBFLOW__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
             );
             if (cc && typeof cc.x === 'number' && typeof cc.y === 'number') {
               const csig = cc.label + '|' + String(cc.text || '').slice(0, 60);
@@ -391,7 +425,7 @@ class Daemon {
                 const contStillThere = async function () {
                   try {
                     return !!(await conn.cdp.evaluate(
-                      'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.continueCandidateStillThere && window.__DOUBAO_DADDY__.continueCandidateStillThere()'
+                      'window.__DBFLOW__ && window.__DBFLOW__.continueCandidateStillThere && window.__DBFLOW__.continueCandidateStillThere()'
                     ));
                   } catch (e) { return false; }
                 };
@@ -405,7 +439,7 @@ class Daemon {
                   try {
                     if (cMethod === 'dom') {
                       await conn.cdp.evaluate(
-                        'window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.clickContinueCandidateDom && window.__DOUBAO_DADDY__.clickContinueCandidateDom()'
+                        'window.__DBFLOW__ && window.__DBFLOW__.clickContinueCandidateDom && window.__DBFLOW__.clickContinueCandidateDom()'
                       );
                     } else {
                       await conn.cdp.clickAt(cc.x, cc.y);
@@ -417,7 +451,7 @@ class Daemon {
                 }
                 if (!cStill) {
                   try {
-                    await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.markAutoContinue(' + JSON.stringify(cc.text) + ')');
+                    await conn.cdp.evaluate('window.__DBFLOW__ && window.__DBFLOW__.markAutoContinue(' + JSON.stringify(cc.text) + ')');
                   } catch (e) { /* ignore */ }
                   store.bumpUsage('autoContinues');
                   this.audit({ type: 'auto-continue', label: cc.label, text: cc.text, page: conn.title, method: cMethod, background: bgCont });
@@ -439,7 +473,7 @@ class Daemon {
               let cf = null;
               try {
                 cf = await conn.cdp.evaluate(
-                  '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.confirmResumeSent?a.confirmResumeSent():null;})()'
+                  '(function(){var a=window.__DBFLOW__;return a&&a.confirmResumeSent?a.confirmResumeSent():null;})()'
                 );
               } catch (e) { /* 页面跳转中，下一轮重试 */ }
               if (cf && !cf.pending) {
@@ -459,7 +493,7 @@ class Daemon {
             // 2) 没有待确认的发送时，再找新候选（发起后立即返回，下一轮确认）
             if (!conn.pendingResume) {
               const rc = await conn.cdp.evaluate(
-                '(function(){var a=window.__DOUBAO_DADDY__;return a&&a.findResumeCandidate?a.findResumeCandidate(' +
+                '(function(){var a=window.__DBFLOW__;return a&&a.findResumeCandidate?a.findResumeCandidate(' +
                   JSON.stringify({ enabled: true, idleSec: rcfg.idleSec || 8, maxPerTask: rcfg.maxPerTask || 3, skipWords: rcfg.skipWords || '' }) + '):null;})()'
               );
               if (rc && rc.skip) {
@@ -475,7 +509,7 @@ class Daemon {
                   let sr = null;
                   try {
                     sr = await conn.cdp.evaluate(
-                      'window.__DOUBAO_DADDY__.sendResumeMessage(' + JSON.stringify(phrase) + ')'
+                      'window.__DBFLOW__.sendResumeMessage(' + JSON.stringify(phrase) + ')'
                     );
                   } catch (e) { /* 页面跳转中，下一轮重试 */ }
                   if (sr && sr.ok) conn.pendingResume = rc;
@@ -495,7 +529,11 @@ class Daemon {
 
       // 页面任务运行状态边沿（关机增强版：页面任务结束 / 新页面任务开始）
       const pageRunningPrev = this.pageRunning;
-      if (sawPageState) this.pageRunning = pageRunningNow;
+      if (sawPageState) {
+        this.pageRunning = pageRunningNow;
+        this.pageRunningCount = pageRunningCount;
+        this.pendingConfirmCount = pendingConfirmCount;
+      }
       if (!pageRunningPrev && this.pageRunning && this.power.shutdownStatus().scheduled) {
         this.power.cancelShutdown();
         this.audit({ type: 'auto-shutdown-cancelled', reason: 'page-task-start' });
@@ -522,8 +560,39 @@ class Daemon {
       // 关机增强版：一次性定时 / 每日定时 / 空闲计时 / waitForIdle 延后执行
       this.checkPowerScenarios();
 
-      // 豆包状态守护（按间隔节流；失败不影响主循环）
-      try { await this.guard.tick(); } catch (e) { /* ignore */ }
+      // v1.9.2：idle 事件（连续空闲 ≥60 秒触发一次）与登录失效巡检（约每 10 秒）
+      try {
+        const busy = this.engine.running.size > 0 || this.pageRunningCount > 0 || this.pendingConfirmCount > 0 || !!this.pageRunning;
+        if (busy) {
+          this._idleSinceTs = 0;
+          this._idleEventFired = false;
+        } else {
+          if (!this._idleSinceTs) this._idleSinceTs = Date.now();
+          if (!this._idleEventFired && Date.now() - this._idleSinceTs >= 60000) {
+            this._idleEventFired = true;
+            this.engine.emitEvent('idle').catch(function () {});
+          }
+        }
+        if (++this._loginCheckTick >= 15) {
+          this._loginCheckTick = 0;
+          const conn = this.primaryConn();
+          if (conn) {
+            conn.cdp.evaluate('(function(){try{var els=document.querySelectorAll("[role=dialog],[class*=login],[class*=Login]");for(var i=0;i<els.length;i++){var t=String(els[i].innerText||"");if(t.length<600&&/(登录已失效|登录状态已失效|登录已过期|登录失效|请重新登录|重新登录|扫码登录)/.test(t))return true;}}catch(e){}return false;})()').then((hit) => {
+              const v = hit === true || hit === 'true';
+              if (v && !this._loginExpired) {
+                this._loginExpired = true;
+                this.audit({ type: 'login-expired', note: '页面出现登录失效/重新登录提示，需人工处理' });
+                this.engine.emitEvent('login-expired').catch(function () {});
+                this.log('[人工介入] 检测到页面登录失效/重新登录提示，已触发 login-expired 事件');
+              } else if (!v) {
+                this._loginExpired = false;
+              }
+            }).catch(function () {});
+          }
+        }
+      } catch (e) { /* 事件检测失败不影响主循环 */ }
+
+      // v1.8.8：豆包守护已移到 tick 开头（见上），确保 CDP 不可达时仍会执行自愈。
 
       if (!this.readyAnnounced) {
         this.readyAnnounced = true;
@@ -559,6 +628,18 @@ class Daemon {
     return await conn.cdp.evaluate(expr);
   }
 
+  /** v1.9.2：自动化 notify 步骤的页面通知（不可用时返回 false，由引擎记录降级） */
+  async notifyUser(text) {
+    const msg = String(text || '').slice(0, 200);
+    if (!msg) return false;
+    try {
+      const r = await this.pageEval('(function(m){try{if(typeof Notification!=="undefined"){var n=null;try{n=new Notification("豆Flow",{body:m});}catch(e){}if(n){setTimeout(function(){try{n.close();}catch(e){}},8000);return true;}}}catch(e){}return false;})(' + JSON.stringify(msg) + ')');
+      return r === true || r === 'true';
+    } catch (e) {
+      return false;
+    }
+  }
+
   async pushTheme() {
     for (const conn of this.conns.values()) {
       if (!conn.injected) continue;
@@ -574,7 +655,7 @@ class Daemon {
       css: buildThemeCss(theme),
       video: wallpaperPayload(theme)
     };
-    await conn.cdp.evaluate('window.__DOUBAO_DADDY__ && window.__DOUBAO_DADDY__.applyTheme(' + JSON.stringify(payload) + ')');
+    await conn.cdp.evaluate('window.__DBFLOW__ && window.__DBFLOW__.applyTheme(' + JSON.stringify(payload) + ')');
   }
 
   /* =================== 账号 =================== */
@@ -635,6 +716,7 @@ class Daemon {
       'try{sessionStorage.clear();var ss=s.session||{};Object.keys(ss).forEach(function(k){sessionStorage.setItem(k,ss[k]);});}catch(e){}' +
       'return true;})()'
     );
+    this.lastAccountName = acc.name; // v1.9.2：自动化变量 {{account}}
     this.audit({ type: 'account-switch', account: acc.name, accountId: acc.id });
     this.log('[账号] 已切换到「' + acc.name + '」，页面即将重载');
     // 3) 重载页面让新登录态生效
@@ -697,7 +779,7 @@ class Daemon {
   /* =================== 会话 =================== */
 
   async syncSessions() {
-    const convs = await this.pageEval('window.__DOUBAO_DADDY__.listConversations()');
+    const convs = await this.pageEval('window.__DBFLOW__.listConversations()');
     const list = Array.isArray(convs) ? convs : [];
     const activeAcc = this.server ? this.server.loadAccounts().find(function (a) { return a.active; }) : null;
     let added = 0;
@@ -722,7 +804,7 @@ class Daemon {
   }
 
   async captureSession(title) {
-    const msgs = await this.pageEval('window.__DOUBAO_DADDY__.getTranscript()');
+    const msgs = await this.pageEval('window.__DBFLOW__.getTranscript()');
     const list = Array.isArray(msgs) ? msgs : [];
     const activeAcc = this.server ? this.server.loadAccounts().find(function (a) { return a.active; }) : null;
     const firstUser = list.find(function (m) { return m.role === 'user'; });
@@ -737,7 +819,7 @@ class Daemon {
   }
 
   async startNewChatWith(text) {
-    return await this.pageEval('window.__DOUBAO_DADDY__.startNewChatWith(' + JSON.stringify(String(text || '')) + ')');
+    return await this.pageEval('window.__DBFLOW__.startNewChatWith(' + JSON.stringify(String(text || '')) + ')');
   }
 
   async forkSession(messages) {
@@ -836,7 +918,9 @@ class Daemon {
     if (this.uacPending) return;
     const db = store.load();
     const p = db.power || {};
-    const active = this.engine.running.size > 0 || !!this.pageRunning;
+    // v1.9：用任务"数量"而非布尔判定忙碌。引擎任务 + 页面运行任务 + 侧边栏待确认任务
+    // 任何一个 > 0 都算忙，避免"两个任务只算一个"和"漏判导致误关机"。
+    const active = this.engine.running.size > 0 || this.pageRunningCount > 0 || this.pendingConfirmCount > 0 || !!this.pageRunning;
     const waitIdle = p.waitForIdle !== false;
     const act = normalizePowerAction(p.action);
 
@@ -885,16 +969,29 @@ class Daemon {
     const idleMin = Number(p.shutdownWhenIdleMinutes);
     if (isFinite(idleMin) && idleMin > 0) {
       if (active) {
+        // v1.9：一旦变忙，空闲计时和"空闲确认"都清零，杜绝漏判导致的误关机
         this.idleSince = null;
+        this._idleConfirmTicks = 0;
       } else {
         if (!this.idleSince) this.idleSince = now;
         if (now - this.idleSince >= idleMin * 60000) {
-          this.idleSince = now; // 重置，避免每个 tick 重复安排
-          this.triggerPower(act, 'idle', now);
+          // v1.9 二次确认：连续若干个 tick 都判定为空闲才真正安排关机。
+          // 页面检测偶发漏判（切会话、渲染卡顿、授权弹窗瞬间）会在后续 tick 被纠正，
+          // 这时 active 变 true 会清空确认计数，从而避免误关机。
+          this._idleConfirmTicks = (this._idleConfirmTicks || 0) + 1;
+          const need = Number(p.idleConfirmTicks) > 0 ? Number(p.idleConfirmTicks) : 6;
+          if (this._idleConfirmTicks >= need) {
+            this.idleSince = null;
+            this._idleConfirmTicks = 0;
+            this.audit({ type: 'auto-shutdown-idle-confirmed', idleMin: idleMin, ticks: need,
+              pageTasks: this.pageRunningCount, pending: this.pendingConfirmCount });
+            this.triggerPower(act, 'idle', now);
+          }
         }
       }
     } else {
       this.idleSince = null;
+      this._idleConfirmTicks = 0;
     }
   }
 
@@ -906,7 +1003,11 @@ class Daemon {
       mode: r.mode || 'error', code: r.code === undefined ? null : r.code,
       error: String(r.error || '').slice(0, 160)
     });
-    this.log('[电脑] 自动电源命令未成功：' + String(r.error || '未知错误').slice(0, 160));
+    let hint = '';
+    // v1.8.7：exit 5 = 拒绝访问，历史上是后台进程调 shutdown.exe /t 0（立即关机）被系统所拒。
+    // 当前命令已改 /t 8 规避；若仍出现，给出可操作的排查方向而不是一句笼统失败。
+    if (r.code === 5) hint = '（拒绝访问：多为后台进程立即关机被系统拒绝；请确认已升级到含 /t 8 修复的版本，并检查安全软件/组策略）';
+    this.log('[电脑] 自动电源命令未成功：' + String(r.error || '未知错误').slice(0, 160) + hint);
   }
 
   /**
@@ -934,10 +1035,12 @@ class Daemon {
       ('已执行 ' + (st.lastMode || '') + '，' + Math.round((now - st.lastFiredAt) / 1000) + ' 秒后守护仍在运行')) +
       '（动作=' + (st.lastAction || '') + '，场景=' + (st.lastReason || '') + '）');
 
-    if (this._powerRetryCount < 1 && !st.lastFireForce) {
+    // v1.8.7：旧判断 `!st.lastFireForce` 在 forceShutdown 默认开启时恒为 false，重试成死代码。
+    // 改为按「本轮是否已重试过」判断，确保未生效时真正补一次强制动作。
+    if (this._powerRetryCount < 1) {
       this._powerRetryCount++;
       this.audit({ type: 'auto-shutdown-retry', action: st.lastAction || '', reason: st.lastReason || '', force: true });
-      this.log('[电脑] 自动重试一次：改用 /f 强制关闭阻止关机的应用');
+      this.log('[电脑] 自动重试一次：以 /f 强制关闭阻止关机的应用（退出码 ' + (st.lastFireCode === undefined ? '?' : st.lastFireCode) + '）');
       this.power.fireShutdown({ force: true, action: st.lastAction, reason: st.lastReason, keepSchedule: true });
       this._powerVerifiedFireAt = 0;  // 让重试产生的 fire 再走一次自检
     } else {
@@ -955,6 +1058,22 @@ class Daemon {
   checkDoubaoStatus(force) {
     if (!this.guard) return Promise.resolve(this.doubaoStatus());
     return this.guard.tick(!!force);
+  }
+
+  /** v1.9.1：自愈链路健康自检（mock 演练，不真杀豆包/不影响运行任务），结果记审计 */
+  guardSelfTest() {
+    const self = this;
+    const result = function (r) {
+      self.audit({ type: 'guard-selftest', ok: !!r.ok, launched: r.launched || 0, audit: (r.audit || []).join('/') });
+      return r;
+    };
+    if (DoubaoGuard.selfTest) {
+      return DoubaoGuard.selfTest().then(result).catch(function (e) {
+        const r = { ok: false, error: (e && e.message) ? e.message : String(e), at: Date.now() };
+        return result(r);
+      });
+    }
+    return Promise.resolve(result({ ok: false, error: '当前守护版本不支持自检', at: Date.now() }));
   }
 
   /* =================== UAC 人工介入（v1.8） =================== */
@@ -993,6 +1112,7 @@ class Daemon {
         this.uacPending = true;
         this.uacSince = Date.now();
         this.audit({ type: 'uac-pending', note: '检测到 Windows 管理员授权弹窗（UAC），需人工确认；不会自动点击' });
+        this.engine.emitEvent('uac-pending').catch(function () {});
         this.log('[人工介入] 检测到 Windows 管理员授权弹窗（UAC）：请手动确认；已暂停自动电源动作');
         if (this.power.shutdownStatus().scheduled) {
           this.cancelPowerSchedule('uac-pending');
@@ -1003,6 +1123,7 @@ class Daemon {
         this.uacPending = false;
         this.uacSince = 0;
         this.audit({ type: 'uac-cleared', durationMs: dur });
+        this.engine.emitEvent('uac-cleared').catch(function () {});
         this.log('[人工介入] Windows 管理员授权弹窗已关闭（持续 ' + Math.round(dur / 1000) + ' 秒）');
       }
     } catch (e) {
@@ -1082,7 +1203,7 @@ class Daemon {
         try {
           if (conn.injected) {
             await conn.cdp.evaluate(
-              'window.__DOUBAO_DADDY__ && typeof window.__DOUBAO_DADDY__.teardown === "function" ? window.__DOUBAO_DADDY__.teardown() : null'
+              'window.__DBFLOW__ && typeof window.__DBFLOW__.teardown === "function" ? window.__DBFLOW__.teardown() : null'
             );
             conn.injected = false;
           }

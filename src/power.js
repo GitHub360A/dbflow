@@ -49,8 +49,10 @@ function buildPowerCommand(action, platform, opts) {
   const plat = platform || process.platform;
   const forceArgs = opts.force ? ['/f'] : [];
   if (plat === 'win32') {
-    if (action === 'shutdown') return { cmd: 'shutdown', args: ['/s'].concat(forceArgs, ['/t', '0', '/c', 'DoubaoDaddy: auto power action']) };
-    if (action === 'restart') return { cmd: 'shutdown', args: ['/r'].concat(forceArgs, ['/t', '0', '/c', 'DoubaoDaddy: auto power action']) };
+    // Windows 上从后台守护进程调用 shutdown.exe /t 0（立即关机）会被系统以「拒绝访问」(exit 5) 拒绝；
+    // 带短延时（8 秒）可正常注册关机，同时给用户留出取消窗口。见 v1.8.7。
+    if (action === 'shutdown') return { cmd: 'shutdown', args: ['/s'].concat(forceArgs, ['/t', '8', '/c', 'DBFlow: auto power action']) };
+    if (action === 'restart') return { cmd: 'shutdown', args: ['/r'].concat(forceArgs, ['/t', '8', '/c', 'DBFlow: auto power action']) };
     if (action === 'sleep') {
       // 用 PowerShell Application.SetSuspendState('Suspend')：避免 rundll32 powrprof 在开启休眠的机器上变成休眠
       return { cmd: 'powershell.exe', args: ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)"] };
@@ -286,7 +288,7 @@ class Power {
     } else {
       if (hasCmd('systemd-inhibit')) {
         cmd = 'systemd-inhibit';
-        args = ['--what=idle:sleep', '--who=DoubaoDaddy', '--why=AI task running', '--mode=block', 'sleep', 'infinity'];
+        args = ['--what=idle:sleep', '--who=DBFlow', '--why=AI task running', '--mode=block', 'sleep', 'infinity'];
         this.mode = 'systemd-inhibit';
       }
     }
