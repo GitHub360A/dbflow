@@ -63,16 +63,16 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   ok('VBS 循环看护 + Enable 立即生效可见反馈 + Disable 干净退出');
 
   console.log('\n[E] 豆包调试端口的可逆快捷方式设置');
-  assert(shortcutVbs.includes('--remote-debugging-port=9222') && shortcutVbs.includes('InStr(1, args,'), '幂等追加参数');
-  assert(shortcutVbs.includes('doubao-shortcut-args.txt') && shortcutVbs.includes('s.Arguments = oldArgs'), '备份原参数并可还原');
+  assert(shortcutVbs.includes('Launch-Doubao.vbs') && shortcutVbs.includes('s.TargetPath ='), '桌面快捷方式接入直达启动器（v1.10.7 起）');
+  assert(shortcutVbs.includes('doubao-shortcut-orig.txt') && shortcutVbs.includes('s.Arguments = oldArgs'), '备份原目标/参数/工作目录并可还原');
   assert(shortcutVbs.includes('ChrW(&H8C46) & ChrW(&H5305)'), '中文快捷方式名用 ChrW 匹配，避免编码问题');
   assert(!shortcutVbs.includes('taskkill') && !shortcutVbs.includes('runas'), '不杀进程、不提权');
   assert(shortcutCmd.includes('cscript //nologo'), 'cmd 静默调用');
   assert(enable.includes('Set-Doubao-Debug-Shortcut.cmd" enable') && disable.includes('Set-Doubao-Debug-Shortcut.cmd" disable'), '启用/停用联动');
-  ok('桌面快捷方式参数可逆设置，Enable 自动带端口、Disable 自动还原');
+  ok('桌面快捷方式可逆接入启动器，Enable 自动带端口、Disable 自动还原');
 
   console.log('\n[F] 打包与红线');
-  ['DBFlow-Companion.vbs', 'Set-Doubao-Debug-Shortcut.cmd', 'Set-Doubao-Debug-Shortcut.vbs'].forEach(function (f) {
+  ['DBFlow-Companion.vbs', 'Set-Doubao-Debug-Shortcut.cmd', 'Set-Doubao-Debug-Shortcut.vbs', 'Launch-Doubao.vbs'].forEach(function (f) {
     assert(build.includes('cp scripts/' + f), '随包发布 ' + f);
   });
   ['WriteProcessMemory', 'CreateRemoteThread', 'AdjustTokenPrivileges', 'runas'].forEach(function (k) {

@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.7 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **绝不关闭运行中的豆包**：`cmdStart`（`Start-DBFlow.cmd` / `dbflow start`）在「豆包正在运行但没有调试端口」时不再关闭旧实例重开，改为只常驻本地服务（serve），保护正在进行的豆包任务与宿主客户端；只有豆包完全没运行时才带 `--remote-debugging-port=9222` 拉起，保留「启动豆Flow 拉起豆包」方向。
+- **桌面豆包直启豆Flow**：新增随包 `Launch-Doubao.vbs`，`Set-Doubao-Debug-Shortcut.vbs` 可可逆地把桌面「豆包」快捷方式接入该启动器（备份原 TargetPath / Arguments / WorkingDirectory 到 `logs/doubao-shortcut-orig.txt`，停用一键还原）。点击桌面豆包即先拉起豆Flow 本地服务（`--companion` / serve），再带调试端口启动豆包；若豆包已在运行只激活已有窗口，不杀任何进程，也不依赖后台看护是否存活。
+- **测试**：新增 `test/test-v1107.js` 4 项（版本单一来源、start 不关豆包、启动器引擎编译、隔离桌面 enable/disable 还原演练）；分版本 16 组 131 项、全量端到端 204 项、`check --release` 12 项。
+- **包**：`DBFlow-Portable-1.10.7.zip`（35,682,601 字节，SHA-256 `30aaf6fbe8ef31b9a74080c971329cde0c68fa7c5eb9c9e4f641149f529a298c`）。
+
 ## v1.10.6 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **启动项 VBS 语法修复（根治 18:36 复发）**：`Enable-DBFlow-Companion.cmd` 生成的用户级启动项 VBS 把 `Option Explicit` 写在了 `Const APPDIR = "..."` 之后，VBScript 报 `800A0400 缺少语句`，循环看护从未真正运行；18:36 伴随/守护/看门狗心跳同停后无人补拉，面板再次出现「本地服务未连接：Failed to fetch」。现改为 Enable 第 1 行输出 `Option Explicit`、第 2 行输出 `Const APPDIR`，随包模板 `DBFlow-Companion.vbs` 删除重复声明。

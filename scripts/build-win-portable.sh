@@ -8,7 +8,8 @@
 #   Enable-DBFlow-Companion.cmd       （启用「豆包启动即拉起豆Flow」用户级伴随自启，立即生效）
 #   Disable-DBFlow-Companion.cmd
 #   DBFlow-Companion.vbs              （用户会话级循环看护模板）
-#   Set-Doubao-Debug-Shortcut.cmd/.vbs（给桌面豆包快捷方式可逆地加调试端口）
+#   Set-Doubao-Debug-Shortcut.cmd/.vbs（桌面豆包快捷方式可逆接入 Launch-Doubao.vbs）
+#   Launch-Doubao.vbs                 （桌面豆包入口：先起豆Flow 本地服务，再带 9222 起豆包，绝不关进程）
 #   DBFlow.portable          （便携标记）
 #   DBFlowLauncher.exe       （Go 原生 GUI 启动器，无控制台窗口）
 #   scripts/
@@ -86,6 +87,7 @@ cp scripts/Disable-DBFlow-Companion.cmd "$STAGE/Disable-DBFlow-Companion.cmd"
 cp scripts/DBFlow-Companion.vbs "$STAGE/DBFlow-Companion.vbs"
 cp scripts/Set-Doubao-Debug-Shortcut.cmd "$STAGE/Set-Doubao-Debug-Shortcut.cmd"
 cp scripts/Set-Doubao-Debug-Shortcut.vbs "$STAGE/Set-Doubao-Debug-Shortcut.vbs"
+cp scripts/Launch-Doubao.vbs "$STAGE/Launch-Doubao.vbs"
 printf 'portable\n' > "$STAGE/DBFlow.portable"
 cp "$WORK/DBFlowLauncher.exe" "$STAGE/DBFlowLauncher.exe"
 cp LICENSE "$STAGE/LICENSE"
