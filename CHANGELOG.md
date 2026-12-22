@@ -2,6 +2,15 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.11 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **豆包升级自动适配自检**：首次连接或豆包版本变化（含升级后重启重连）后，守护延迟 6 秒在后台只读运行 `adapt.probeAll`，通过则静默写 `doubao-adapt` 审计与 `[适配] 自动自检通过`；未通过先 20 秒后重试一次，仍未通过才写报告、审计并发出通知中心「豆包升级适配异常」（新增 `notify.events.adapt` 事件类别、审计类型标签与设置页开关）。CLI 启动的守护默认开启，`DD_ADAPT_AUTO=0` 可关闭。
+- **修复守护常驻期间抓不到新版本**：CDP 掉线（豆包重启/升级）时重置 `readyAnnounced`，豆包回来重新走 `[就绪]` 并调用 `checkDoubaoVersion()`，不再出现「守护一直在跑但豆包升级了版本指纹不更新」。
+- **空对话不误报消息节点失效**：`dbflow adapt` 探针新增 `transcriptLen`，新开/空对话（无对话容器或正文为空）时跳过消息节点组并判 `ok`（CLI 显示「当前为空对话（消息节点未校验）」）；只有有正文却 0 个消息节点才判 `missing`，避免桌面快捷方式刚启动就误报。
+- **进展指纹剔除自己注入的分叉按钮**：`pageProgressSig` 先去掉「⑂ 从此分叉」文字再归一计时，按钮异步注入/消失不再让进展指纹抖动。
+- **测试**：新增 `test/test-v11011.js` 7 项；`test-v197.js` 同步 6 类事件；分版本 20 组 153 项、全量端到端 204 项（`.localtest/e2e-v11011-try4.log`）、`check --release` 12 项通过。
+- **包**：`DBFlow-Portable-1.10.11.zip`（35,693,337 字节，SHA-256 `beeb84f7a8ef95c211cb7a03c5eb9e0650666252173df2b731edb196c4a79efe`）。
+
 ## v1.10.10 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **启动路径统一走官方外层启动器**：真机实测发现直接启动 `D:\Program Files\Doubao\app\Doubao.exe` 会绕过官方 launcher，工具会话内出现页面空白与 StorageService 反复拉起；与用户原先验证正常的桌面快捷方式（外层 `Doubao.exe` + `--remote-debugging-port=9222`）保持一致——`src/guard.js` 新增 `preferLauncherPath`，守护自动拉起与 `Launch-Doubao.vbs` 均优先外层启动器，外层缺失才退回内层，审计与日志记录原始路径。

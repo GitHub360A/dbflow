@@ -809,7 +809,7 @@ class ApiServer {
           db.notify.quietEnd = v;
         }
         if (p.events && typeof p.events === 'object') {
-          ['login', 'uac', 'missed', 'power', 'automation'].forEach(function (k) {
+          ['login', 'uac', 'missed', 'power', 'automation', 'adapt'].forEach(function (k) {
             if (typeof p.events[k] === 'boolean') db.notify.events[k] = p.events[k];
           });
         }
