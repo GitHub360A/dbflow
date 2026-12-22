@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.3 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **守护进程掉线根治（常驻监督 + 独立进程名 + 环境清洗）**：① `DBFlowLauncher.exe` 启动守护后常驻监督 `runSupervise`（独立互斥 `DBFlowSupervisor` 与 `logs/supervisor.json` PID 心跳，每 4 秒探测 `/api/health`，连续 2 次不通由 `launchDaemonDetached` 用干净环境重新拉起并等待确认恢复，永不放弃；`--stop-lifecycle` 先写停止标记并等监督退出再停守护）；② 内置运行时改名为 `scripts/runtime/node/dbflow-runtime.exe`（旧包回退 `node.exe`），守护/看门狗经 `process.execPath` 自动跟随，批量结束 `node.exe` 不再误杀；③ 新增 `src/child-env.js` 的 `cleanChildEnv()` 剔除 `NODE_OPTIONS` / `ELECTRON_RUN_AS_NODE` / `NODE_INSPECT*` / `NODE_REPL_*`，`cli.js` / `watchdog.js` / Go `cleanEnv()` 统一清洗；`watchdog.js` 在监督在线时最多让 3 轮（僵死则自己兜底），restart 失败分支按周期节流。
+- **背景**：08:39 守护 26892 与看门狗 9576 在同一波被外部清掉，看门狗 3 次拉起均静默失败、随后自身也消失，此后 4 小时无人恢复（无崩溃审计、无停止日志）；v1.10.1 看门狗与 v1.10.2 保活同属一个 node 进程树，共享失效域。
+- **测试**：新增 `test/test-v1103.js` 6 项全部通过；分版本 12 组 112 项、全量端到端 204 项全部通过；隔离演练验证常驻监督自动拉起与正常停止通知。
+- **包**：`DBFlow-Portable-1.10.3.zip`，35,672,323 字节，SHA-256 `28babef49216ba10ef1828b0d0564b6418c919580ed66f027621722ee27b72bf`。
+
 ## v1.10.2 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **守护进程不掉线加固**：① stdout/stderr 写管道关闭（EPIPE）不再导致连环崩溃——`cli.js` 给两个流挂 `error` 监听吞掉 EPIPE，日志旁路失败不抛出；② 崩溃/未处理拒绝日志改为直接 `fs.appendFileSync` 追加 `launcher.log` 并加一次性守卫（不再用可能已断开的 stdout 写日志），仍记 `daemon-crash` 审计后退出交看门狗恢复；③ 看门狗 10 分钟内重启达上限后不再永久放弃，改为进入 60 秒冷却继续自动恢复；④ 看门狗新增「守护 PID 存活但 `/api/health` 连续 45 秒无响应」的接口卡死判定并重启；⑤ 守护进程每 20 秒检查 `logs/watchdog.json` 的看门狗 PID，缺失/被杀时自动补拉；⑥ 看门狗锁竞争等待最多 12 秒交接、写 `daemonPid` 心跳，拉起新守护成功后继续看守不交棒，消除无人看守空档。

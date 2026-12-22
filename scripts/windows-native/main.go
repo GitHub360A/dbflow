@@ -3,12 +3,14 @@
 // 豆Flow（DBFlow）绿色版原生入口（Windows GUI，无控制台窗口）。
 //
 // 便携版：双击 Start-DBFlow.cmd（或本 exe）即可，
-// 由内置 Node 运行时（scripts/runtime/node/node.exe）在后台拉起守护进程，
-// 本进程只负责：单实例锁 → 启动/复用守护进程 → 探测本地 API 健康 → 失败时弹窗；不驻留。
+// 由内置 Node 运行时（scripts/runtime/node/dbflow-runtime.exe）在后台拉起守护进程。
+// v1.10.3：本进程启动守护后**常驻监督**——独立进程名（不属于 node.exe 清理范围），
+// 每 4 秒探测 /api/health，连续 2 次不通就用干净环境重新拉起守护，永不放弃；
+// 与 node 看门狗形成不同失效域的双保险，避免「守护与看门狗同时被清掉后无人恢复」。
 //
 // 支持：
-//   DBFlowLauncher.exe                           启动（默认）
-//   DBFlowLauncher.exe --stop-lifecycle --app-dir <dir>   停止当前包对应的守护进程
+//   DBFlowLauncher.exe                           启动 + 常驻监督（默认）
+//   DBFlowLauncher.exe --stop-lifecycle --app-dir <dir>   先通知监督退出，再停止守护
 //   DBFlowLauncher.exe --version                 输出版本号
 package main
 
@@ -30,7 +32,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.10.2"
+	launcherVersion = "1.10.3"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -201,10 +203,10 @@ func daemonRunning(data string) bool {
 	return false
 }
 
-func acquireMutex(appDir string) (syscall.Handle, bool) {
+func acquireNamedMutex(kind, appDir string) (syscall.Handle, bool) {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(strings.ToLower(appDir)))
-	name := fmt.Sprintf("Local\\DBFlowLauncher-%08x", h.Sum32())
+	name := fmt.Sprintf("Local\\%s-%08x", kind, h.Sum32())
 	handle, _, lastErr := procCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(utf16Ptr(name))))
 	if handle == 0 {
 		return 0, false
@@ -216,8 +218,48 @@ func acquireMutex(appDir string) (syscall.Handle, bool) {
 	return syscall.Handle(handle), false
 }
 
+func acquireMutex(appDir string) (syscall.Handle, bool) {
+	return acquireNamedMutex("DBFlowLauncher", appDir)
+}
+
+// bundledNode：v1.10.3 起内置运行时改名为 dbflow-runtime.exe，
+// 使外部脚本常见的 `taskkill /IM node.exe` 之类批量清理不会误杀守护与看门狗；
+// 兼容旧包：新文件不存在时回退到 node.exe。
 func bundledNode(appDir string) string {
-	return filepath.Join(appDir, "scripts", "runtime", "node", "node.exe")
+	base := filepath.Join(appDir, "scripts", "runtime", "node")
+	preferred := filepath.Join(base, "dbflow-runtime.exe")
+	if _, err := os.Stat(preferred); err == nil {
+		return preferred
+	}
+	return filepath.Join(base, "node.exe")
+}
+
+// cleanEnv：剔除宿主注入的 Node 调试/启动选项，避免拉起的子进程静默退出。
+func cleanEnv(extra ...string) []string {
+	blocked := func(s string) bool {
+		up := strings.ToUpper(s)
+		for _, k := range []string{"NODE_OPTIONS=", "ELECTRON_RUN_AS_NODE=", "NODE_INSPECT", "NODE_REPL_"} {
+			if strings.HasPrefix(up, k) {
+				return true
+			}
+		}
+		return false
+	}
+	out := make([]string, 0, len(os.Environ())+len(extra))
+	for _, v := range os.Environ() {
+		if !blocked(v) {
+			out = append(out, v)
+		}
+	}
+	return append(out, extra...)
+}
+
+func supervisorStopPath(data string) string {
+	return filepath.Join(data, "logs", "supervisor.stop")
+}
+
+func supervisorInfoPath(data string) string {
+	return filepath.Join(data, "logs", "supervisor.json")
 }
 
 func cliScript(appDir string) string {
@@ -244,7 +286,7 @@ func runStart(appDir, data string) int {
 	node := bundledNode(appDir)
 	script := cliScript(appDir)
 	if _, err := os.Stat(node); err != nil {
-		messageBox("豆Flow", "安装文件不完整：找不到内置 Node 运行时（scripts\\runtime\\node\\node.exe）。请重新解压完整压缩包。", mbOK|mbIconError)
+		messageBox("豆Flow", "安装文件不完整：找不到内置运行时（scripts\\runtime\\node\\dbflow-runtime.exe）。请重新解压完整压缩包。", mbOK|mbIconError)
 		return 4
 	}
 	if _, err := os.Stat(script); err != nil {
@@ -269,7 +311,7 @@ func runStart(appDir, data string) int {
 	logLine(data, "launch appDir=%s dataDir=%s", appDir, data)
 	_, _ = logFile.WriteString("\r\n===== " + time.Now().Format("2006-01-02 15:04:05") + " 豆Flow 启动 =====\r\n")
 
-	env := append(os.Environ(),
+	env := cleanEnv(
 		"DBFLOW_HOME="+data,
 		"DBFLOW_LAUNCHER=1",
 	)
@@ -333,6 +375,106 @@ func runStart(appDir, data string) int {
 	return 4
 }
 
+// launchDaemonDetached：监督者专用，用干净环境、隐藏窗口重新拉起守护（不等待、不弹窗）。
+// 日志句柄直接继承给子进程（不经管道），因此 EPIPE 类管道问题不会重现。
+func launchDaemonDetached(appDir, data string) error {
+	node := bundledNode(appDir)
+	script := cliScript(appDir)
+	if _, err := os.Stat(node); err != nil {
+		return err
+	}
+	if _, err := os.Stat(script); err != nil {
+		return err
+	}
+	ensureDir(filepath.Join(data, "logs"))
+	logPath := filepath.Join(data, "logs", "launcher.log")
+	logFile, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(node, script, "start")
+	cmd.Dir = filepath.Join(appDir, "scripts")
+	cmd.Env = cleanEnv("DBFLOW_HOME="+data, "DBFLOW_LAUNCHER=1", "DBFLOW_LOG_FILE="+logPath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow | createNewProcessGrp,
+	}
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+	if err := cmd.Start(); err != nil {
+		logFile.Close()
+		return err
+	}
+	_ = cmd.Process.Release()
+	logFile.Close()
+	return nil
+}
+
+// runSupervise：常驻监督（v1.10.3）。与 node 看门狗不同进程名、不同失效域，
+// 守护和看门狗被一起清掉时，只有它能把服务拉回来。
+func runSupervise(appDir, data string) int {
+	ensureDir(filepath.Join(data, "logs"))
+	_ = os.Remove(supervisorStopPath(data))
+	handle, already := acquireNamedMutex("DBFlowSupervisor", appDir)
+	if already {
+		return 0
+	}
+	if handle != 0 {
+		defer syscall.CloseHandle(handle)
+	}
+	info := fmt.Sprintf("{\"pid\":%d,\"at\":%d}", os.Getpid(), time.Now().UnixMilli())
+	_ = os.WriteFile(supervisorInfoPath(data), []byte(info), 0o644)
+	defer func() { _ = os.Remove(supervisorInfoPath(data)) }()
+	logLine(data, "supervisor started pid=%d version=%s", os.Getpid(), launcherVersion)
+
+	stopRequested := func() bool {
+		_, err := os.Stat(supervisorStopPath(data))
+		return err == nil
+	}
+	misses := 0
+	restarts := 0
+	for {
+		if stopRequested() {
+			_ = os.Remove(supervisorStopPath(data))
+			logLine(data, "supervisor stopped by request")
+			return 0
+		}
+		if daemonRunning(data) {
+			misses = 0
+		} else {
+			misses++
+			if misses >= 2 {
+				restarts++
+				logLine(data, "[监督] 本地服务连续 %d 次无响应，正在自动拉起守护进程（第 %d 次）", misses, restarts)
+				if err := launchDaemonDetached(appDir, data); err != nil {
+					logLine(data, "[监督] 自动拉起失败：%v", err)
+				}
+				misses = 0
+				for i := 0; i < 40 && !stopRequested(); i++ {
+					time.Sleep(500 * time.Millisecond)
+					if daemonRunning(data) {
+						logLine(data, "[监督] 守护进程已自动恢复")
+						break
+					}
+				}
+			}
+		}
+		time.Sleep(4 * time.Second)
+	}
+}
+
+// notifySupervisorStop：正常停止前先让监督者退出，避免它把「正常停止」误判为掉线又拉起来。
+func notifySupervisorStop(data string) {
+	ensureDir(filepath.Join(data, "logs"))
+	_ = os.WriteFile(supervisorStopPath(data), []byte("stop"), 0o644)
+	for i := 0; i < 40; i++ {
+		if _, err := os.Stat(supervisorInfoPath(data)); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func runStop(appDir, data string) int {
 	node := bundledNode(appDir)
 	script := cliScript(appDir)
@@ -343,6 +485,7 @@ func runStop(appDir, data string) int {
 		return 4
 	}
 	logLine(data, "stop requested appDir=%s", appDir)
+	notifySupervisorStop(data)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(stopTimeoutSecond)*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, node, script, "stop")
@@ -353,6 +496,7 @@ func runStop(appDir, data string) int {
 		CreationFlags: createNoWindow,
 	}
 	out, err := cmd.CombinedOutput()
+	_ = os.Remove(supervisorStopPath(data))
 	logLine(data, "stop result err=%v out=%s", err, strings.TrimSpace(string(out)))
 	if err != nil {
 		return 4
@@ -376,11 +520,12 @@ func main() {
 	}
 	if hasArg("--self-test") {
 		payload := map[string]any{
-			"version":  launcherVersion,
-			"appDir":   appDir,
-			"dataDir":  data,
-			"node":     bundledNode(appDir),
-			"cli":      cliScript(appDir),
+			"version":   launcherVersion,
+			"appDir":    appDir,
+			"dataDir":   data,
+			"node":      bundledNode(appDir),
+			"cli":       cliScript(appDir),
+			"supervise": true,
 		}
 		raw, _ := json.Marshal(payload)
 		fmt.Println(string(raw))
@@ -422,6 +567,9 @@ func main() {
 			os.Exit(0)
 		}
 		break
+	}
+	if code == 0 {
+		code = runSupervise(appDir, data)
 	}
 	os.Exit(code)
 }

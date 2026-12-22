@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
+const { cleanChildEnv } = require('./child-env');
 
 function parseArgs(argv) {
   const out = {};
@@ -147,6 +148,15 @@ async function run() {
   }
   if (!targetPid) { releaseLock(); return; }
 
+  // v1.10.3：Go 常驻监督在线时，优先让它拉起守护（不同失效域、更可靠）；
+  // 最多让 3 轮（约 12 秒），仍未恢复则本看门狗自己拉起，避免监督僵死形成死角。
+  let deferTicks = 0;
+  const supervisorActive = function () {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(logsDir, 'supervisor.json'), 'utf8'));
+      return !!(j && j.pid && pidAlive(j.pid));
+    } catch (e) { return false; }
+  };
   let deadTicks = 0;
   let hangTicks = 0;
   let backoffLogged = false;
@@ -183,6 +193,13 @@ async function run() {
       continue;
     }
     if (dec === 'restart') {
+      if (supervisorActive() && deferTicks < 3) {
+        deferTicks++;
+        writeLog('常驻监督在线，等待其自动拉起守护进程（第 ' + deferTicks + ' 次）');
+        await sleep(interval);
+        continue;
+      }
+      deferTicks = 0;
       backoffLogged = false;
       recent.push(now);
       try { fs.writeFileSync(statePath, JSON.stringify({ restarts: recent })); } catch (e) { /* ignore */ }
@@ -201,7 +218,7 @@ async function run() {
             detached: true,
             windowsHide: true,
             stdio: 'ignore',
-            env: Object.assign({}, process.env, { DBFLOW_HOME: home, DBFLOW_LOG_FILE: logPath })
+            env: cleanChildEnv({ DBFLOW_HOME: home, DBFLOW_LOG_FILE: logPath })
           });
           child.on('error', function (e) { writeLog('自动重启失败：' + String((e && e.message) || e)); });
           child.unref();
@@ -234,6 +251,7 @@ async function run() {
       } else {
         writeLog('连续 3 次自动重启均未成功，稍后继续自动重试（不会放弃）');
       }
+      await sleep(interval); // v1.10.3：重启分支也按周期节流，避免失败时紧密空转
       continue;
     }
     await sleep(interval);
