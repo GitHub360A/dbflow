@@ -19,6 +19,9 @@ dbflow-site/backup/
 # 本机临时验证目录
 .localtest/
 
+# 真机安装目录的历史版本备份（只在 D:\Program Files\DBFlow 运行最新版）
+/install-backups/
+
 # 含线上发布页地址的本机文件（不随公开仓库发布）
 /USER_PREFERENCES.md
 /dbflow-site/version.json

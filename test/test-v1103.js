@@ -17,11 +17,11 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   console.log('\n[A] 版本单一来源（v1.10.3 三处 + 派生）');
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0, '源码版本应一致');
-  assert.strictEqual(pkg.version, '1.10.3', '本轮版本应为 1.10.3');
+  assert(/^\d+\.\d+\.\d+$/.test(pkg.version), '版本号应为 x.y.z（历史回归不绑定固定版本）');
   assert.strictEqual(rows.length, 6, '应校验 6 处');
   const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'version.js'), 'check'], { encoding: 'utf8' });
   assert.strictEqual(cli.status, 0, 'CLI 版本校验应通过');
-  ok('version.js check：6 处源码版本一致，package.json = 1.10.3');
+  ok('version.js check：6 处源码版本一致（当前 ' + pkg.version + '）');
 
   console.log('\n[B] 子进程环境清洗（宿主注入变量不再让拉起的子进程静默退出）');
   const base = {
