@@ -14,13 +14,12 @@ let pass = 0;
 function ok(name) { pass++; console.log('  ✓ ' + name); }
 
 (function () {
-  console.log('\n[A] 版本单一来源（v1.10.4 四处）');
-  assert.strictEqual(pkg.version, '1.10.4');
+  console.log('\n[A] 版本单一来源（四处）');
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
   assert.strictEqual(rows.length, 6);
-  assert(go.includes('launcherVersion = "1.10.4"'));
-  ok('version.js check 6 项通过，package.json / inject.js / main.go 均为 1.10.4');
+  assert(go.includes('launcherVersion = "' + pkg.version + '"'));
+  ok('version.js check 6 项通过，package.json / inject.js / main.go 均为 ' + pkg.version);
 
   console.log('\n[B] 伴随常驻模式（豆包启动即拉起豆Flow）');
   assert(go.includes('func runCompanion(') && go.includes('if hasArg("--companion")'), '应有伴随模式入口');
@@ -47,11 +46,13 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   console.log('\n[D] 用户级伴随自启脚本与打包');
   const enable = fs.readFileSync(path.join(ROOT, 'scripts', 'Enable-DBFlow-Companion.cmd'), 'utf8');
   const disable = fs.readFileSync(path.join(ROOT, 'scripts', 'Disable-DBFlow-Companion.cmd'), 'utf8');
+  const vbs = fs.readFileSync(path.join(ROOT, 'scripts', 'DBFlow-Companion.vbs'), 'utf8');
   assert(enable.includes('Microsoft\\Windows\\Start Menu\\Programs\\Startup'), '写入用户级启动文件夹（普通权限）');
-  assert(enable.includes('%APPDIR%DBFlowLauncher.exe') && enable.includes('--companion'), '自启项拉起伴随模式');
-  assert(enable.includes('CreateObject("WScript.Shell")') && enable.includes(', 0, False'), 'VBS 静默启动、不弹窗、不等待');
+  assert(enable.includes('type "%APPDIR%DBFlow-Companion.vbs"'), '自启项由随包模板生成');
+  assert(vbs.includes('CreateObject("WScript.Shell")') && vbs.includes('--companion'), '模板静默拉起伴随模式');
   assert(disable.includes('--stop-companion') && disable.includes('del /f /q'), '可停用自启并通知伴随退出');
   assert(build.includes('cp scripts/Enable-DBFlow-Companion.cmd') && build.includes('cp scripts/Disable-DBFlow-Companion.cmd'), '两个脚本随包发布');
+  assert(build.includes('cp scripts/DBFlow-Companion.vbs'), '模板随包发布');
   ok('Enable/Disable 伴随自启脚本随包发布（用户级启动文件夹，普通权限）');
 
   console.log('\n[E] 既有双向启动链路回归');

@@ -2,6 +2,16 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.5 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **本地服务与调试端口解耦**：新增 `dbflow serve` 入口，只常驻本地 API 与守护循环，不检查/关闭/重开豆包；守护在 CDP 不可达时降频重试（`[等待] 无法访问调试端口`），豆包带端口后由 `tick()` 自动注入面板。「本地服务未连接：Failed to fetch」不再由豆包启动方式决定。
+- **自动恢复绝不关闭豆包**：常驻监督、伴随、看门狗共用的 `launchDaemonDetached` 由 `start` 改为 `serve`。此前「豆包在跑但没调试端口」时 `start` 会执行「自动关闭旧实例再带端口重开」，可能把用户正在使用的豆包与宿主客户端一起关掉；现在只有用户主动双击 `Start-DBFlow.cmd` 才保留这一显式行为。
+- **用户会话级循环看护**：`DBFlow-Companion.vbs` 模板由 Enable 脚本生成启动项，双击立即启动并保留窗口显示心跳核验；VBS 每 8 秒检查 `logs/companion.json`，超过 25 秒未刷新即补拉 `--companion`，封住「会话派生进程树被整体回收」的缺口。`Disable-DBFlow-Companion.cmd` 写 `companion-guard.stop` 让看护干净退出。
+- **调试端口可逆设置**：`Set-Doubao-Debug-Shortcut.cmd/.vbs` 幂等给桌面豆包快捷方式追加 `--remote-debugging-port=9222`，原参数备份到 `logs/doubao-shortcut-args.txt`，启用联动开启、停用联动还原；普通权限、无 UAC、不改豆包安装包。
+- **背景**：16:10 守护/看门狗/监督/伴随整棵会话派生进程树一起消失，16:13 双击 Enable 只写了「下次登录才运行」的一次性 VBS 且窗口一闪而过，用户重启豆包后 9222 也不通，服务离线无人拉回，页面持续提示本地服务未连接。
+- **测试**：新增 `test/test-v1105.js` 6 项；分版本 14 组 124 项、全量端到端 204 项、`check --release` 12 项。
+- **包**：`DBFlow-Portable-1.10.5.zip`（35,681,924 字节，SHA-256 `d7836124075a6ac29c966b5a89edc38222679ef18dc24f7ce2152ce0791f8a52`）。
+
 ## v1.10.4 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **双向启动与伴随常驻**：新增 `DBFlowLauncher.exe --companion`，独立互斥 `DBFlowCompanion` 与 `logs/companion.json` 心跳，用 Toolhelp32 只读进程快照探测豆包主进程；豆包在、本地接口不健康、常驻监督也不在时，连续 2 次判定后以 20 秒节流调用 `launchDaemonDetached` 拉起守护并写「[伴随] 豆Flow 已自动恢复」，监督在线时让位。只读枚举，不注入进程、不装驱动、不提权。

@@ -1,11 +1,12 @@
-# DBFlow v1.10.4 · 豆Flow
+# DBFlow v1.10.5 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.10.4-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.10.5-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.10.5 本地服务与调试端口解耦**：新增 `dbflow serve`（只常驻本地 API，不检查/关闭/重开豆包，CDP 不可达时守护降频重试、带端口后自动注入）；自动恢复链路（监督/伴随/看门狗）统一改走 `serve`，绝不自动关闭豆包；`Enable-DBFlow-Companion.cmd` 双击立即生效，随包 `DBFlow-Companion.vbs` 是用户会话级循环看护（心跳超过 25 秒未刷新即补拉伴随），并可逆地给桌面豆包快捷方式加 `--remote-debugging-port=9222`。详见 [docs/releases/v1.10.5.md](docs/releases/v1.10.5.md)。
 > **v1.10.4 双向启动与伴随常驻**：`DBFlowLauncher.exe --companion` 用只读进程快照探测豆包主进程，豆包在而本地服务与常驻监督都不在时自动拉起守护（连续 2 次判定、20 秒节流、监督在线让位）；`Enable-DBFlow-Companion.cmd` 写入用户级启动文件夹（普通权限、无弹窗），`Disable-DBFlow-Companion.cmd` 可停用；正常停止写 `companion.pause` 暂停伴随，主动启动一次豆Flow 即解除暂停并补拉伴随。启动豆包即运行豆Flow、启动豆Flow 也会拉起豆包，桌面不再需要豆Flow 快捷方式。详见 [docs/releases/v1.10.4.md](docs/releases/v1.10.4.md)。
 > **v1.10.3 加固**：守护进程掉线根治——① `DBFlowLauncher.exe` 启动后常驻监督（独立互斥与 `logs/supervisor.json` 心跳、每 4 秒探测 `/api/health`、连续 2 次不通即用干净环境重新拉起守护，永不放弃；`Stop-DBFlow.cmd` 先通知监督退出再停守护）；② 内置运行时改名为 `dbflow-runtime.exe`，`taskkill /IM node.exe` 类批量清理不再误杀守护与看门狗；③ 新增 `src/child-env.js` 清洗 `NODE_OPTIONS` / `ELECTRON_RUN_AS_NODE` 等注入变量，守护与看门狗拉起子进程都经过它，看门狗识别常驻监督在线时让位并加重启节流。详见 [docs/releases/v1.10.3.md](docs/releases/v1.10.3.md)。
 > **v1.10.2 加固**：守护进程「不掉线」加固——stdout/stderr 写管道关闭（EPIPE）不再引发连环崩溃（挂 error 监听吞错，崩溃/异常日志改为直接同步追加 `launcher.log` 且只记录一次）；看门狗重启达上限后改为 60 秒冷却继续自动恢复（永不放弃），并新增「守护进程存活但 `/api/health` 连续 45 秒无响应」的接口卡死判定；守护进程每 20 秒检查看门狗锁 PID，看门狗缺失/被误杀立即补拉；看门狗锁竞争等待交接并写 `daemonPid` 心跳，拉起新守护成功后继续看守不交棒，消除无人看守空档。详见 [docs/releases/v1.10.2.md](docs/releases/v1.10.2.md)。
@@ -77,8 +78,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.10.4（`release/DBFlow-Portable-1.10.4.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.4 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.10.5（`release/DBFlow-Portable-1.10.5.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.5 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -117,10 +118,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-1.10.4.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-1.10.5.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.10.4.zip 解压后：
+DBFlow-Portable-1.10.5.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -248,6 +249,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v1105.js            # v1.10.5 本地服务解耦：serve 入口 / 自动恢复不强关豆包 / 用户会话级循环看护 / 可逆快捷方式（6 项）
 node test/test-v1104.js            # v1.10.4 双向启动：版本一致 / Go 伴随模式 / 只读进程枚举红线 / 用户级自启脚本与打包 / 既有双向链路回归 / 备份目录约定（6 项）
 node test/test-v1103.js            # v1.10.3 进程保活：版本一致 / 子进程环境清洗 / cli 与 watchdog 两处 spawn 清洗 / 看门狗与常驻监督协同和节流 / Go 常驻监督与正常停止通知 / 运行时改名与打包一致（6 项）
 node test/test-v110.js             # v1.10.0/v1.10.1 版本单一来源 / 停更自愈防误触发 / 自适应轮询 / 事件驱动增强 / 悬浮球拖动 / 小时级计时识别 / 看门狗 / 守护不掉线加固 / 关闭日志（9 项）
@@ -386,6 +388,7 @@ dbflow/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
 │   ├── run-mock-test.js        本机全功能端到端（204 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── test-v1105.js          本地服务解耦 / 用户会话级循环看护
 │   ├── test-v1104.js          双向启动 / 伴随常驻 / 用户级自启 / 备份目录约定
 │   ├── test-v1103.js          常驻监督 / 内置运行时独立进程名 / 子进程环境清洗 / 看门狗协同与节流
 │   ├── test-v110.js            版本单一来源 / 停更自愈防误触发 / 自适应轮询 / 事件驱动增强 / 悬浮球拖动与位置记忆 / 小时级计时识别 / 看门狗与守护不掉线加固回归
@@ -414,7 +417,7 @@ dbflow/
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.10.4.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.10.5.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
