@@ -81,6 +81,7 @@ function printHelp() {
     '  dbflow start                 启动豆Flow：自动带起豆包（带调试端口）+ 守护进程',
     '  dbflow stop                  停止后台守护进程（豆包客户端保持运行）',
     '  dbflow attach                连接已带调试端口运行的豆包',
+    '  dbflow serve                 只常驻本地服务（不重启/不关闭豆包，CDP 恢复后自动注入）',
     '  dbflow status                查看注入面板的免打扰状态',
     '  dbflow set <规则> <on|off>   远程开关规则（需守护进程在跑）',
     '  dbflow doctor                环境体检（找客户端 / 查端口 / 看进程）',
@@ -368,6 +369,22 @@ async function cmdAttach(port, flags) {
   return runDaemon(port, flags);
 }
 
+/**
+ * v1.10.5：只常驻本地 API 与守护循环，绝不检查/关闭/重开豆包进程。
+ * CDP 不可达时守护会降频重试（daemon.tick 已有自愈），豆包带调试端口起来后自动注入面板；
+ * 因此「本地服务未连接：Failed to fetch」不再依赖豆包的启动方式。
+ * 自动恢复链路（常驻监督 / 伴随 / 看门狗）一律走这个入口。
+ */
+async function cmdServe(port, flags) {
+  const cur = await currentDaemonInfo();
+  if (cur) {
+    console.log('豆Flow 本地服务已在运行（端口 ' + cur.port + '），无需重复拉起。');
+    return;
+  }
+  console.log('豆Flow v' + VERSION + ' 本地服务常驻模式（不触碰豆包进程）');
+  return runDaemon(port, flags);
+}
+
 async function cmdStop() {
   const info = store.daemonInfo();
   const token = store.token();
@@ -555,6 +572,7 @@ function main(argv) {
   if (cmd === 'start') return cmdStart(port, flags);
   if (cmd === 'stop') return cmdStop();
   if (cmd === 'attach') return cmdAttach(port, flags);
+  if (cmd === 'serve') return cmdServe(port, flags);
   if (cmd === 'status') return cmdStatus(port, flags);
   if (cmd === 'set') return cmdSet(port, flags, parsed._.slice(1));
 

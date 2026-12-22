@@ -5,8 +5,10 @@
 # 结构（对齐 WorkDaddy 便携版，解压即用、无需安装）：
 #   Start-DBFlow.cmd
 #   Stop-DBFlow.cmd
-#   Enable-DBFlow-Companion.cmd       （启用「豆包启动即拉起豆Flow」用户级伴随自启）
+#   Enable-DBFlow-Companion.cmd       （启用「豆包启动即拉起豆Flow」用户级伴随自启，立即生效）
 #   Disable-DBFlow-Companion.cmd
+#   DBFlow-Companion.vbs              （用户会话级循环看护模板）
+#   Set-Doubao-Debug-Shortcut.cmd/.vbs（给桌面豆包快捷方式可逆地加调试端口）
 #   DBFlow.portable          （便携标记）
 #   DBFlowLauncher.exe       （Go 原生 GUI 启动器，无控制台窗口）
 #   scripts/
@@ -81,6 +83,9 @@ cp scripts/Start-DBFlow.cmd "$STAGE/Start-DBFlow.cmd"
 cp scripts/Stop-DBFlow.cmd "$STAGE/Stop-DBFlow.cmd"
 cp scripts/Enable-DBFlow-Companion.cmd "$STAGE/Enable-DBFlow-Companion.cmd"
 cp scripts/Disable-DBFlow-Companion.cmd "$STAGE/Disable-DBFlow-Companion.cmd"
+cp scripts/DBFlow-Companion.vbs "$STAGE/DBFlow-Companion.vbs"
+cp scripts/Set-Doubao-Debug-Shortcut.cmd "$STAGE/Set-Doubao-Debug-Shortcut.cmd"
+cp scripts/Set-Doubao-Debug-Shortcut.vbs "$STAGE/Set-Doubao-Debug-Shortcut.vbs"
 printf 'portable\n' > "$STAGE/DBFlow.portable"
 cp "$WORK/DBFlowLauncher.exe" "$STAGE/DBFlowLauncher.exe"
 cp LICENSE "$STAGE/LICENSE"

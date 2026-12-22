@@ -36,7 +36,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.10.4"
+	launcherVersion = "1.10.5"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -384,7 +384,8 @@ func runStart(appDir, data string) int {
 	return 4
 }
 
-// launchDaemonDetached：监督者专用，用干净环境、隐藏窗口重新拉起守护（不等待、不弹窗）。
+// launchDaemonDetached：监督/伴随专用，用干净环境、隐藏窗口重新拉起守护（不等待、不弹窗）。
+// v1.10.5：入口改为 serve —— 只常驻本地 API，绝不关闭或重开豆包；CDP 恢复后守护自动注入。
 // 日志句柄直接继承给子进程（不经管道），因此 EPIPE 类管道问题不会重现。
 func launchDaemonDetached(appDir, data string) error {
 	node := bundledNode(appDir)
@@ -401,7 +402,7 @@ func launchDaemonDetached(appDir, data string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(node, script, "start")
+	cmd := exec.Command(node, script, "serve")
 	cmd.Dir = filepath.Join(appDir, "scripts")
 	cmd.Env = cleanEnv("DBFLOW_HOME="+data, "DBFLOW_LAUNCHER=1", "DBFLOW_LOG_FILE="+logPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
