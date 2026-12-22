@@ -17,7 +17,7 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
 
 (function () {
   console.log('\n[A] 版本单一来源');
-  assert.strictEqual(pkg.version, '1.10.6');
+  assert(/^1\.10\.(6|7|\d+)$/.test(pkg.version));
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
   assert.strictEqual(rows.length, 6);

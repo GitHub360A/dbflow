@@ -78,7 +78,7 @@ function printHelp() {
     '豆Flow（DBFlow）v' + VERSION + ' — 豆包桌面端自动化控制台 · 授权弹窗免打扰',
     '',
     '用法:',
-    '  dbflow start                 启动豆Flow：自动带起豆包（带调试端口）+ 守护进程',
+    '  dbflow start                 启动豆Flow：豆包未运行时带调试端口拉起豆包；豆包已在运行则只常驻本地服务（绝不关闭豆包）',
     '  dbflow stop                  停止后台守护进程（豆包客户端保持运行）',
     '  dbflow attach                连接已带调试端口运行的豆包',
     '  dbflow serve                 只常驻本地服务（不重启/不关闭豆包，CDP 恢复后自动注入）',
@@ -287,28 +287,15 @@ async function cmdStart(port, flags) {
     return;
   }
 
-  // 隐藏窗口/受限环境下同步 tasklist 可能超时误判「未运行」；改用异步检测，
-  // 无法确认（null）时也尝试温和关闭旧实例，避免新实例被 Electron 单实例锁拦下导致端口超时。
+  // v1.10.7：绝不自动关闭正在运行的豆包（保护用户正在进行的任务与宿主客户端）。
+  // 豆包在跑但没有调试端口时只常驻本地 API（serve），待用户从带 9222 的入口重开后自动注入；
+  // 只有豆包完全没运行时，start 才带调试端口拉起（「启动豆Flow 拉起豆包」方向）。
   const running = await isProcessRunningAsync();
   if (running !== false) {
-    if (flags['no-restart']) {
-      console.error('✗ 豆包正在运行（或无法确认已退出），但调试端口 ' + port + ' 没有开启。');
-      console.error('  已指定 --no-restart，不自动重启；请先手动退出豆包再运行 start。');
-      process.exitCode = 10;
-      return;
-    }
-    if (running === true) console.log('检测到豆包已在运行，但没有调试端口。');
-    else console.log('无法确认豆包进程状态，尝试关闭可能存在的旧实例…');
-    console.log('正在自动关闭旧实例（先温和退出，必要时强制）…');
-    const res = await closeApp({ aliasName: process.env.DOUBAO_CLOSE_ALIAS || '' });
-    if (!res.ok) {
-      console.error('✗ ' + (res.reason || '无法关闭旧豆包进程'));
-      console.error('  请从托盘/菜单手动退出豆包后重试，或用 --app 指定正确路径。');
-      process.exitCode = 10;
-      return;
-    }
-    if (res.killed > 0) console.log('✓ 旧实例已关闭（' + res.killed + ' 个进程' + (res.usedForce ? '，使用强制退出' : '') + '）');
-    await sleep(400);
+    console.log('检测到豆包已在运行，但没有调试端口 ' + port + '。');
+    console.log('为保护正在进行的任务，绝不关闭或重开豆包；只常驻本地服务（serve）。');
+    console.log('需要面板时，请从桌面「豆包」快捷方式重开豆包（已带 --remote-debugging-port=' + port + '）。');
+    return cmdServe(port, flags);
   }
 
   console.log('拉起豆包: ' + appPath);
