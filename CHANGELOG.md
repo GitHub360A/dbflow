@@ -2,7 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
-## v1.10.9 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+## v1.10.10 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **启动路径统一走官方外层启动器**：真机实测发现直接启动 `D:\Program Files\Doubao\app\Doubao.exe` 会绕过官方 launcher，工具会话内出现页面空白与 StorageService 反复拉起；与用户原先验证正常的桌面快捷方式（外层 `Doubao.exe` + `--remote-debugging-port=9222`）保持一致——`src/guard.js` 新增 `preferLauncherPath`，守护自动拉起与 `Launch-Doubao.vbs` 均优先外层启动器，外层缺失才退回内层，审计与日志记录原始路径。
+- **适配自检降噪（空白页/未响应页）**：`dbflow adapt` 探测补齐 `readyState/htmlLen/bodyLen`，空白或未渲染完成判为 `blank`，未响应页单列 `unresponsive`，只给「稍后重试或从桌面豆包快捷方式重开豆包」建议，不再误导用户去改 `src/inject.js`。
+- **测试**：新增 `test/test-v11010.js` 3 项；分版本 19 组 146 项、全量端到端 204 项、`check --release` 12 项。
+- **包**：`DBFlow-Portable-1.10.10.zip`（35,691,230 字节，SHA-256 `4431b11eb063b6b3aa7c617187a6ced3cc67d4fe7c65b0fb8c5be3b3286e68d1`）。
+
 
 - **豆包版本升级应对机制**：新增只读适配自检模块 `src/adapt.js` 与 `dbflow adapt` 命令（一键入口 `Check-Doubao-Adapt.cmd`），探测 CDP 版本、面板注入与 7 组 DOM 选择器，分级输出核心命中与可执行建议并落盘 `logs/adapt-report.json`；后台页跳过评分，发送/停止/待确认/进行中指示按状态观测不误报。守护注入成功时自动记录 `Browser` 版本指纹，版本变化写 `audit/doubao-version.jsonl` 与 `[适配]` 日志。
 - **升级手册**：新增 `docs/DOUBAO-UPGRADE-PLAYBOOK.md`（升级后三步 SOP、选择器失效映射、真机升级与红线），纳入发布包；已在豆包 147.0.7727.149（Chromium 147）真机只读核验 `dbflow adapt` = `ok`。

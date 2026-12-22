@@ -81,6 +81,9 @@ const PROBE_EXPR = `(function(){
   return {
     href: location.href.slice(0, 160),
     ua: navigator.userAgent.slice(0, 160),
+    ready: document.readyState,
+    htmlLen: (document.documentElement && document.documentElement.outerHTML || '').length,
+    bodyLen: (document.body && document.body.innerText || '').length,
     host: !!host,
     dbflow: !!(window.__DBFLOW__ && window.__DBFLOW__.version),
     dbflowVersion: window.__DBFLOW__ ? window.__DBFLOW__.version : null,
@@ -123,9 +126,13 @@ function scorePage(probe) {
   }
   const injected = !!(probe && probe.host && probe.dbflow);
   if (!injected) missingCore++;
-  const level = missingCore > 0 || !injected ? 'missing' : 'ok';
+  // 页面空白 / 尚未渲染完成 / 无正文：不能据此判定选择器失效（常见于刚启动、仍在加载或渲染异常）
+  const blank = !probe || probe.ready !== 'complete' || !(Number(probe.htmlLen) > 50) || Number(probe.bodyLen || 0) === 0;
+  if (blank) notes.push('页面空白或尚未渲染完成');
+  const level = blank ? 'blank' : ((missingCore > 0 || !injected) ? 'missing' : 'ok');
   return {
     level: level,
+    blank: blank,
     injected: injected,
     dbflowVersion: (probe && probe.dbflowVersion) || null,
     dbflowApi: (probe && probe.dbflowApi) || [],
@@ -148,12 +155,18 @@ function buildSummary(report) {
   const scored = pages.filter(p => p.score);
   const advice = [];
   const skipped = (report.pages || []).filter(p => p.skipped).length;
+  const unresponsive = (report.pages || []).filter(p => p.error).length;
+  const blank = scored.filter(p => p.score.blank).length;
   if (!report.cdpOk) {
     advice.push('CDP 端口不可连接：请从桌面「豆包」快捷方式重开豆包（Launch-Doubao.vbs 会带 --remote-debugging-port=9222）。');
+  } else if (scored.length === 0 && unresponsive > 0) {
+    advice.push('对话页没有响应 CDP 探测（可能仍在加载或渲染异常）：稍等后重试；若持续，请从桌面「豆包」快捷方式重开豆包。');
   } else if (scored.length === 0) {
     advice.push(skipped ? '当前只有后台页，没有打开的对话页；打开一个豆包对话后再复测。' : '没有可探测的豆包页面，先打开一个对话页再复测。');
+  } else if (blank === scored.length) {
+    advice.push('对话页为空白或尚未渲染完成：稍等后重试；若持续空白，请从桌面「豆包」快捷方式重开豆包。');
   }
-  const bad = scored.filter(p => p.score.level !== 'ok');
+  const bad = scored.filter(p => p.score.level === 'missing' && !p.score.blank);
   if (bad.length) {
     const keys = new Set();
     bad.forEach(p => p.score.checks.filter(c => !c.ok && !c.optional).forEach(c => keys.add(c.key)));
@@ -165,9 +178,10 @@ function buildSummary(report) {
   }
   const versions = new Set(scored.map(p => p.score.dbflowVersion).filter(Boolean));
   if (versions.size > 1) advice.push('页面面板版本不一致（' + Array.from(versions).join(', ') + '）：重启豆Flow 守护以统一注入。');
-  const level = (!report.cdpOk || scored.length === 0 || bad.length) ? 'missing' : 'ok';
+  const goodPages = scored.filter(p => p.score.level === 'ok').length;
+  const level = (report.cdpOk && goodPages > 0 && bad.length === 0) ? 'ok' : 'missing';
   return { level: level, pages: scored.length, okPages: scored.filter(p => p.score.level === 'ok').length,
-    skippedBackground: skipped, advice: advice };
+    skippedBackground: skipped, unresponsive: unresponsive, blank: blank, advice: advice };
 }
 
 async function fetchJson(url, timeoutMs) {
