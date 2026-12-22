@@ -1,13 +1,14 @@
-# DBFlow v1.10.8 · 豆Flow
+# DBFlow v1.10.9 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.10.8-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.10.9-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.10.9 豆包版本升级应对**：守护注入自动记录豆包 CDP 版本指纹到 `audit/doubao-version.jsonl`；升级后运行 `dbflow adapt` 或双击 `Check-Doubao-Adapt.cmd` 只读核验核心 DOM/面板注入并输出 `logs/adapt-report.json` 与处置建议，SOP 见 [docs/DOUBAO-UPGRADE-PLAYBOOK.md](docs/DOUBAO-UPGRADE-PLAYBOOK.md)。
 > **v1.10.8 自动追问收口放宽 + 适配新版豆包**：现场硬件阻塞只认「明确物理动作 + 阻塞语境」，新增否定/引用豁免与误判自动解锁；任务进度卡片穿透到上一条实质回复，结尾语境分诊避免长回复误杀。已在豆包 147.0.7727.149（Chromium 147）真机只读核验 DOM 适配。详见 [docs/releases/v1.10.8.md](docs/releases/v1.10.8.md)。
-> **v1.10.8 绝不关闭运行中的豆包 + 桌面豆包直启豆Flow**：`Start-DBFlow.cmd` / `dbflow start` 在豆包已在运行但无调试端口时只常驻本地服务（serve），绝不关闭或重开豆包，保护正在进行的任务；桌面「豆包」快捷方式通过可逆的 `Launch-Doubao.vbs` 先拉起豆Flow 本地服务再带 `--remote-debugging-port=9222` 启动豆包，不依赖后台看护进程是否存在。详见 [docs/releases/v1.10.7.md](docs/releases/v1.10.7.md)。
+> **v1.10.7 绝不关闭运行中的豆包 + 桌面豆包直启豆Flow**：`Start-DBFlow.cmd` / `dbflow start` 在豆包已在运行但无调试端口时只常驻本地服务（serve），绝不关闭或重开豆包，保护正在进行的任务；桌面「豆包」快捷方式通过可逆的 `Launch-Doubao.vbs` 先拉起豆Flow 本地服务再带 `--remote-debugging-port=9222` 启动豆包，不依赖后台看护进程是否存在。详见 [docs/releases/v1.10.7.md](docs/releases/v1.10.7.md)。
 > **v1.10.6 启动项 VBS 语法修复**：修复 `Enable-DBFlow-Companion.cmd` 生成的启动项 VBS 中 `Option Explicit` 出现在 `Const APPDIR` 之后导致的 VBScript 编译错误（800A0400 缺少语句）——该错误让用户会话级循环看护完全没有启动，是「本地服务未连接：Failed to fetch」在 18:36 再次复发的直接原因。现由 Enable 在首行写 `Option Explicit`、模板不再重复声明，并新增 `test/test-v1106.js` 用 VBScript 引擎真实编译校验。详见 [docs/releases/v1.10.6.md](docs/releases/v1.10.6.md)。
 > **v1.10.5 本地服务与调试端口解耦**：新增 `dbflow serve`（只常驻本地 API，不检查/关闭/重开豆包，CDP 不可达时守护降频重试、带端口后自动注入）；自动恢复链路（监督/伴随/看门狗）统一改走 `serve`，绝不自动关闭豆包；`Enable-DBFlow-Companion.cmd` 双击立即生效，随包 `DBFlow-Companion.vbs` 是用户会话级循环看护（心跳超过 25 秒未刷新即补拉伴随），并可逆地给桌面豆包快捷方式加 `--remote-debugging-port=9222`。详见 [docs/releases/v1.10.5.md](docs/releases/v1.10.5.md)。
 > **v1.10.4 双向启动与伴随常驻**：`DBFlowLauncher.exe --companion` 用只读进程快照探测豆包主进程，豆包在而本地服务与常驻监督都不在时自动拉起守护（连续 2 次判定、20 秒节流、监督在线让位）；`Enable-DBFlow-Companion.cmd` 写入用户级启动文件夹（普通权限、无弹窗），`Disable-DBFlow-Companion.cmd` 可停用；正常停止写 `companion.pause` 暂停伴随，主动启动一次豆Flow 即解除暂停并补拉伴随。启动豆包即运行豆Flow、启动豆Flow 也会拉起豆包，桌面不再需要豆Flow 快捷方式。详见 [docs/releases/v1.10.4.md](docs/releases/v1.10.4.md)。
@@ -81,8 +82,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.10.8（`release/DBFlow-Portable-1.10.8.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.8 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.10.9（`release/DBFlow-Portable-1.10.9.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.9 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -121,10 +122,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-1.10.8.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-1.10.9.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.10.8.zip 解压后：
+DBFlow-Portable-1.10.9.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -252,7 +253,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
-node test/test-v1108.js            # v1.10.8 不关豆包与桌面豆包直启启动器（4 项）
+node test/test-v1109.js            # v1.10.9 不关豆包与桌面豆包直启启动器（4 项）
 node test/test-v1106.js            # v1.10.6 启动项 VBS 语法与 cscript 编译校验（3 项）
 node test/test-v1105.js            # v1.10.5 本地服务解耦：serve 入口 / 自动恢复不强关豆包 / 用户会话级循环看护 / 可逆快捷方式（6 项）
 node test/test-v1104.js            # v1.10.4 双向启动：版本一致 / Go 伴随模式 / 只读进程枚举红线 / 用户级自启脚本与打包 / 既有双向链路回归 / 备份目录约定（6 项）
@@ -393,7 +394,7 @@ dbflow/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
 │   ├── run-mock-test.js        本机全功能端到端（204 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
-│   ├── test-v1108.js          不关豆包与桌面豆包直启启动器
+│   ├── test-v1109.js          不关豆包与桌面豆包直启启动器
 │   ├── test-v1106.js          启动项 VBS 语法与编译校验
 │   ├── test-v1105.js          本地服务解耦 / 用户会话级循环看护
 │   ├── test-v1104.js          双向启动 / 伴随常驻 / 用户级自启 / 备份目录约定
@@ -424,7 +425,7 @@ dbflow/
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.10.8.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.10.9.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

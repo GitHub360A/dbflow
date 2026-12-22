@@ -15,6 +15,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { CDP, listTargets, sleep } = require('./cdp');
 const { buildInjectScript, VERSION } = require('./inject');
+const adapt = require('./adapt');
 const store = require('./store');
 const { AutomationEngine } = require('./automation');
 const { ApiServer } = require('./server');
@@ -314,6 +315,7 @@ class Daemon {
     this.apiBase = opts.apiBase || process.env.DBFLOW_API_BASE || ('http://127.0.0.1:' + this.apiPort);
     this.serve = opts.serve !== false;
     this.token = store.token();
+    this._adaptState = { lastBrowser: '', lastAt: 0 };
 
     this.conns = new Map(); // targetId -> { cdp, title, url, injected, lastSig, lastSigAt, lastContSig, lastContAt }
     this.stopped = false;
@@ -886,6 +888,8 @@ class Daemon {
         this.readyAnnounced = true;
         this.downAnnounced = false;
         this.log('[就绪] 已连接调试端口 ' + this.port + '，发现 ' + targets.length + ' 个页面');
+        // v1.10.9：豆包升级后自动记录版本指纹，便于第一时间发现 DOM 适配退化
+        this.checkDoubaoVersion().catch(function () {});
       }
     } catch (e) {
       if (!this.downAnnounced) {
@@ -897,6 +901,27 @@ class Daemon {
       this._pollIdleTicks = Math.min(1000, (this._pollIdleTicks || 0) + 1);
     } finally {
       this.tickBusy = false;
+    }
+  }
+
+  /** 只读读取 CDP /json/version，版本变化写审计；绝不影响主循环或豆包进程 */
+  async checkDoubaoVersion() {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 3000);
+    let browser = '';
+    try {
+      const r = await fetch('http://' + this.cdpHost + ':' + this.port + '/json/version', { signal: ctl.signal });
+      if (r.ok) {
+        const j = await r.json();
+        browser = String(j && j.Browser ? j.Browser : '');
+      }
+    } catch (e) { /* 忽略，下一轮再试 */ }
+    finally { clearTimeout(t); }
+    if (!browser) return;
+    const chromium = adapt.recordDaemonVersion(browser, undefined, this._adaptState);
+    if (chromium) {
+      this.audit({ type: 'doubao-version', browser: browser, chromium: chromium });
+      this.log('[适配] 检测到豆包 CDP 版本 ' + browser + '，可运行 dbflow adapt 做只读适配自检');
     }
   }
 
