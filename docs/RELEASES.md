@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.10.9 | 2026-12-22 | `DBFlow-Portable-1.10.9.zip` | 35,690,323 | `44022c4659a3ef4f3e8a76b6127a17b2b6e24b589f8db42519e027916ad14678` | 豆包升级自适应自检 `dbflow adapt` + 版本指纹审计 + 升级应对手册（[说明](releases/v1.10.9.md)） |
 | v1.10.8 | 2026-12-22 | `DBFlow-Portable-1.10.8.zip` | 35,683,697 | `bf5f983ffb45af217967fbf91ec8848e69a398ff79e56b991688fe10a1681ecd` | 自动追问收口放宽 + 进度卡片穿透 + 新版豆包 147 适配核验（[说明](releases/v1.10.8.md)） |
 | v1.10.7 | 2026-12-22 | `DBFlow-Portable-1.10.7.zip` | 35,682,601 | `30aaf6fbe8ef31b9a74080c971329cde0c68fa7c5eb9c9e4f641149f529a298c` | 绝不关闭运行中的豆包 + 桌面豆包直启豆Flow（start 降级 serve · Launch-Doubao.vbs 可逆接入 · 保护豆包任务）（[说明](releases/v1.10.7.md)） |
 | v1.10.6 | 2026-12-22 | `DBFlow-Portable-1.10.6.zip` | 35,681,938 | `8f9479d83d4da7a7bdc1c6eb675fefd1d6dd7dbcff3cc295caa937d29e47f098` | 启动项 VBS 语法修复（Option Explicit 声明顺序 · cscript 编译校验 · 用户会话级循环看护真正生效）（[说明](releases/v1.10.6.md)） |

@@ -8,6 +8,7 @@ const { findApp, candidateApps, isProcessRunning, isProcessRunningAsync, closeAp
 const { Daemon, AUDIT_DIR } = require('./daemon');
 const store = require('./store');
 const { cleanChildEnv } = require('./child-env');
+const adapt = require('./adapt');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
@@ -85,6 +86,7 @@ function printHelp() {
     '  dbflow status                查看注入面板的免打扰状态',
     '  dbflow set <规则> <on|off>   远程开关规则（需守护进程在跑）',
     '  dbflow doctor                环境体检（找客户端 / 查端口 / 看进程）',
+    '  dbflow adapt                 豆包升级适配自检（只读探测 DOM 命中 / 面板注入 / 输出报告）',
     '',
     '规则名:',
     '  outsideWrite   沙箱外写文件免确认',
@@ -541,6 +543,36 @@ async function cmdDoctor(port, flags) {
   }
 }
 
+async function cmdAdapt(port, flags) {
+  const report = await adapt.probeAll(port);
+  const saved = adapt.saveReport(report);
+  if (flags.json) {
+    console.log(JSON.stringify({ report: report, saved: saved }, null, 2));
+    if (report.summary.level === 'missing') process.exitCode = 2;
+    return;
+  }
+  console.log('豆包版本升级适配自检（只读，不改动页面与进程）');
+  console.log('  CDP 端口 ' + report.cdpPort + ': ' +
+    (report.cdpOk ? '✓ ' + (report.browser && report.browser.raw ? report.browser.raw : '可连接') : '✗ 未开启'));
+  const sum = report.summary || { level: 'missing', pages: 0, okPages: 0, advice: [] };
+  console.log('  探测对话页: ' + sum.pages + ' · 完全通过: ' + sum.okPages +
+    ' · 跳过后台页: ' + (sum.skippedBackground || 0) + ' · 适配等级: ' + sum.level);
+  report.pages.forEach(function (p) {
+    const s = p.score;
+    if (p.skipped) { console.log('  · [' + (p.title || '后台页') + '] 跳过（无聊天 DOM）'); return; }
+    const miss = s ? s.checks.filter(c => !c.ok && !c.optional).map(c => c.label) : [];
+    console.log('  · [' + (p.title || '无标题') + '] ' +
+      (s ? ('注入 ' + (s.dbflowVersion || '否') + ' · 输入框可见 ' + s.visibleComposer +
+        ' · ' + (miss.length ? ('核心未命中 ' + miss.join('/')) : '核心全部命中')) : ('探测失败: ' + p.error)));
+  });
+  if (sum.advice && sum.advice.length) {
+    console.log('  建议:');
+    sum.advice.forEach(function (a) { console.log('    - ' + a); });
+  }
+  if (saved.ok) console.log('  报告: ' + saved.reportFile + (saved.changed ? '（版本/等级变化已写入审计）' : ''));
+  if (sum.level === 'missing') process.exitCode = 2;
+}
+
 function main(argv) {
   const parsed = parseArgs(argv);
   const flags = parsed.flags;
@@ -556,6 +588,7 @@ function main(argv) {
   }
 
   if (cmd === 'doctor') return cmdDoctor(port, flags);
+  if (cmd === 'adapt') return cmdAdapt(port, flags);
   if (cmd === 'start') return cmdStart(port, flags);
   if (cmd === 'stop') return cmdStop();
   if (cmd === 'attach') return cmdAttach(port, flags);
