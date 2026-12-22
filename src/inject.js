@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.10.7';
+const VERSION = '1.10.8';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.10.7';
+  var VERSION = '1.10.8';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -1991,21 +1991,57 @@ function pageSide(cfg) {
   var RESUME_STOP_RE = /(已停止|停止生成|生成已停止|任务已停止|用户中止|已中断|中断了|取消生成|stopped|interrupted|cancelled|canceled)/i;
   var RESUME_PENDING_RE = /(接下来|下一步|下面继续|我继续|继续完成|稍后继续|未完待续|需要我继续|是否继续|要我继续|第一部分|这一节|本节|先做|我将继续|继续处理|继续执行|continue)/i;
   var RESUME_DONE_RE = /(全部完成|已完成全部|已全部完成|任务完成|完成啦|以上就是|总结如下|到此结束|已经全部|all done|completed)/i;
-  // 需真人到现场操作硬件/设备的回复：这类回复发「继续执行」只会让豆包再问一遍，形成死循环。
-  // 覆盖：断电上电、锁屏解锁、WiFi/网络关闭、设备离线/连不上、现场人工干预等。
-  var RESUME_MANUAL_RE = /(断电|上电|拔(掉|下|出)?\s*(电源|数据线|充电线|USB)|插(上|回|入)?\s*(电源|数据线|充电线|USB)|长按\s*(电源|开机|复位|音量)\s*键|按(一下|下)?\s*(电源|开机|复位)\s*键|手动\s*(开机|关机|重启|断电|上电|解锁|插|拔|操作)|(屏幕|手机)\s*(锁|已锁|锁定|锁屏)|锁屏|屏锁|解(开|除)?\s*(屏幕锁|锁屏|手机)|(WiFi|Wi-Fi|无线网|WLAN|网络)\s*(已)?\s*(关闭|断开|未开启|不可用|掉线)|(关闭|打开|开启|连上|连接)\s*(WiFi|Wi-Fi|无线网|WLAN)|(无法|不能|连不上|连接不上|连接不到)\s*(连接)?\s*(设备|手机|ADB|网络)|设备\s*(离线|掉线|未连接|断开|无响应|不可达)|(ADB|设备)\s*(断开|离线|未连接)|到\s*现场|真人|现场\s*(操作|处理|确认)|人工\s*(现场)?\s*(操作|干预|处理|确认)|请\s*(你|先|手动)?\s*(到|去|插|拔|按|解锁|开机|上电|断电|重启|检查)|等你|我等你|再告诉我|好了(之后|以后|再)|完成后\s*(再|告诉)|物理\s*(操作|按键|开关|断电))/i;
-  var RESUME_MANUAL_EN_RE = /(power (off|on|cycle)|unplug|replug|unlock (the )?(phone|screen|device)|screen (is )?locked|wifi (is )?(off|disabled|turned off)|device (offline|disconnected|unreachable)|cannot (connect|reach)|on[- ]?site|manual(ly)? (power|restart|unplug|unlock|intervention))/i;
+  // v1.10.8：只认「明确要求真人做物理/设备操作，且该操作阻塞任务继续」的回复。
+  // 旧版用「真人/断电/锁屏/等你」等孤立词一票否决并锁定整轮，长任务总结、文件名、
+  // 否定句（「不是断电或蓝屏」）都会误伤，导致需要继续执行的任务不再追问。
+  var RESUME_MANUAL_ACTION_RE = /(断电|上电|拔(掉|下|出)?\s*(电源|数据线|充电线|USB|网线)|插(上|回|入)?\s*(电源|数据线|充电线|USB|网线)|长按\s*(电源|开机|复位|音量)\s*键|按(一下|下)?\s*(电源|开机|复位)\s*键|手动\s*(开机|关机|重启|断电|上电|解锁|插拔|操作)|解锁\s*(手机|屏幕|屏锁|设备)|(打开|解开)\s*(手机|屏幕)\s*锁|到\s*现场\s*(操作|处理|确认|断电|上电|重启|检查)|人工\s*(现场)?\s*(操作|干预|处理|确认)|(重启|恢复)\s*(路由器|光猫|设备|手机)|重新\s*(插拔|连接)\s*(电源|数据线|USB|网线)|(开启|打开)\s*(WiFi|Wi-Fi|无线网|WLAN|蓝牙)|重新\s*连接\s*(WiFi|Wi-Fi|设备|ADB)|设备\s*(离线|掉线|未连接|无响应|不可达))/i;
+  var RESUME_MANUAL_BLOCK_RE = /(无法继续|不能继续|才(能|会)继续|再(继续|告诉我|通知我|回复|试)|之后(再|继续)|完成后(再|告诉|通知)|等你(处理|操作|确认|完成后|弄好)|请(你|先|手动|到现场)|需要(你|真人|人工)|必须由|阻塞|卡在|停在这里|连不上|连接不上|连接不到|let me know|then (tell|notify)|so i can continue|unable to continue|can'?t continue|cannot continue)/i;
+  var RESUME_MANUAL_EN_RE = /(power (off|on|cycle)|unplug|replug|hold (the )?(power|reset) button|unlock (the )?(phone|screen|device)|screen is locked|enable (wifi|wi-fi)|on[- ]?site (action|intervention)|manual(ly)? (power|restart|unplug|unlock|intervention))/i;
+  var RESUME_MANUAL_NEG_RE = /(不是|并非|无需|不需要|不用|未发现|排除|没有|非硬件|已经解决|已恢复)/i;
 
   /** 是否属于「等真人现场操作」的回复；custom 为增强页里用户补充的逗号分隔关键词 */
   function isManualHardwareReply(text, custom) {
-    var t = String(text || '');
-    if (RESUME_MANUAL_RE.test(t) || RESUME_MANUAL_EN_RE.test(t)) return true;
+    var raw = String(text || '');
+    // 忽略引号内引用与文件名（如搜索词 "vivo | 未解锁 | 锁屏"、日志文件名）
+    var t = raw.replace(/[「『"“][^」』"”]{0,120}[」』"”]/g, ' ')
+      .replace(/\b[\w\\/.:一-龥-]+\.(md|txt|zip|json|js|csv|log|png|jpg|docx?|xlsx?)\b/gi, ' ');
+    var m = RESUME_MANUAL_ACTION_RE.exec(t);
+    if (m && RESUME_MANUAL_BLOCK_RE.test(t)) {
+      // 动作词附近若是否定语境（「不是断电或蓝屏」），不算现场阻塞
+      var before = t.slice(Math.max(0, m.index - 16), m.index);
+      var after = t.slice(m.index + m[0].length, m.index + m[0].length + 16);
+      if (!RESUME_MANUAL_NEG_RE.test(before) && !RESUME_MANUAL_NEG_RE.test(after)) return true;
+    }
+    if (RESUME_MANUAL_EN_RE.test(t) && RESUME_MANUAL_BLOCK_RE.test(t)) return true;
     var words = String(custom || '').split(/[,，;；\n]/);
     for (var i = 0; i < words.length; i++) {
       var w = words[i].trim();
-      if (w && t.toLowerCase().indexOf(w.toLowerCase()) !== -1) return true;
+      if (w && raw.toLowerCase().indexOf(w.toLowerCase()) !== -1) return true;
     }
     return false;
+  }
+
+  /** 任务进度卡片（「已处理 11 分 53 秒 核对部署相关状态 ⑂ 从此分叉」），不是实质回复正文 */
+  function isProgressCard(m) {
+    if (!m || m.role !== 'assistant') return false;
+    var t = String(m.text || '').replace(/⑂\s*从此分叉/g, '').replace(/\s+/g, ' ').trim();
+    return /^(已处理|共用时|已用时|处理中)\s*\d+\s*(小时|分钟|分|秒|时)/.test(t) && t.length <= 90;
+  }
+
+  /** 穿透进度卡片，取最近一条有正文的助手回复；遇到用户消息则停止（新任务无更早回复） */
+  function lastSubstantiveAssistant(latest) {
+    if (!isProgressCard(latest)) return latest;
+    var nodes = document.querySelectorAll('[data-message-role], .message-item');
+    for (var i = nodes.length - 1; i >= 0; i--) {
+      var n = nodes[i];
+      if (n.closest && n.closest('#dbflow-host')) continue;
+      var role = n.getAttribute('data-message-role') || (n.classList && n.classList.contains('assistant') ? 'assistant' : 'user');
+      if (role !== 'assistant') break;
+      var text = String(n.innerText || n.textContent || '').replace(/⑂\s*从此分叉/g, '').replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      if (!isProgressCard({ role: role, text: text })) return { role: role, text: text };
+    }
+    return null;
   }
   var resumeState = {
     lastRunning: false, activeUntil: 0, fellAt: 0,
@@ -2066,19 +2102,23 @@ function pageSide(cfg) {
     //   返回一次 skip 供守护进程写「等待真人现场操作」审计；之后静默，直到用户发新消息
     //   或新一轮任务运行信号出现才解除锁定。
     var mLatest = lastTranscriptMessage();
+    var mSub = mLatest && mLatest.role === 'assistant' ? lastSubstantiveAssistant(mLatest) : null;
     if (mLatest && mLatest.role === 'user') {
       resumeState.manualBlocked = false;   // 用户自己回复了（例如现场操作完成）
       resumeState.manualSig = '';
-    } else if (mLatest && mLatest.role === 'assistant' && isManualHardwareReply(mLatest.text, cfg.skipWords)) {
+    } else if (mLatest && mLatest.role === 'assistant' && isManualHardwareReply(mSub ? mSub.text : mLatest.text, cfg.skipWords)) {
       var mSig = messageSig(mLatest);
       if (!resumeState.manualBlocked || resumeState.manualSig !== mSig) {
         resumeState.manualBlocked = true;
         resumeState.manualSig = mSig;
-        return { skip: true, reason: 'manual-hardware', text: mLatest.text.slice(0, 160), sig: mSig, sends: resumeState.sends };
+        return { skip: true, reason: 'manual-hardware', text: (mSub ? mSub.text : mLatest.text).slice(0, 160), sig: mSig, sends: resumeState.sends };
       }
       return null;
+    } else if (resumeState.manualBlocked) {
+      // v1.10.8：旧版误判会锁死整轮；新回复已不是现场阻塞时自动解锁
+      resumeState.manualBlocked = false;
+      resumeState.manualSig = '';
     }
-    if (resumeState.manualBlocked) return null;              // 等待真人现场处理期间不追问
 
     if (getComposerText().trim()) return null;                // 用户正在输入
     if (probeAuthDialog()) return null;                       // 有弹窗先交给自动放行
@@ -2086,8 +2126,8 @@ function pageSide(cfg) {
     if (resumeState.sends >= maxPerTask) return null;
     if (now - resumeState.lastSendAt < idleMs * 2) return null;
 
-    var last = lastTranscriptMessage();
-    if (!last || last.role !== 'assistant') return null;      // 最后一条必须是助手回复
+    var last = lastSubstantiveAssistant(lastTranscriptMessage());
+    if (!last || last.role !== 'assistant') return null;      // 最近一条实质回复必须是助手消息
     var sig = messageSig(last);
     if (sig !== resumeState.sig) { resumeState.sig = sig; resumeState.sigSince = now; return null; }
     if (!resumeState.sigSince || now - resumeState.sigSince < idleMs) return null;  // 回复静止一段时间
@@ -2100,7 +2140,7 @@ function pageSide(cfg) {
     else if (now - resumeState.fellAt < 90000 && !RESUME_DONE_RE.test(text)) reason = 'run-ended';
     if (!reason) return null;
     return {
-      reason: reason, text: text.slice(0, 160), tail: text.slice(-160), sig: sig,
+      reason: reason, text: text.slice(0, 160), tail: text.slice(-160), len: text.length, sig: sig,
       sends: resumeState.sends + 1, idleSec: idleMs / 1000
     };
   }
