@@ -160,7 +160,7 @@ function classifyLoginProbe(probe) {
 
 const RESUME_STOP_RE = /(已停止|停止生成|生成已停止|任务已停止|用户中止|已中断|中断了|取消生成|stopped|interrupted|cancelled|canceled)/i;
 const RESUME_DONE_RE = /(全部完成|已完成全部|已全部完成|任务完成|完成啦|以上就是|总结如下|到此结束|已经全部|all done|completed)/i;
-const RESUME_ASK_RE = /(需要我继续|是否需要我|是否继续|要我继续|要不要我|需不需要我|要不要继续|需要继续吗|是否需要继续|你希望我|你可以选择|请告诉我|告诉我你的|确认后我|等你(确认|回复|指示)|你想先|要我先)/;
+const RESUME_ASK_RE = /(需要我继续|是否需要我|是否继续|要我继续|要不要我|需不需要我|要不要继续|需要继续吗|是否需要继续|你希望我|你可以选择|请告诉我(是否|要不要|你希望|接下来|如何|该)|告诉我你的(选择|决定)|确认后我|等你(确认|回复|指示)|你想先|要我先)/;
 const RESUME_CLOSURE_RE = /(如需(要)?(我)?|如果需要(我)?|有问题(随时)?|随时(告诉我|联系我|叫我)|欢迎随时|希望(这|以上|对你)|还有什么(可以|需要)|祝你|祝您)/;
 const RESUME_STRONG_NEXT_RE = /(接下来我(?:还|将|会|要)?(?:继续|再来|接着)|接下来继续|接下来(?:我)?(?:将|会)?继续|下一步(?:我)?(?:将|会)?继续|下面继续|我继续(?:处理|写|做|完成|执行|生成|分析|排查|修复)|继续完成|稍后继续|未完待续|我将继续|继续处理|继续执行|接着做|continue\b)/i;
 const RESUME_WEAK_NEXT_RE = /(接下来|下一步|下面(?:我)?|第一部分|这一节|本节|先做|先处理|首先)/;
@@ -174,18 +174,22 @@ const RESUME_CUT_TAIL_RE = /(?:[，,、：:（(]|…|\.{3,})\s*$/;
  */
 function classifyResumeReply(text, ctx) {
   const t = String(text == null ? '' : text);
-  if (!t.trim()) return { action: 'skip', reason: '', why: 'empty' };
-  if (RESUME_STOP_RE.test(t)) return { action: 'send', reason: 'stopped', why: 'stopped' };
-  if (RESUME_DONE_RE.test(t)) return { action: 'skip', reason: '', why: 'done' };
-  if (RESUME_ASK_RE.test(t)) return { action: 'skip', reason: '', why: 'ask-user' };
   const trimmed = t.trim();
-  if (/[?？]\s*$/.test(trimmed)) return { action: 'skip', reason: '', why: 'ask-user' };
+  if (!trimmed) return { action: 'skip', reason: '', why: 'empty' };
+  // v1.10.8：长回复里常含「如需…/请告诉我…/总结如下」等片段，只有结尾语境才算
+  // 已答完或在反问；明确的「接下来继续」优先，不再被正文中的收尾句一票否决。
+  const tail = ctx && ctx.tail ? String(ctx.tail).trim() : trimmed.slice(-260);
+  const fullLen = ctx && Number.isFinite(Number(ctx.fullLength)) ? Number(ctx.fullLength) : trimmed.length;
+  if (RESUME_STOP_RE.test(t)) return { action: 'send', reason: 'stopped', why: 'stopped' };
+  // 明确反问用户优先于「接下来继续」，避免「需要我继续…吗？」被误发
+  if (RESUME_ASK_RE.test(tail) || /[?？]\s*$/.test(trimmed)) return { action: 'skip', reason: '', why: 'ask-user' };
   if (RESUME_STRONG_NEXT_RE.test(t)) return { action: 'send', reason: 'partial', why: 'next-step' };
-  if (RESUME_CLOSURE_RE.test(t)) return { action: 'skip', reason: '', why: 'closure' };
+  if (RESUME_DONE_RE.test(tail)) return { action: 'skip', reason: '', why: 'done' };
+  if (RESUME_CLOSURE_RE.test(tail)) return { action: 'skip', reason: '', why: 'closure' };
   const openCode = ((t.match(/```/g) || []).length % 2) === 1;
   const openParen = (t.match(/（/g) || []).length > (t.match(/）/g) || []).length;
   if (RESUME_CUT_TAIL_RE.test(trimmed) || openCode || openParen) return { action: 'send', reason: 'cut', why: 'cut-off' };
-  if (ctx && ctx.runEnded && trimmed.length <= 200 && RESUME_WEAK_NEXT_RE.test(t)) return { action: 'send', reason: 'partial', why: 'weak-next-step' };
+  if (ctx && ctx.runEnded && fullLen <= 200 && RESUME_WEAK_NEXT_RE.test(tail)) return { action: 'send', reason: 'partial', why: 'weak-next-step' };
   return { action: 'skip', reason: '', why: 'complete' };
 }
 
@@ -778,7 +782,7 @@ class Daemon {
                 const rsample = (rc.tail && rc.text && rc.tail !== rc.text)
                   ? (String(rc.text) + ' … ' + String(rc.tail))
                   : String(rc.tail || rc.text || '');
-                const cls = classifyResumeReply(rsample, { runEnded: rc.reason !== 'stopped' });
+                const cls = classifyResumeReply(rsample, { runEnded: rc.reason !== 'stopped', tail: String(rc.tail || rc.text || ''), fullLength: rc.len });
                 if (cls.action !== 'send') {
                   if (conn._resumeSkipSig !== rc.sig) {
                     conn._resumeSkipSig = rc.sig;
