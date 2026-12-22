@@ -78,12 +78,19 @@ const PROBE_EXPR = `(function(){
       if (vis(ls[j])) visibleComposer++;
     }
   }
+  // v1.10.11：对话区是否有正文（用于区分「新对话/空会话」与「消息节点选择器失效」）
+  var transcriptLen = -1;
+  try {
+    var sc = document.querySelector('[class*="v_list_scroller"]') || document.querySelector('[data-testid="message-list"]') || document.getElementById('transcript');
+    if (sc) transcriptLen = String(sc.textContent || '').replace(/\\s+/g, '').length;
+  } catch (e) { transcriptLen = -1; }
   return {
     href: location.href.slice(0, 160),
     ua: navigator.userAgent.slice(0, 160),
     ready: document.readyState,
     htmlLen: (document.documentElement && document.documentElement.outerHTML || '').length,
     bodyLen: (document.body && document.body.innerText || '').length,
+    transcriptLen: transcriptLen,
     host: !!host,
     dbflow: !!(window.__DBFLOW__ && window.__DBFLOW__.version),
     dbflowVersion: window.__DBFLOW__ ? window.__DBFLOW__.version : null,
@@ -109,16 +116,22 @@ function scorePage(probe) {
   const checks = [];
   let missingCore = 0;
   const notes = [];
+  // v1.10.11：新对话/空会话本来就没有消息节点（transcriptLen 为 0 或没有对话容器）——此时消息节点未校验，
+  // 不按「选择器失效」处理，避免刚打开豆包空对话就误报 missing；有正文却一个消息节点都没有才算失效。
+  const transcriptLen = probe && probe.transcriptLen !== undefined ? Number(probe.transcriptLen) : NaN;
+  const emptyChat = !Number.isNaN(transcriptLen) && transcriptLen <= 0;
   for (const g of SELECTOR_GROUPS) {
     const list = (probe && probe.groups && probe.groups[g.key]) || [];
     const hits = list.filter(x => Array.isArray(x) && x[1] > 0);
-    const ok = hits.length > 0 && (g.key !== 'composer' || (probe && probe.visibleComposer > 0));
-    if (!ok) {
+    const skipEmpty = g.key === 'messageNodes' && emptyChat && hits.length === 0;
+    const ok = skipEmpty || (hits.length > 0 && (g.key !== 'composer' || (probe && probe.visibleComposer > 0)));
+    if (skipEmpty) notes.push('当前对话暂无消息，消息节点本次未校验');
+    else if (!ok) {
       if (g.optional) notes.push(g.label + ' 当前未出现（按需显示，属正常）');
       else missingCore++;
     }
     checks.push({
-      key: g.key, label: g.label, ok: ok, optional: !!g.optional,
+      key: g.key, label: g.label, ok: ok, optional: !!g.optional, skipped: skipEmpty,
       total: list.length, hit: hits.length,
       visibleComposer: g.key === 'composer' ? ((probe && probe.visibleComposer) || 0) : undefined,
       selectors: list.map(x => ({ selector: x[0], count: x[1] }))
@@ -133,6 +146,7 @@ function scorePage(probe) {
   return {
     level: level,
     blank: blank,
+    emptyChat: emptyChat,
     injected: injected,
     dbflowVersion: (probe && probe.dbflowVersion) || null,
     dbflowApi: (probe && probe.dbflowApi) || [],

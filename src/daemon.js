@@ -316,6 +316,11 @@ class Daemon {
     this.serve = opts.serve !== false;
     this.token = store.token();
     this._adaptState = { lastBrowser: '', lastAt: 0 };
+    // v1.10.11：豆包升级或重连后自动跑一次只读适配自检（仅 cli 启动的守护开启；测试默认关闭避免干扰 mock CDP）
+    this.adaptSelfCheck = opts.adaptSelfCheck === true;
+    this.adaptDelayMs = Number(opts.adaptDelayMs) || 6000;
+    this.adaptRetryMs = Number(opts.adaptRetryMs) || 20000;
+    this._adaptCheck = { running: false, tries: 0, browser: '', timer: null };
 
     this.conns = new Map(); // targetId -> { cdp, title, url, injected, lastSig, lastSigAt, lastContSig, lastContAt }
     this.stopped = false;
@@ -892,6 +897,8 @@ class Daemon {
         this.checkDoubaoVersion().catch(function () {});
       }
     } catch (e) {
+      // v1.10.11：CDP 掉线后重置就绪标记——豆包重启/升级回来时重新走「[就绪]」并复检版本与适配
+      this.readyAnnounced = false;
       if (!this.downAnnounced) {
         this.downAnnounced = true;
         this.log('[等待] 无法访问调试端口 ' + this.port + '：' + e.message);
@@ -922,7 +929,77 @@ class Daemon {
     if (chromium) {
       this.audit({ type: 'doubao-version', browser: browser, chromium: chromium });
       this.log('[适配] 检测到豆包 CDP 版本 ' + browser + '，可运行 dbflow adapt 做只读适配自检');
+      // v1.10.11：首次连接或版本变化（含豆包升级后重连）自动排一次只读适配自检
+      if (this.adaptSelfCheck) this.scheduleAdaptCheck(browser);
     }
+  }
+
+  /** v1.10.11：排一次后台适配自检（延迟等待页面稳定）；同一时间只跑一个 */
+  scheduleAdaptCheck(browser, delayMs) {
+    if (!this.adaptSelfCheck && delayMs === undefined) return false;
+    const st = this._adaptCheck || (this._adaptCheck = { running: false, tries: 0, browser: '', timer: null });
+    if (st.running) return false;
+    st.running = true;
+    st.browser = String(browser || '');
+    if (delayMs === undefined) st.tries = 0;
+    const wait = Number(delayMs) || this.adaptDelayMs;
+    st.timer = setTimeout(() => { this.runAdaptSelfCheck().catch(() => {}); }, wait);
+    if (st.timer && st.timer.unref) st.timer.unref();
+    return true;
+  }
+
+  /** 后台执行只读探针并处理结果；任何异常都不影响主循环 */
+  async runAdaptSelfCheck() {
+    const st = this._adaptCheck;
+    if (!st) return null;
+    try {
+      const report = await adapt.probeAll(this.port);
+      return this.handleAdaptReport(report, st.browser);
+    } catch (e) {
+      st.running = false;
+      this.log('[适配] 自动自检异常：' + (e && e.message ? e.message : e));
+      return null;
+    }
+  }
+
+  /**
+   * 处理适配自检报告：ok 记审计与日志；未通过（页面可能仍在初始化）先延迟重试一次，
+   * 仍不通过则写适配报告 + 审计 + 通知（adapt 事件类别）。返回 { action:'done'|'retry'|'notify', level }。
+   */
+  handleAdaptReport(report, browser) {
+    const st = this._adaptCheck || (this._adaptCheck = { running: false, tries: 0, browser: '', timer: null });
+    const sum = (report && report.summary) || {};
+    const level = String(sum.level || 'missing');
+    const pages = Number(sum.pages || 0);
+    const okPages = Number(sum.okPages || 0);
+    const br = String(browser || (report && report.browser && report.browser.raw) || st.browser || '');
+    const advice = Array.isArray(sum.advice) && sum.advice.length ? String(sum.advice[0]) : '';
+    try { adapt.saveReport(report, store.HOME); } catch (e) { /* 报告写入失败不影响判定 */ }
+    if (level === 'ok') {
+      st.running = false;
+      st.tries = 0;
+      this.audit({ type: 'doubao-adapt', level: 'ok', browser: br, pages: pages, okPages: okPages });
+      this.log('[适配] 自动自检通过：' + br + '（对话页 ' + okPages + '/' + pages + ' 命中）');
+      return { action: 'done', level: 'ok', pages: pages, okPages: okPages };
+    }
+    if (st.tries < 1) {
+      st.tries += 1;
+      st.running = true;
+      st.timer = setTimeout(() => { this.runAdaptSelfCheck().catch(() => {}); }, this.adaptRetryMs);
+      if (st.timer && st.timer.unref) st.timer.unref();
+      this.log('[适配] 自动自检暂未通过（' + level + '），' + Math.round(this.adaptRetryMs / 1000) + ' 秒后重试一次');
+      return { action: 'retry', level: level, pages: pages, okPages: okPages };
+    }
+    st.running = false;
+    st.tries = 0;
+    this.audit({ type: 'doubao-adapt', level: level, browser: br, pages: pages, okPages: okPages });
+    this.log('[适配] 自动自检未通过（' + level + '）：请对照 docs/DOUBAO-UPGRADE-PLAYBOOK.md 检查，或双击 Check-Doubao-Adapt.cmd 重跑');
+    const text = '豆包 ' + br + ' 适配自检未完全通过（' + level + '）：' + (advice || '请查看适配报告');
+    try {
+      const r = this.emitNotice({ category: 'adapt', text: text, key: 'adapt:' + br, throttleMs: 6 * 3600 * 1000 });
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    } catch (e) { /* 通知失败不影响主循环 */ }
+    return { action: 'notify', level: level, pages: pages, okPages: okPages };
   }
 
   /* =================== 页面 RPC =================== */

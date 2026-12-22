@@ -63,9 +63,9 @@ function at(y, mo, d, h, mi) { return new Date(y, mo - 1, d, h, mi, 0, 0).getTim
   let db = store.load();
   assert.deepStrictEqual(db.notify, {
     enabled: true, desktop: true, quietEnabled: false, quietStart: '22:00', quietEnd: '08:00',
-    events: { login: true, uac: true, missed: true, power: true, automation: true }
+    events: { login: true, uac: true, missed: true, power: true, automation: true, adapt: true }
   }, '默认通知配置不符: ' + JSON.stringify(db.notify));
-  ok('默认配置：总开关开 / 桌面通知开 / 免打扰时段关（22:00–08:00）/ 5 类事件开');
+  ok('默认配置：总开关开 / 桌面通知开 / 免打扰时段关（22:00–08:00）/ 6 类事件开');
 
   fs.writeFileSync(store.DB_FILE, JSON.stringify({
     notify: { enabled: 'yes', desktop: false, quietEnabled: true, quietStart: '99:99', quietEnd: 'bad', events: { login: false, uac: false } }
@@ -82,6 +82,7 @@ function at(y, mo, d, h, mi) { return new Date(y, mo - 1, d, h, mi, 0, 0).getTim
   assert.strictEqual(db.notify.events.missed, true, '缺省事件应补齐为 true');
   assert.strictEqual(db.notify.events.power, true);
   assert.strictEqual(db.notify.events.automation, true);
+  assert.strictEqual(db.notify.events.adapt, true);
   ok('旧数据修正：布尔严格化、非法时间回退默认、缺失事件补齐为开启');
 
   console.log('\n[D] 通知投递 emitNotice / 降级 / 节流 / 已读清空');

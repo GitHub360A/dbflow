@@ -150,6 +150,7 @@ function stamp() {
 function runDaemon(port, flags) {
   const daemon = new Daemon({
     port: port,
+    adaptSelfCheck: process.env.DD_ADAPT_AUTO !== '0',
     target: (flags.target && flags.target !== true) ? flags.target : ((process.env.DBFLOW_TARGET || ''))
   });
   daemon.logger = function () {
@@ -563,9 +564,10 @@ async function cmdAdapt(port, flags) {
     if (!s) { console.log('  · [' + (p.title || '无标题') + '] 探测失败: ' + (p.error || '无响应')); return; }
     if (s.blank) { console.log('  · [' + (p.title || '无标题') + '] 页面空白/尚未渲染完成（不判定为选择器失效）'); return; }
     const miss = s.checks.filter(c => !c.ok && !c.optional).map(c => c.label);
+    const emptyNote = s.emptyChat ? ' · 当前为空对话（消息节点未校验）' : '';
     console.log('  · [' + (p.title || '无标题') + '] ' +
       ('注入 ' + (s.dbflowVersion || '否') + ' · 输入框可见 ' + s.visibleComposer +
-        ' · ' + (miss.length ? ('核心未命中 ' + miss.join('/')) : '核心全部命中')));
+        ' · ' + (miss.length ? ('核心未命中 ' + miss.join('/')) : '核心全部命中') + emptyNote));
   });
   if (sum.advice && sum.advice.length) {
     console.log('  建议:');

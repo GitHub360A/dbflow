@@ -2699,7 +2699,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');
     await daemon.stopGraceful();
     assert(logs.some(function (l) { return /收到停止请求/.test(l); }), '优雅退出应写「收到停止请求」日志（v1.10 便于事后区分优雅停止与异常退出）');
-    await sleep(180);
+    await sleep(600);
     const leftRaw = await page('JSON.stringify({hosts:document.querySelectorAll("#dbflow-host").length,api:typeof window.__DBFLOW__,pageStyle:!!document.getElementById("dbflow-page-style"),themeStyle:!!document.getElementById("dbflow-theme"),wall:!!document.getElementById("dbflow-wallpaper"),phrase:!!document.getElementById("dbflow-phrase-menu"),fork:document.querySelectorAll(".dd-fork-btn").length,cls:document.documentElement.className})');
     const left = JSON.parse(leftRaw);
     assert(left.hosts === 0 && left.api === 'undefined' && !left.pageStyle && !left.themeStyle && !left.wall && !left.phrase && left.fork === 0 && left.cls.indexOf('dd-theme') === -1 && left.cls.indexOf('dd-resizing') === -1, '退出后页面应清理全部注入痕迹: ' + leftRaw);

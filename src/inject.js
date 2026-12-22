@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.10.10';
+const VERSION = '1.10.11';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.10.10';
+  var VERSION = '1.10.11';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -195,6 +195,7 @@ function pageSide(cfg) {
     'doubao-auto-restart': ['豆包自动拉起', 'Doubao relaunched'],
     'doubao-auto-restart-failed': ['豆包拉起失败', 'Doubao relaunch failed'],
     'guard-selftest': ['自愈链路自检', 'Healing self-check'],
+    'doubao-adapt': ['豆包升级适配', 'Doubao upgrade adapt'],
     'login-expired': ['登录失效', 'Login expired'],
     'login-restored': ['登录已恢复', 'Login restored'],
     'account-auto-snapshot': ['切号前自动快照', 'Auto snapshot before switch'],
@@ -1863,6 +1864,8 @@ function pageSide(cfg) {
     if (!sc) return '';
     var txt = '';
     try { txt = String(sc.textContent || ''); } catch (e) { txt = ''; }
+    // v1.10.11：剔除豆Flow自己注入的分叉按钮文字（避免按钮异步出现/消失让进展指纹抖动）
+    txt = txt.replace(/⑂\s*从此分叉/g, '');
     // v1.10.1：把「已处理/共用时/用时」后面的完整计时串（含「X 小时 Y 分 Z 秒」）整体归一，避免小时数残留或秒数未剔除
     txt = txt.replace(/(已处理|共用时|用时)\s*\d+\s*(?:小时|时|分钟|分|秒)(?:\s*\d+\s*(?:分钟|分|秒))?(?:\s*\d+\s*秒)?/g, '$1#').replace(/\s+/g, ' ');
     var h = 5381;
@@ -3962,7 +3965,8 @@ function pageSide(cfg) {
       ['uac', 'UAC 待人工确认', 'UAC pending'],
       ['missed', '授权漏检 / 放行失败', 'Auth missed / failed'],
       ['power', '关机未生效', 'Power failed'],
-      ['automation', '自动化失败与 notify 步骤', 'Automation failures & notify step']
+      ['automation', '自动化失败与 notify 步骤', 'Automation failures & notify step'],
+      ['adapt', '豆包升级适配异常', 'Doubao upgrade adapt issue']
     ].forEach(function (ev) {
       h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + L(ev[1], ev[2]) + '</div></div>' +
         sw('notify-event', nev[ev[0]] !== false, ' data-cat="' + ev[0] + '"') + '</div>';

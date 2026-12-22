@@ -123,7 +123,7 @@ function defaults() {
       quietEnabled: false,
       quietStart: '22:00',
       quietEnd: '08:00',
-      events: { login: true, uac: true, missed: true, power: true, automation: true }
+      events: { login: true, uac: true, missed: true, power: true, automation: true, adapt: true }
     },
     // v1.8.3「任务停下自动追问继续执行」：由守护进程在页面里发一句短语把停下的任务接起来
     // skipWords：额外的「需真人现场操作」关键词（逗号分隔），命中后本轮任务不再追问，避免死循环
