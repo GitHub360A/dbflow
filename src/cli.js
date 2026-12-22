@@ -560,10 +560,12 @@ async function cmdAdapt(port, flags) {
   report.pages.forEach(function (p) {
     const s = p.score;
     if (p.skipped) { console.log('  · [' + (p.title || '后台页') + '] 跳过（无聊天 DOM）'); return; }
-    const miss = s ? s.checks.filter(c => !c.ok && !c.optional).map(c => c.label) : [];
+    if (!s) { console.log('  · [' + (p.title || '无标题') + '] 探测失败: ' + (p.error || '无响应')); return; }
+    if (s.blank) { console.log('  · [' + (p.title || '无标题') + '] 页面空白/尚未渲染完成（不判定为选择器失效）'); return; }
+    const miss = s.checks.filter(c => !c.ok && !c.optional).map(c => c.label);
     console.log('  · [' + (p.title || '无标题') + '] ' +
-      (s ? ('注入 ' + (s.dbflowVersion || '否') + ' · 输入框可见 ' + s.visibleComposer +
-        ' · ' + (miss.length ? ('核心未命中 ' + miss.join('/')) : '核心全部命中')) : ('探测失败: ' + p.error)));
+      ('注入 ' + (s.dbflowVersion || '否') + ' · 输入框可见 ' + s.visibleComposer +
+        ' · ' + (miss.length ? ('核心未命中 ' + miss.join('/')) : '核心全部命中')));
   });
   if (sum.advice && sum.advice.length) {
     console.log('  建议:');

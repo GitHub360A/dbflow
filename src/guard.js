@@ -15,6 +15,24 @@
 
 const { spawn, execFile } = require('child_process');
 const discover = require('./discover');
+const fs = require('fs');
+
+/**
+ * v1.10.10：优先用豆包官方外层启动器（<安装目录>\Doubao.exe）并转发 --remote-debugging-port，
+ * 与用户桌面快捷方式原先验证可用的启动方式一致；只有外层不存在时才退回 app\Doubao.exe。
+ * 实测直接从工具会话启动 app\Doubao.exe 会绕过 launcher，页面可能白屏/StorageService 循环。
+ */
+function preferLauncherPath(appPath) {
+  const p = String(appPath || '');
+  const m = p.match(/^(.*)[\\\/]app[\\\/]Doubao\.exe$/i);
+  if (!m) return p;
+  const sep = p.includes('\\') ? '\\' : '/';
+  const outer = m[1] + sep + 'Doubao.exe';
+  try {
+    if (outer !== p && fs.existsSync(outer)) return outer;
+  } catch (e) { /* ignore */ }
+  return p;
+}
 
 /**
  * 进程名回退检测（仅当调试端口不可达时使用）。
@@ -159,14 +177,15 @@ class DoubaoGuard {
       }
 
       const args = ['--remote-debugging-port=' + this.port];
+      const launchPath = preferLauncherPath(appPath);
       try {
-        const res = await this.launchFn(appPath, args);
+        const res = await this.launchFn(launchPath, args);
         if (res && res.ok === false) throw new Error(res.error || '启动失败');
         this.launchCount++;
         this.lastLaunchOk = true;
         this.lastError = '';
-        this.onAudit({ type: 'doubao-auto-restart', ok: true, appPath: appPath, port: this.port, args: args, pid: (res && res.pid) || 0 });
-        this.logger('[豆包守护] 检测到豆包已关闭，已自动开启豆包：' + appPath + ' --remote-debugging-port=' + this.port);
+        this.onAudit({ type: 'doubao-auto-restart', ok: true, appPath: launchPath, originalPath: appPath, port: this.port, args: args, pid: (res && res.pid) || 0 });
+        this.logger('[豆包守护] 检测到豆包已关闭，已自动开启豆包：' + launchPath + ' --remote-debugging-port=' + this.port);
       } catch (e) {
         this.lastLaunchOk = false;
         this.lastError = '自动开启豆包失败：' + (e && e.message ? e.message : e);
@@ -214,4 +233,4 @@ class DoubaoGuard {
   }
 }
 
-module.exports = { DoubaoGuard: DoubaoGuard };
+module.exports = { DoubaoGuard: DoubaoGuard, preferLauncherPath: preferLauncherPath };

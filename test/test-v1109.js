@@ -25,19 +25,25 @@ ok('从 CDP /json/version 解析 Chromium/豆包版本');
 
 console.log('\n[B] 单页与汇总评分');
 const good = { host: true, dbflow: true, dbflowVersion: '1.10.9', dbflowApi: ['ping'], visibleComposer: 1,
-  groups: mockGroups() };
+  ready: 'complete', htmlLen: 5000, bodyLen: 120, groups: mockGroups() };
 assert.strictEqual(adapt.scorePage(good).level, 'ok');
 const deg = Object.assign({}, good, { groups: mockGroups({ stopButton: [['x', 0], ['y', 0]] }) });
 assert.strictEqual(adapt.scorePage(deg).level, 'ok', '停止按钮仅在生成中出现，缺失不判退化');
 assert(adapt.scorePage(deg).notes.length > 0);
 assert.strictEqual(adapt.isBackgroundPage('doubao://doubao-background/'), true);
 assert.strictEqual(adapt.isBackgroundPage('doubao://doubao-chat/chat/123'), false);
+const blank = Object.assign({}, good, { bodyLen: 0, htmlLen: 20 });
+assert.strictEqual(adapt.scorePage(blank).level, 'blank', '空白页不判定为选择器失效');
+const sumBlank = adapt.buildSummary({ cdpOk: true, pages: [{ score: adapt.scorePage(blank) }] });
+assert(sumBlank.advice.some(a => a.includes('空白或尚未渲染')), '空白页给出重试/重开豆包建议');
+const sumErr = adapt.buildSummary({ cdpOk: true, pages: [{ error: 'evaluate timeout' }] });
+assert(sumErr.advice.some(a => a.includes('没有响应 CDP 探测')), '未响应页给出未加载建议');
 const noComposer = Object.assign({}, good, { visibleComposer: 0,
   groups: mockGroups({ composer: [['a', 0], ['b', 0]] }) });
 assert.strictEqual(adapt.scorePage(noComposer).level, 'missing');
 const noPanel = Object.assign({}, good, { host: false, dbflow: false });
 assert.strictEqual(adapt.scorePage(noPanel).level, 'missing');
-ok('核心项缺失=missing、非核心缺失=degraded、全部命中=ok');
+ok('核心项缺失=missing、可选观测项缺失=ok、空白页=blank、全部命中=ok');
 
 const rep = { cdpOk: false, pages: [] };
 assert.strictEqual(adapt.buildSummary(rep).level, 'missing');
