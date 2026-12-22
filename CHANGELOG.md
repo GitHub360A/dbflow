@@ -2,6 +2,15 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.4 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **双向启动与伴随常驻**：新增 `DBFlowLauncher.exe --companion`，独立互斥 `DBFlowCompanion` 与 `logs/companion.json` 心跳，用 Toolhelp32 只读进程快照探测豆包主进程；豆包在、本地接口不健康、常驻监督也不在时，连续 2 次判定后以 20 秒节流调用 `launchDaemonDetached` 拉起守护并写「[伴随] 豆Flow 已自动恢复」，监督在线时让位。只读枚举，不注入进程、不装驱动、不提权。
+- **用户级自启**：新增 `Enable-DBFlow-Companion.cmd` / `Disable-DBFlow-Companion.cmd`，在「启动」文件夹写入/移除静默 VBS（普通权限，无 UAC、无弹窗），随登录拉起伴随；`--stop-companion` 通知伴随退出。桌面不再需要豆Flow 快捷方式，启动豆包即可运行豆Flow；`Start-DBFlow.cmd` 拉起豆包的既有入口不变。
+- **停止不误拉**：`--stop-lifecycle` 先写 `logs/companion.pause` 暂停伴随，再通知监督退出并停止守护；`runStart` 成功后删除暂停标记并 `spawnCompanionDetached` 补拉伴随，主动启动一次即恢复随豆包启动的能力。
+- **背景**：14:18 起 CDP 与本地接口相继失联，14:28–14:34 监督 5 次「拉起→恢复→再失联」，14:35 后守护/看门狗/监督整棵会话派生进程树一起消失且无任何用户级自启机制把服务拉回来，导致「本地服务未连接：Failed to fetch」隔一段复发；v1.10.3 解决了同树自愈，本版补上用户会话级启动源。
+- **测试**：新增 `test/test-v1104.js` 6 项；分版本回归与全量端到端测试见测试清单。
+- **包**：`DBFlow-Portable-1.10.4.zip`（35,679,232 字节，SHA-256 `8700e622606073fdaca76a3c1b9c06bf92464f4621e564ef41195554b0ee9e67`）。
+
 ## v1.10.3 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **守护进程掉线根治（常驻监督 + 独立进程名 + 环境清洗）**：① `DBFlowLauncher.exe` 启动守护后常驻监督 `runSupervise`（独立互斥 `DBFlowSupervisor` 与 `logs/supervisor.json` PID 心跳，每 4 秒探测 `/api/health`，连续 2 次不通由 `launchDaemonDetached` 用干净环境重新拉起并等待确认恢复，永不放弃；`--stop-lifecycle` 先写停止标记并等监督退出再停守护）；② 内置运行时改名为 `scripts/runtime/node/dbflow-runtime.exe`（旧包回退 `node.exe`），守护/看门狗经 `process.execPath` 自动跟随，批量结束 `node.exe` 不再误杀；③ 新增 `src/child-env.js` 的 `cleanChildEnv()` 剔除 `NODE_OPTIONS` / `ELECTRON_RUN_AS_NODE` / `NODE_INSPECT*` / `NODE_REPL_*`，`cli.js` / `watchdog.js` / Go `cleanEnv()` 统一清洗；`watchdog.js` 在监督在线时最多让 3 轮（僵死则自己兜底），restart 失败分支按周期节流。

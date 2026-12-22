@@ -5,6 +5,8 @@
 # 结构（对齐 WorkDaddy 便携版，解压即用、无需安装）：
 #   Start-DBFlow.cmd
 #   Stop-DBFlow.cmd
+#   Enable-DBFlow-Companion.cmd       （启用「豆包启动即拉起豆Flow」用户级伴随自启）
+#   Disable-DBFlow-Companion.cmd
 #   DBFlow.portable          （便携标记）
 #   DBFlowLauncher.exe       （Go 原生 GUI 启动器，无控制台窗口）
 #   scripts/
@@ -77,6 +79,8 @@ STAGE="$WORK/stage"
 mkdir -p "$STAGE/scripts/runtime/node" "$STAGE/scripts/bin" "$STAGE/scripts/src"
 cp scripts/Start-DBFlow.cmd "$STAGE/Start-DBFlow.cmd"
 cp scripts/Stop-DBFlow.cmd "$STAGE/Stop-DBFlow.cmd"
+cp scripts/Enable-DBFlow-Companion.cmd "$STAGE/Enable-DBFlow-Companion.cmd"
+cp scripts/Disable-DBFlow-Companion.cmd "$STAGE/Disable-DBFlow-Companion.cmd"
 printf 'portable\n' > "$STAGE/DBFlow.portable"
 cp "$WORK/DBFlowLauncher.exe" "$STAGE/DBFlowLauncher.exe"
 cp LICENSE "$STAGE/LICENSE"

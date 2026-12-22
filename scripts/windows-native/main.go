@@ -7,10 +7,14 @@
 // v1.10.3：本进程启动守护后**常驻监督**——独立进程名（不属于 node.exe 清理范围），
 // 每 4 秒探测 /api/health，连续 2 次不通就用干净环境重新拉起守护，永不放弃；
 // 与 node 看门狗形成不同失效域的双保险，避免「守护与看门狗同时被清掉后无人恢复」。
+// v1.10.4：新增**伴随常驻**模式——用户登录时由启动文件夹拉起，发现豆包主进程在、
+// 但本地服务与监督都不在时，自动拉起豆Flow 守护；与「启动豆Flow 拉起豆包」构成双向启动。
 //
 // 支持：
 //   DBFlowLauncher.exe                           启动 + 常驻监督（默认）
-//   DBFlowLauncher.exe --stop-lifecycle --app-dir <dir>   先通知监督退出，再停止守护
+//   DBFlowLauncher.exe --companion                伴随常驻（豆包启动即拉起豆Flow）
+//   DBFlowLauncher.exe --stop-companion           通知伴随常驻退出
+//   DBFlowLauncher.exe --stop-lifecycle --app-dir <dir>   暂停伴随并通知监督退出，再停止守护
 //   DBFlowLauncher.exe --version                 输出版本号
 package main
 
@@ -32,10 +36,12 @@ import (
 )
 
 const (
-	launcherVersion = "1.10.3"
+	launcherVersion = "1.10.4"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
+	detachedProcess      = 0x00000008
+	th32csSnapProcess    = 0x00000002
 	mbOK                 = 0x00000000
 	mbIconError          = 0x00000010
 	mbIconWarning        = 0x00000030
@@ -53,6 +59,9 @@ var (
 	kernel32         = syscall.NewLazyDLL("kernel32.dll")
 	procMessageBoxW  = user32.NewProc("MessageBoxW")
 	procCreateMutexW = kernel32.NewProc("CreateMutexW")
+	procCreateToolhelp32Snapshot = kernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32FirstW          = kernel32.NewProc("Process32FirstW")
+	procProcess32NextW           = kernel32.NewProc("Process32NextW")
 )
 
 func utf16Ptr(s string) *uint16 {
@@ -475,6 +484,215 @@ func notifySupervisorStop(data string) {
 	}
 }
 
+// ── v1.10.4 伴随常驻：豆包启动即拉起豆Flow ──────────────────────────────
+// 只读进程快照枚举（kernel32 Toolhelp32），不注入、不 Hook、不需要管理员权限。
+type processEntry32W struct {
+	Size            uint32
+	CntUsage        uint32
+	ProcessID       uint32
+	DefaultHeapID   uintptr
+	ModuleID        uint32
+	CntThreads      uint32
+	ParentProcessID uint32
+	PriClassBase    int32
+	Flags           uint32
+	ExeFile         [260]uint16
+}
+
+func snapshotProcesses() []processEntry32W {
+	h, _, _ := procCreateToolhelp32Snapshot.Call(uintptr(th32csSnapProcess), 0)
+	if h == 0 || h == ^uintptr(0) {
+		return nil
+	}
+	defer syscall.CloseHandle(syscall.Handle(h))
+	var first processEntry32W
+	first.Size = uint32(unsafe.Sizeof(first))
+	r, _, _ := procProcess32FirstW.Call(h, uintptr(unsafe.Pointer(&first)))
+	if r == 0 {
+		return nil
+	}
+	out := []processEntry32W{first}
+	for {
+		var next processEntry32W
+		next.Size = uint32(unsafe.Sizeof(next))
+		r, _, _ := procProcess32NextW.Call(h, uintptr(unsafe.Pointer(&next)))
+		if r == 0 {
+			break
+		}
+		out = append(out, next)
+		if len(out) > 4096 {
+			break
+		}
+	}
+	return out
+}
+
+func processEntryName(e processEntry32W) string {
+	for i, c := range e.ExeFile {
+		if c == 0 {
+			return syscall.UTF16ToString(e.ExeFile[:i])
+		}
+	}
+	return syscall.UTF16ToString(e.ExeFile[:])
+}
+
+func doubaoProcessAlive() bool {
+	for _, e := range snapshotProcesses() {
+		if strings.EqualFold(processEntryName(e), "Doubao.exe") {
+			return true
+		}
+	}
+	return false
+}
+
+func pidAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	for _, e := range snapshotProcesses() {
+		if int(e.ProcessID) == pid {
+			return true
+		}
+	}
+	return false
+}
+
+func companionInfoPath(data string) string {
+	return filepath.Join(data, "logs", "companion.json")
+}
+
+func companionStopPath(data string) string {
+	return filepath.Join(data, "logs", "companion.stop")
+}
+
+func companionPausePath(data string) string {
+	return filepath.Join(data, "logs", "companion.pause")
+}
+
+func readJSONPid(path string) int {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var info struct {
+		PID int `json:"pid"`
+	}
+	if json.Unmarshal(raw, &info) != nil {
+		return 0
+	}
+	return info.PID
+}
+
+func supervisorAlive(data string) bool {
+	return pidAlive(readJSONPid(supervisorInfoPath(data)))
+}
+
+func companionAlive(data string) bool {
+	return pidAlive(readJSONPid(companionInfoPath(data)))
+}
+
+// notifyCompanionPause：正常停止豆Flow 时先让伴随进入暂停，避免它把停止误判为掉线又拉起来。
+func notifyCompanionPause(data string) {
+	ensureDir(filepath.Join(data, "logs"))
+	_ = os.WriteFile(companionPausePath(data), []byte("pause"), 0o644)
+}
+
+// spawnCompanionDetached：普通启动成功时顺带补上伴随常驻（互斥保证只有一个）。
+func spawnCompanionDetached(appDir, data string) {
+	if companionAlive(data) {
+		return
+	}
+	exe := filepath.Join(appDir, "DBFlowLauncher.exe")
+	if _, err := os.Stat(exe); err != nil {
+		return
+	}
+	cmd := exec.Command(exe, "--companion")
+	cmd.Dir = appDir
+	cmd.Env = cleanEnv("DBFLOW_HOME=" + data)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow | createNewProcessGrp | detachedProcess,
+	}
+	if err := cmd.Start(); err != nil {
+		return
+	}
+	_ = cmd.Process.Release()
+	logLine(data, "companion spawned")
+}
+
+// runCompanion：伴随常驻。豆包主进程在、本地服务不健康、常驻监督也不在时，拉起守护；
+// 暂停标记存在时只维持心跳不拉起，直到用户主动启动一次豆Flow（runStart 会删除该标记）。
+func runCompanion(appDir, data string) int {
+	ensureDir(filepath.Join(data, "logs"))
+	_ = os.Remove(companionStopPath(data))
+	handle, already := acquireNamedMutex("DBFlowCompanion", appDir)
+	if already {
+		return 0
+	}
+	if handle != 0 {
+		defer syscall.CloseHandle(handle)
+	}
+	defer func() { _ = os.Remove(companionInfoPath(data)) }()
+	logLine(data, "companion started pid=%d version=%s", os.Getpid(), launcherVersion)
+
+	misses := 0
+	lastLaunch := time.Time{}
+	paused := false
+	for {
+		if _, err := os.Stat(companionStopPath(data)); err == nil {
+			_ = os.Remove(companionStopPath(data))
+			logLine(data, "companion stopped by request")
+			return 0
+		}
+		_ = os.WriteFile(companionInfoPath(data),
+			[]byte(fmt.Sprintf("{\"pid\":%d,\"at\":%d}", os.Getpid(), time.Now().UnixMilli())), 0o644)
+
+		_, pauseErr := os.Stat(companionPausePath(data))
+		nowPaused := pauseErr == nil
+		if nowPaused != paused {
+			paused = nowPaused
+			if paused {
+				logLine(data, "companion paused by stop request")
+			} else {
+				logLine(data, "companion resumed")
+			}
+		}
+		if paused || !doubaoProcessAlive() || daemonRunning(data) || supervisorAlive(data) {
+			misses = 0
+			time.Sleep(3 * time.Second)
+			continue
+		}
+		misses++
+		if misses >= 2 && time.Since(lastLaunch) > 20*time.Second {
+			lastLaunch = time.Now()
+			logLine(data, "[伴随] 豆包已启动且常驻监督不在线，正在自动拉起豆Flow 守护进程")
+			if err := launchDaemonDetached(appDir, data); err != nil {
+				logLine(data, "[伴随] 自动拉起失败：%v", err)
+			}
+			for i := 0; i < 40; i++ {
+				time.Sleep(500 * time.Millisecond)
+				if daemonRunning(data) {
+					logLine(data, "[伴随] 豆Flow 已自动恢复")
+					break
+				}
+			}
+			misses = 0
+		}
+		time.Sleep(3 * time.Second)
+	}
+}
+
+func notifyCompanionStop(data string) {
+	ensureDir(filepath.Join(data, "logs"))
+	_ = os.WriteFile(companionStopPath(data), []byte("stop"), 0o644)
+	for i := 0; i < 40; i++ {
+		if _, err := os.Stat(companionInfoPath(data)); os.IsNotExist(err) {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 func runStop(appDir, data string) int {
 	node := bundledNode(appDir)
 	script := cliScript(appDir)
@@ -485,6 +703,7 @@ func runStop(appDir, data string) int {
 		return 4
 	}
 	logLine(data, "stop requested appDir=%s", appDir)
+	notifyCompanionPause(data)
 	notifySupervisorStop(data)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(stopTimeoutSecond)*time.Second)
 	defer cancel()
@@ -526,10 +745,18 @@ func main() {
 			"node":      bundledNode(appDir),
 			"cli":       cliScript(appDir),
 			"supervise": true,
+			"companion": true,
 		}
 		raw, _ := json.Marshal(payload)
 		fmt.Println(string(raw))
 		return
+	}
+	if hasArg("--stop-companion") {
+		notifyCompanionStop(data)
+		os.Exit(0)
+	}
+	if hasArg("--companion") {
+		os.Exit(runCompanion(appDir, data))
 	}
 	if hasArg("--stop-lifecycle") {
 		// 容错：--app-dir 参数缺失或路径异常时回退到启动器自身所在目录
@@ -569,6 +796,8 @@ func main() {
 		break
 	}
 	if code == 0 {
+		_ = os.Remove(companionPausePath(data))
+		spawnCompanionDetached(appDir, data)
 		code = runSupervise(appDir, data)
 	}
 	os.Exit(code)

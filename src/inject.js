@@ -13,11 +13,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.10.3';
+const VERSION = '1.10.4';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '1.10.3';
+  var VERSION = '1.10.4';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
