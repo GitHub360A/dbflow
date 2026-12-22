@@ -9,7 +9,7 @@
 #   DBFlowLauncher.exe       （Go 原生 GUI 启动器，无控制台窗口）
 #   scripts/
 #     bin/ src/ package.json
-#     runtime/node/node.exe (+ LICENSE)   内置 Node 22 运行时
+#     runtime/node/dbflow-runtime.exe (+ LICENSE)   内置 Node 22 运行时（独立进程名，避免被批量清理 node.exe 误杀）
 #
 # 数据目录：%APPDATA%\DBFlow（换包/删包不丢账号）
 set -euo pipefail
@@ -101,14 +101,14 @@ with zipfile.ZipFile(archive_path) as z:
     if not root:
         raise SystemExit('Node.js archive missing node.exe')
     os.makedirs(dest, exist_ok=True)
-    for src, out in ((root + '/node.exe', 'node.exe'), (root + '/LICENSE', 'LICENSE')):
+    for src, out in ((root + '/node.exe', 'dbflow-runtime.exe'), (root + '/LICENSE', 'LICENSE')):
         info = z.getinfo(src)
         if info.file_size <= 0:
             raise SystemExit('empty entry: ' + src)
         with z.open(info) as fi, open(os.path.join(dest, out), 'wb') as fo:
             fo.write(fi.read())
 PY
-test -s "$STAGE/scripts/runtime/node/node.exe"
+test -s "$STAGE/scripts/runtime/node/dbflow-runtime.exe"
 test -s "$STAGE/scripts/runtime/node/LICENSE"
 
 # 4) .cmd 统一 CRLF；检查 ASCII 路径（Windows 解压不乱码）

@@ -7,6 +7,7 @@ const { CDP, listTargets, waitForPort, sleep } = require('./cdp');
 const { findApp, candidateApps, isProcessRunning, isProcessRunningAsync, closeApp } = require('./discover');
 const { Daemon, AUDIT_DIR } = require('./daemon');
 const store = require('./store');
+const { cleanChildEnv } = require('./child-env');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
@@ -181,7 +182,7 @@ function runDaemon(port, flags) {
         detached: true,
         windowsHide: true,
         stdio: 'ignore',
-        env: Object.assign({}, process.env, { DBFLOW_HOME: store.HOME })
+        env: cleanChildEnv({ DBFLOW_HOME: store.HOME })
       });
       child.on('error', function (e) { console.log('[看门狗] 拉起失败: ' + String((e && e.message) || e)); });
       child.unref();
