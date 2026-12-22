@@ -22,7 +22,8 @@ if not exist "%APPDIR%DBFlow-Companion.vbs" (
 )
 if not exist "%DBDIR%" mkdir "%DBDIR%" 2>nul
 
-> "%VBS%" echo Const APPDIR = "%APPDIR%"
+> "%VBS%" echo Option Explicit
+>> "%VBS%" echo Const APPDIR = "%APPDIR%"
 type "%APPDIR%DBFlow-Companion.vbs" >> "%VBS%"
 if exist "%DBDIR%\companion-guard.stop" del /f /q "%DBDIR%\companion-guard.stop"
 

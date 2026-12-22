@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.6 · 2026-12-22 · DBFlow / 豆Flow / dbflow
+
+- **启动项 VBS 语法修复（根治 18:36 复发）**：`Enable-DBFlow-Companion.cmd` 生成的用户级启动项 VBS 把 `Option Explicit` 写在了 `Const APPDIR = "..."` 之后，VBScript 报 `800A0400 缺少语句`，循环看护从未真正运行；18:36 伴随/守护/看门狗心跳同停后无人补拉，面板再次出现「本地服务未连接：Failed to fetch」。现改为 Enable 第 1 行输出 `Option Explicit`、第 2 行输出 `Const APPDIR`，随包模板 `DBFlow-Companion.vbs` 删除重复声明。
+- **VBScript 引擎编译校验**：新增 `test/test-v1106.js` 3 项，按 Enable 的生成顺序拼出完整 VBS 并调用 `cscript` 真实编译，杜绝同类语法回归；`test-v1105.js` 版本断言改为随单一来源联动。
+- **测试**：新增 3 项；分版本 15 组 127 项、全量端到端 204 项、`check --release` 12 项。
+- **包**：`DBFlow-Portable-1.10.6.zip`（35,681,938 字节，SHA-256 `8f9479d83d4da7a7bdc1c6eb675fefd1d6dd7dbcff3cc295caa937d29e47f098`）。
+
 ## v1.10.5 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **本地服务与调试端口解耦**：新增 `dbflow serve` 入口，只常驻本地 API 与守护循环，不检查/关闭/重开豆包；守护在 CDP 不可达时降频重试（`[等待] 无法访问调试端口`），豆包带端口后由 `tick()` 自动注入面板。「本地服务未连接：Failed to fetch」不再由豆包启动方式决定。

@@ -22,7 +22,7 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
 
 (function () {
   console.log('\n[A] 版本单一来源');
-  assert.strictEqual(pkg.version, '1.10.5');
+  assert(/^\d+\.\d+\.\d+$/.test(pkg.version), '版本号格式合法');
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
   assert.strictEqual(rows.length, 6);
@@ -55,7 +55,8 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   assert(vbs.includes('companion.json') && vbs.includes('DateDiff("s", f.DateLastModified, Now) > 25'), '以心跳陈旧判定伴随掉线');
   assert(vbs.includes('sh.Run """" & exe & """ --companion", 0, False') && vbs.includes('DateDiff("s", lastSpawn, Now) > 12'), '补拉伴随且节流');
   assert(vbs.includes('companion-guard.stop') && vbs.includes('WScript.Quit 0'), '停用标记可干净退出');
-  assert(!/^Const APPDIR/m.test(vbs) && enable.includes('echo Const APPDIR = "%APPDIR%"'), '运行目录由 Enable 生成首行');
+  assert(!/^Const APPDIR/m.test(vbs) && !vbs.includes('Option Explicit'), '模板不含 Option Explicit（须位于生成文件首行）');
+  assert(enable.includes('echo Option Explicit') && enable.includes('echo Const APPDIR = "%APPDIR%"'), 'Enable 生成合法两行头：Option Explicit + Const APPDIR');
   assert(enable.includes('start "" wscript.exe "%VBS%"') && enable.includes('pause'), '双击立即启动且窗口保留可见结果');
   assert(enable.includes('companion.json'), '双击后核验心跳');
   assert(disable.includes('companion-guard.stop') && disable.includes('del /f /q'), '停用先写标记再删启动项');
