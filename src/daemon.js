@@ -320,6 +320,8 @@ class Daemon {
     this.adaptSelfCheck = opts.adaptSelfCheck === true;
     this.adaptDelayMs = Number(opts.adaptDelayMs) || 6000;
     this.adaptRetryMs = Number(opts.adaptRetryMs) || 20000;
+    // v1.10.14：豆包重启/升级冷启动页面尚未渲染完时，最多静默等待几轮再判定，避免误弹桌面通知
+    this.adaptPendingMax = Number(opts.adaptPendingMax) || 3;
     this._adaptCheck = { running: false, tries: 0, browser: '', timer: null };
 
     this.conns = new Map(); // targetId -> { cdp, title, url, injected, lastSig, lastSigAt, lastContSig, lastContAt }
@@ -981,6 +983,16 @@ class Daemon {
       this.audit({ type: 'doubao-adapt', level: 'ok', browser: br, pages: pages, okPages: okPages });
       this.log('[适配] 自动自检通过：' + br + '（对话页 ' + okPages + '/' + pages + ' 命中）');
       return { action: 'done', level: 'ok', pages: pages, okPages: okPages };
+    }
+    // v1.10.14：所有已评分对话页都还在「空白/未渲染完成」时属于冷启动等待，不消耗正式失败次数、不记审计、不弹通知
+    const coldBlank = pages > 0 && Number(sum.blank || 0) >= pages && okPages === 0;
+    if (coldBlank && st.tries < this.adaptPendingMax) {
+      st.tries += 1;
+      st.running = true;
+      st.timer = setTimeout(() => { this.runAdaptSelfCheck().catch(() => {}); }, this.adaptRetryMs);
+      if (st.timer && st.timer.unref) st.timer.unref();
+      this.log('[适配] 自动自检暂缓（对话页尚未渲染完成，第 ' + st.tries + '/' + this.adaptPendingMax + ' 次等待），' + Math.round(this.adaptRetryMs / 1000) + ' 秒后再查');
+      return { action: 'wait', level: level, pages: pages, okPages: okPages };
     }
     if (st.tries < 1) {
       st.tries += 1;

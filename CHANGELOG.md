@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.14 · 2026-12-24 · DBFlow / 豆Flow / dbflow
+
+- **豆包重启/升级冷启动适配自检不误报**：豆包重启或升级后对话页需要时间渲染，v1.10.11 起的自动适配自检在 6 秒首检 + 20 秒重试期间若页面仍空白就会记 `doubao-adapt missing` 并弹桌面通知（2026-12-24 13:58–13:59 豆包重启实测触发该误报，尽管随后渲染完成、面板注入正常且 `dbflow adapt`=ok）。
+- `Daemon.handleAdaptReport` 新增冷启动识别：所有已评分对话页均为空白/未渲染完成（`blank >= pages && okPages === 0`）时最多静默等待 3 轮（`adaptPendingMax` 默认 3，20 秒 × 3 = 60 秒），期间只写只读报告，不记失败审计、不弹桌面通知；页面渲染通过后静默记 `doubao-adapt ok`；超过上限仍空白，或页面已渲染但核心选择器确实缺失，仍按原逻辑写审计并发 `adapt` 通知（6 小时节流、附可执行建议）。
+- **测试**：新增 `test/test-v11014.js` 4 项；分版本 23 组 164 项、全量 mock E2E 204 项、版本一致性校验全部通过。
+- **包**：`DBFlow-Portable-1.10.14.zip`（35,696,349 字节，SHA-256 `9ef92d87ed9ca0b2ce2b5f579b336e2ca8c4aee7ab1be18d57e7e1500d2f85a8`）。
+
 ## v1.10.13 · 2026-12-24 · DBFlow / 豆Flow / dbflow
 
 - **inject 源码拆分**：新增 `src/renderer/` 10 个无依赖分片（`00-core` / `01-dom` / `02-auth` / `03-auto` / `04-resume` / `05-enhance` / `06-panel` / `07-render` / `08-events` / `09-api`），全部位于 `pageSide(cfg)` 函数体内、共享同一函数作用域，不引用任何 Node 侧标识符；新增 `src/inject.template.js` 外壳（`'use strict'`、文档注释、外层 `VERSION`、占位行 `/* @@RENDERER@@ */`、`buildInjectScript`、`module.exports`），`src/inject.js` 变为由模板 + 分片拼接生成的产物（仍提交入库、运行时唯一入口）。
