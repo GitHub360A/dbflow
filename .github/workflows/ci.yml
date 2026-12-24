@@ -28,14 +28,23 @@ jobs:
       - name: 分版本测试（全量）
         shell: bash
         run: |
-          set -e
+          set -u
           total=0
+          failed=0
           for f in test/test-v*.js; do
             echo "== $f"
-            node "$f"
+            out=$(node "$f" 2>&1)
+            rc=$?
+            echo "$out"
+            if [ "$rc" -ne 0 ]; then
+              msg=$(echo "$out" | tail -n 12 | tr '\n' ' ' | tr -d '\r')
+              echo "::error title=$f 失败::$msg"
+              failed=$((failed + 1))
+            fi
             total=$((total + 1))
           done
-          echo "passed $total version test files"
+          echo "passed $((total - failed)) / $total version test files"
+          if [ "$failed" -ne 0 ]; then exit 1; fi
 
       - name: 定位 Edge 并运行全量 mock 端到端测试
         shell: bash
