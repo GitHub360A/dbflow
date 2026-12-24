@@ -1,141 +1,115 @@
 # 本机发布通道操作指南（给豆包 / 自动化助手）
 
-> ⚠️ **2026-12-24 起本文下方「gh.exe / gh API」历史通道全部废弃，禁止执行。**
-> 现行唯一规范（有分歧以该文件为准）：`E:\光猫\GitHub推送_通用指令.md`。摘要：
-> 1. remote 固定 `git@github.com:GitHub360A/dbflow.git`，**一律 SSH 推送，禁 https 推、禁调用任何 `gh.exe`、禁 `gh auth login` / `gh auth setup-git`**（会写回失效 `gho_` token 并劫持 `credential.https://github.com.helper` 导致 401）。
-> 2. 开工前三自检：`ssh -T git@github.com`（期望 `Hi GitHub360A!`）、`Resolve-DnsName github.com`（期望 `140.82.112.3`）、`git ls-remote --heads origin`（exit 0）。密钥固定 `C:\Users\admin\.ssh\github_ed25519`，config 指向 `ssh.github.com:443`，不新建 key、不改 config。
-> 3. 若 `credential.https://github.com.helper` 指向任何 `*.exe`，改回 `manager` 并设 `credential.credentialStore=wincred`。若 DNS 解析成 `20.6.7.17` 等假 IP，由用户本人以管理员权限跑 `C:\Users\admin\gh_hosts_fix.ps1`（UAC 不得代点）。
-> 4. 写权限验证必须真实推临时分支 `_ssh_write_test` 后删除，`push --dry-run` 与 API 权限均不算数；严禁提交 PAT/token/keystore/key.properties/签名文件，严禁 force push 到 main。
-> 5. 远端与本地出现同内容不同 SHA 的平行历史（`fetch first`）时，确认树一致后用 `git merge -s ours origin/main` 合入再正常推送；GitHub Release 走网页或 Actions 工作流创建，不调用本地 `gh.exe`。
->
-> 以下为 2026-12-24 之前的历史记录，仅供考古，勿照做。
+> **现行唯一规范（有分歧以其为准）：`E:\光猫\GitHub推送_通用指令.md`**，每次开工前先完整读一遍。
+> 2026-12-24 起本机 `gh.exe` / `gh auth` / `gh api` / `https` 推送通道全部废弃，**禁止执行**；下方仅为现行 SSH 流程，不含任何历史禁止命令。
 
-## 1. 本机环境与凭据（已就绪）
+## 1. 本机环境与通道事实
 
 | 项目 | 值 |
 |---|---|
-| 工作区 | `E:\workbuddy\Doubaodaddy`（Git Bash 路径 `/e/workbuddy/Doubaodaddy`） |
-| 远端仓库 | `https://github.com/GitHub360A/dbflow.git`（public，默认分支 `main`） |
-| 本机 `gh` CLI | `E:\workbuddy\DevTools\gh\bin\gh.exe`（Git Bash：`/e/workbuddy/DevTools/gh/bin/gh.exe`） |
-| 登录账号 | `GitHub360A`（凭据存在系统 keyring；`gh auth status` 显示 `repo` / `gist` / `read:org` 权限） |
-| 备用推送脚本 | `scripts/gh-api-push.js`（`git push` 被代理阻断时走 `gh api`） |
-| git 配置 | 已装 `http.version=HTTP/1.1`、`http.postBuffer` 放大、remote `origin` 已指向上述仓库 |
+| 工作区 | `E:\workbuddy\Doubaodaddy`（Git Bash：`/e/workbuddy/Doubaodaddy`） |
+| 远端仓库 | `git@github.com:GitHub360A/dbflow.git`（public，默认分支 `main`） |
+| SSH 密钥 | `C:\Users\admin\.ssh\github_ed25519`（config 指向 `ssh.github.com:443`，不新建、不改） |
+| hosts 固定 IP | `140.82.112.3 github.com`（修复脚本 `C:\Users\admin\gh_hosts_fix.ps1` 需管理员权限，**UAC 由用户本人确认，不得代点**） |
+| https 凭据 | `credential.https://github.com.helper=manager`、`credential.credentialStore=wincred`；若指向任何 `*.exe` 立刻改回 `manager` |
+| GitHub Actions | `.github/workflows/ci.yml`（测试绿灯）+ `.github/workflows/release.yml`（幂等补建 Release 与 zip 资产，使用 runner 内置令牌） |
 
-自检命令（Git Bash）：
+开工前三条自检，任一不过先修、不硬推：
 
 ```bash
-GH="/e/workbuddy/DevTools/gh/bin/gh.exe"
-"$GH" auth status                                                # 应显示 Logged in to github.com account GitHub360A
-"$GH" repo view GitHub360A/dbflow --json name,visibility,url     # public / main
-git -C /e/workbuddy/Doubaodaddy remote -v                        # origin -> GitHub360A/dbflow.git
+ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@github.com   # 期望 Hi GitHub360A!
+# PowerShell: Resolve-DnsName github.com                                     # 期望 140.82.112.3
+git ls-remote --heads origin                                                 # 期望 exit 0
 ```
 
-## 2. 发布通道原理
+首次配通道或要确认写权限时，必须**真实推送临时分支再删除**（`push --dry-run` 与 API 权限都不算数）：
 
-有两条等价通道，最终都落到 `GitHub360A/dbflow` 的 `main`、Tag 与 Release：
+```bash
+export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'
+git push origin HEAD:refs/heads/_ssh_write_test
+git ls-remote --heads origin _ssh_write_test
+git push origin --delete _ssh_write_test
+```
 
-1. **标准 Git 通道**：本机 `git commit` 后 `git push origin main`。
-2. **gh API 通道（备用）**：本机 `gh.exe` 已登录，脚本 `node scripts/gh-api-push.js` 会把 `base..HEAD` 的本地提交逐个用 REST API 写入远端：
-   - `POST /repos/GitHub360A/dbflow/git/blobs` 上传新增/修改文件的 blob（改名复用旧 blob）；
-   - `POST /repos/GitHub360A/dbflow/git/trees`（`base_tree` + 变更条目）建树；
-   - `POST /repos/GitHub360A/dbflow/git/commits` 建提交（保留作者/时间/说明）；
-   - `PATCH /repos/GitHub360A/dbflow/git/refs/heads/main` 更新分支。
+## 2. 把本地改动推到 GitHub（最常用）
 
-> 本机网络经过代理，`git push` 偶尔报 `502` / `SSL reset`。先重试一次 `git push origin main`；仍失败就改用通道 2。
-
-## 3. 把本地改动推到 GitHub（最常用）
+同一仓库可能有多个 Agent 并行修改，**提交前先核对现状，不假设只有自己在改**：
 
 ```bash
 cd /e/workbuddy/Doubaodaddy
-node test/test-v193.js            # 至少跑与本次改动相关的测试
-git add -A
+export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'
+git fetch origin
+git status -sb
+git log --oneline -5
+```
+
+看到不认识的提交先 `git show <sha>` 读 diff，确认无冲突再继续；**只 `git add` 自己的文件，禁止 `git add -A` 误带别人的改动**。
+
+```bash
+node test/test-v193.js                 # 对外文案与零旧称检查
+node scripts/version.js check --release
+git add <自己的文件>
 git commit -m "说明这次改了什么"
-git push origin main              # 通道 1；失败时转下一条
+git push origin main                   # 被拒只允许 git pull --rebase 后重推，严禁 force push
+git status -sb                         # 确认本地 HEAD 与 origin/main 一致
 ```
 
-通道 2（`git push` 失败时）：
+远端与本地出现同内容不同 SHA 的平行历史（`! [rejected] (fetch first)`）时，先 `git diff --stat HEAD..origin/main` 核对文件树确无差异，再用 `git merge -s ours origin/main` 合入远端历史并正常推送，**绝不 force push**。
 
-```bash
-BASE=$(git rev-parse origin/main)   # 必须是 40 位完整 SHA（不要传短 SHA）
-node scripts/gh-api-push.js "$BASE"
-```
-
-推送后对齐并核验：
-
-```bash
-git fetch origin main && git reset --hard origin/main
-"/e/workbuddy/DevTools/gh/bin/gh.exe" api repos/GitHub360A/dbflow/commits/main --jq '.sha[0:7] + " " + .commit.message'
-```
-
-## 4. 发一个新版本（Tag + Release + 安装包）
+## 3. 发一个新版本（Tag + Release + 安装包）
 
 ```bash
 cd /e/workbuddy/Doubaodaddy
-GH="/e/workbuddy/DevTools/gh/bin/gh.exe"
-VER="1.9.4"
-SHA=$(git rev-parse HEAD)   # 40 位
+export GIT_SSH_COMMAND='ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new'
 
-# 1) 打 tag（远端）
-"$GH" api repos/GitHub360A/dbflow/git/refs -f ref="refs/tags/v$VER" -f sha="$SHA"
+# 1) 版本单一来源 + 构建同步 + 全量测试（24 组分版本 + 204 项 mock E2E）
+node scripts/version.js check --release
+node scripts/build-inject.js --check
+node test/test-v193.js
 
-# 2) 建 Release 并上传便携包（说明直接取 docs/releases/v$VER.md）
-"$GH" release create "v$VER" "release/DBFlow-Portable-$VER.zip" \
-  -R GitHub360A/dbflow \
-  --title "v$VER — 一句话说明" \
-  --notes-file "docs/releases/v$VER.md"
+# 2) 打包与 SHA 追加（版本取 package.json，产物放 release/，历史版本全部保留）
+bash scripts/release-build.sh
+
+# 3) 文档、站点与真机升级完成后，提交并推送 main，再推 annotated tag
+git fetch origin && git status -sb && git log --oneline -5
+git add <本次自己的文件>
+git commit -m "feat: v<版本> · 一句话说明"
+git push origin main
+git tag -a v<版本> HEAD -m "DBFlow v<版本> · 一句话说明"
+git push origin refs/tags/v<版本>
 ```
 
-查看 / 校验：
+**Release 自动创建**：`main` 推送会触发 `.github/workflows/release.yml`，在 runner 内用内置 `GITHUB_TOKEN`（`contents: write`）为最近 5 个 tag 幂等补齐缺失的 Release，并上传 `release/DBFlow-Portable-<版本>.zip`（标题与说明取自 `docs/releases/v<版本>.md`）。**不使用 PAT、不调用本机 `gh.exe`、不代点 UAC**。
+
+核验（公开只读 API / 浏览器）：
 
 ```bash
-"$GH" release view "v$VER" -R GitHub360A/dbflow --json name,isDraft,assets \
-  --jq '{name,isDraft,assets:[.assets[]|{name,size,digest}]}'
-sha256sum release/DBFlow-Portable-$VER.zip   # 与附件 digest 及 release/SHA256SUMS 比对
+curl -sS -H "Accept: application/vnd.github+json" \
+  "https://api.github.com/repos/GitHub360A/dbflow/releases/tags/v<版本>" \
+  | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const r=JSON.parse(s);(r.assets||[]).forEach(a=>console.log(a.name,a.size,a.digest))})"
+sha256sum release/DBFlow-Portable-<版本>.zip    # 与 asset digest、release/SHA256SUMS 一致
 ```
 
-## 5. 修改已有 Release 的标题 / 说明 / 附件
+若 Release 已在网页手工创建但缺附件，重推 `main` 会让工作流幂等补传，不重复建 Release。
 
-```bash
-GH="/e/workbuddy/DevTools/gh/bin/gh.exe"
-RID=$("$GH" api repos/GitHub360A/dbflow/releases/tags/v1.9.3 --jq '.id')
+## 4. 修改已有 Release 的标题 / 说明 / 附件
 
-# 改标题或说明：准备 JSON（name / body 任选），再 PATCH
-python - <<'PY'
-import json
-body = open('docs/releases/v1.9.3.md', encoding='utf-8').read()
-json.dump({'name': 'v1.9.3 · DBFlow / 豆Flow / dbflow', 'body': body}, open('.rel-payload.json','w',encoding='utf-8'), ensure_ascii=False)
-PY
-"$GH" api --method PATCH "repos/GitHub360A/dbflow/releases/$RID" --input .rel-payload.json
+SSH 只能推代码与 tag，**不负责编辑 Release**；本机禁止 `gh.exe` 与 PAT。在 GitHub 网页编辑，或调整 `.github/workflows/release.yml` 后推 `main` 由 runner 内置令牌处理。历史资产一律不删除；`release/SHA256SUMS` 只追加。
 
-# 列出附件（取资产 id 与文件名）
-"$GH" api "repos/GitHub360A/dbflow/releases/tags/v1.9.3" --jq '.assets[] | [.id,.name,.size] | @tsv'
+## 5. 线上发布页
 
-# 给附件改名（不用重新上传 35MB 包）
-"$GH" api --method PATCH "repos/GitHub360A/dbflow/releases/assets/<assetId>" -f name="DBFlow-Portable-1.9.3.zip"
-```
+目录 `dbflow-site/`，由 `workbuddy_sites_deploy` 发布。**覆盖线上前须经用户当次明确同意**；若返回 `SITES_ACCOUNT_MISMATCH`（应用归属另一账号），按规则停止，不改参数重试、不新建应用、不换目录绕行，需用户切回原发布账号后再次明确要求发布。发布后核验 `version.json`（版本 / 大小 / SHA）、首页 title 与主备下载返回 200 且字节数一致。
 
-**替换小附件内容**（如 `SHA256SUMS`）：
+## 6. 禁止事项与已知坑
 
-```bash
-# 先下载原文件（直接走 API，避免 release download 在大文件/代理下卡住）
-"$GH" api -H "Accept: application/octet-stream" "repos/GitHub360A/dbflow/releases/assets/<assetId>" > /tmp/SHA256SUMS
-# 修改后，上传时本地文件名必须与附件名完全一致，否则会新建一个附件
-"$GH" release upload v1.3.0 /tmp/SHA256SUMS -R GitHub360A/dbflow --clobber
-# 误建的附件可删除：
-"$GH" api --method DELETE "repos/GitHub360A/dbflow/releases/assets/<多余assetId>"
-```
+1. 禁 `gh auth login` / `gh auth setup-git` / 任何 `gh.exe`、禁 https 推、禁把 `credential.helper` 指向第三方 exe；禁提交 PAT / token / keystore / key.properties / 签名文件，禁把 PAT 明文贴进对话、日志或 `%TEMP%`。
+2. 禁 force push 到 main、禁删别人的分支、禁代点 UAC 弹窗；github.com 超时先查 DNS，解析成假 IP 由用户本人提权跑 hosts 修复脚本。
+3. CI 的 `shell: bash` 默认带 `-e`：需汇总失败的 step 要 `set +e` 自行判断退出码，否则错误注解与 commit status 全被跳过。
+4. Node 向管道写 stdout 全缓冲，异常退出会丢输出：不要用「没输出」推断「没执行」，把日志落文件或用 `tee`。
+5. Windows runner 无交互桌面会话，依赖 `WScript.Shell` 建快捷方式的真机演练在 CI 中跳过，改用语法与静态校验；相关 commit status 需 `permissions: { contents: read, statuses: write }`。
+6. GitHub 未认证 API 限流 60 次/小时，查 CI 注解前留意 `/rate_limit`；本地提交与推送走 SSH 不受影响。
+7. 对外文案与公开页面零旧称、零额外修饰措辞、标题只用 `·`；推送前跑 `node test/test-v193.js`。
 
-## 6. 踩过的坑
+## 7. 给自动化助手的最短指令模板
 
-- **`git push` 报 `CONNECT tunnel failed, response 502` / `SSL reset`**：重试；不行走通道 2（脚本纠正了短 SHA 报错：`base` 必须 40 位）。
-- **`gh release download` 可能长时间无输出**（代理卡住）：小文件直接用 `gh api -H "Accept: application/octet-stream"` 取。
-- **`gh release upload --clobber` 按文件名覆盖**：本地文件要叫 `SHA256SUMS` 才会覆盖同名附件，叫别的名字会新增附件。
-- **`gh release create` / `PATCH` 后要回查**：确认 `isDraft=false`、附件 `size` 与 `digest:sha256:...` 和本地 `sha256sum` 一致。
-- **不要在 GitHub 公开页面写旧称或额外修饰措辞**：公开文件里一律直接写名称（如 `v1.9.3 · DBFlow / 豆Flow / dbflow`），标题与正文只写名称和改动内容；旧称清单见本机 `USER_PREFERENCES.md`（该文件与 `dbflow-site/version.json` 已加入 `.gitignore`，不随仓库提交）；`src/server.js` 的更新源默认地址以 base64 保存，运行时解码。
-- **发布内容检查**：推送前跑 `node test/test-v193.js`；它包含「可发布内容零旧称」扫描（历史迁移目录名以编码常量放行）。
-- **历史资产不删除**：`release/` 下所有版本 ZIP 与 `release/SHA256SUMS` 全部保留；新版本只追加。
-- **在线发布页**：由本机 `workbuddy_sites_deploy` 发布，站点目录 `dbflow-site/`；发布页链接与 `sharecode` 只保存在本机 `USER_PREFERENCES.md`，不在 GitHub 页面出现。
-
-## 7. 给豆包的最短指令模板
-
-> 在 `E:\workbuddy\Doubaodaddy` 把本地改动发布到 GitHub：跑相关测试 → `git add -A && git commit` → `git push origin main`；若 `git push` 失败就运行 `node scripts/gh-api-push.js "$(git rev-parse origin/main)"`（base 用 40 位完整 SHA）；推送后用 `E:\workbuddy\DevTools\gh\bin\gh.exe` 回查远端提交与 Release 附件。
+> 在 `E:\workbuddy\Doubaodaddy` 推东西到 GitHub：先完整读 `E:\光猫\GitHub推送_通用指令.md`，跑三条自检与真实写权限验证；`git fetch` + `git status -sb` + `git log --oneline -5` 后只 add 自己的文件提交；一律 `git push origin main`（SSH），被拒只 `pull --rebase`，禁 force push、禁 `gh.exe`、禁 https 推、禁代点 UAC；tag 推送后由 `release.yml` 自动建 Release。
