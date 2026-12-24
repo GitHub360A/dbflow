@@ -914,7 +914,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       const hmNow = String(nowD.getHours()).padStart(2, '0') + ':' + String(nowD.getMinutes()).padStart(2, '0');
       await api('POST', '/api/power', { powerAction: 'lock', scheduleAt: '', dailyTime: hmNow });
       daemon.pageRunning = false;
-      daemon.checkPowerScenarios(Date.now());
+      daemon.checkPowerScenarios(nowD.getTime()); // 固定用计算 hmNow 的同一时刻，避免跨分钟边界偶发不匹配
       pw = (await api('GET', '/api/state')).power;
       assert(pw.shutdown.scheduled === true && pw.shutdown.reason === 'daily' && pw.shutdown.action === 'lock', '每日定时应安排锁屏: ' + JSON.stringify(pw.shutdown));
       await api('POST', '/api/power', { action: 'shutdown-cancel' });

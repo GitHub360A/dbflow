@@ -17,9 +17,9 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   console.log('\n[A] 版本单一来源（四处）');
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
-  assert.strictEqual(rows.length, 6);
+  assert.strictEqual(rows.length, 7);
   assert(go.includes('launcherVersion = "' + pkg.version + '"'));
-  ok('version.js check 6 项通过，package.json / inject.js / main.go 均为 ' + pkg.version);
+  ok('version.js check 7 项通过，package.json / inject 模板+分片 / main.go 均为 ' + pkg.version);
 
   console.log('\n[B] 伴随常驻模式（豆包启动即拉起豆Flow）');
   assert(go.includes('func runCompanion(') && go.includes('if hasArg("--companion")'), '应有伴随模式入口');

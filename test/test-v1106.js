@@ -20,7 +20,7 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   assert(/^1\.10\.(6|7|\d+)$/.test(pkg.version));
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
-  assert.strictEqual(rows.length, 6);
+  assert.strictEqual(rows.length, 7);
   ok('package.json / inject.js 内外层 / main.go 均为 ' + pkg.version);
 
   console.log('\n[B] Enable 生成的 VBS 语句顺序');

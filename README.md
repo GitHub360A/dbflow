@@ -1,11 +1,12 @@
-# DBFlow v1.10.12 · 豆Flow
+# DBFlow v1.10.13 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.10.12-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.10.13-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.10.13 inject 源码拆分与构建**：页面运行时 `pageSide(cfg)` 拆成 `src/renderer/` 10 个无依赖分片（core/dom/auth/auto/resume/enhance/panel/render/events/api），模板 `src/inject.template.js` 只留外壳；`node scripts/build-inject.js` 拼接回 `src/inject.js`（`--check` 校验同步），`buildInjectScript(cfg)` 输出逐字节不变；`version.js` 校验项 6→7。详见 [docs/releases/v1.10.13.md](docs/releases/v1.10.13.md)。
 > **v1.10.12 守护单实例锁 · 开机不再双守护**：`logs/daemon.lock` 排他创建互斥，先拿锁再做健康探测（第二个 `serve` 直接拒绝退出，不再回退 47833 端口）；看门狗自动恢复统一走 `serve`；启动器伴随冷启动等待 20→60 秒并消除日志重复写；修复 2026-12-24 开机实测伴随双拉起导致的重复注入/看门狗分裂。详见 [docs/releases/v1.10.12.md](docs/releases/v1.10.12.md)。
 > **v1.10.11 豆包升级自动适配自检**：守护在首次连接或豆包版本变化后自动后台只读运行 `dbflow adapt`（通过静默记 `doubao-adapt` 审计，未通过重试一次仍不过才发通知中心「豆包升级适配异常」）；CDP 掉线重连会重新复检版本；新开空对话不再误报消息节点失效。详见 [docs/releases/v1.10.11.md](docs/releases/v1.10.11.md)。
 > **v1.10.10 豆包启动路径与适配自检降噪**：守护自动拉起豆包与桌面 `Launch-Doubao.vbs` 统一优先官方外层启动器 `D:\Program Files\Doubao\Doubao.exe`（转发 `--remote-debugging-port=9222`），仅在外层缺失时才退回 `app\Doubao.exe`；`dbflow adapt` 新增空白页/未响应页判定，不再把刚启动未渲染完成误报为「核心选择器失效」。详见 [docs/releases/v1.10.10.md](docs/releases/v1.10.10.md)。
@@ -85,8 +86,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.10.12（`release/DBFlow-Portable-1.10.12.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.12 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.10.13（`release/DBFlow-Portable-1.10.13.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.13 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -128,7 +129,7 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 成品在 `release/DBFlow-Portable-1.10.11.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.10.12.zip 解压后：
+DBFlow-Portable-1.10.13.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -256,6 +257,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v11013.js            # v1.10.13 inject 源码拆分与构建：分片拼接、buildInjectScript 输出不变、篡改检出、版本脚本接线（4 项）
 node test/test-v11012.js            # v1.10.12 守护单实例锁 + 看门狗恢复走 serve + 启动器冷启动等待与日志单写（3 项）
 node test/test-v11011.js            # v1.10.11 豆包升级自动适配自检 + 掉线重连复检版本 + 空对话不误判 + 进展指纹剔除分叉按钮（7 项）
 node test/test-v11010.js            # v1.10.10 外层启动器优先 + 适配自检空白/未响应页降噪（3 项）
@@ -386,7 +388,11 @@ dbflow/
 │   ├── discover.js             探测豆包可执行文件路径（Windows / macOS）
 │   ├── cdp.js                  零依赖 CDP 客户端（Node 22 内置 WebSocket / fetch）
 │   ├── daemon.js               守护进程：注入、免打扰点击、自动续接、UAC 检测提醒、页面 RPC、账号/会话/主题
-│   ├── inject.js               页面侧运行时：五组导航控制台（首页/审计/校准/黑名单/外观偏好，可回退经典九标签）+ 弹窗识别 + 主题 + 输入框/会话/模型辅助
+│   ├── inject.js               页面侧运行时（构建产物）：由 src/renderer/*.js 分片 + src/inject.template.js 拼接生成，勿直接修改
+│   ├── inject.template.js      inject 外壳模板（文档注释 / 外层 VERSION / 占位行 / buildInjectScript / 导出）
+│   ├── renderer/               页面运行时源码分片（10 个，按文件名排序无依赖拼接为 pageSide 函数体）
+│   │   ├── 00-core.js / 01-dom.js / 02-auth.js / 03-auto.js / 04-resume.js
+│   │   └── 05-enhance.js / 06-panel.js / 07-render.js / 08-events.js / 09-api.js
 │   ├── server.js               本地 HTTP API（127.0.0.1:47832，X-DD-Token）
 │   ├── automation.js           自动化引擎（触发 / 步骤 / 日志 / 发现 / 导入导出）
 │   ├── theme.js                主题 CSS 生成（6 外观 + 壁纸）
@@ -427,11 +433,12 @@ dbflow/
 │   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗）
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
 │   ├── release-build.sh    一条命令发版构建（版本校验 → 打包 → 包内版本核对 → SHA-256 → 追加 SHA256SUMS）
-│   ├── version.js          版本单一来源工具（check [--release] / sync / set）
+│   ├── version.js          版本单一来源工具（check [--release] / sync / set；校验模板+分片+构建同步）
+│   ├── build-inject.js     inject 构建脚本（拼接 src/renderer/*.js → src/inject.js；--check / --list）
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.10.10.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.10.13.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

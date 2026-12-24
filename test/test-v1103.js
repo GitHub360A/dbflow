@@ -18,7 +18,7 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0, '源码版本应一致');
   assert(/^\d+\.\d+\.\d+$/.test(pkg.version), '版本号应为 x.y.z（历史回归不绑定固定版本）');
-  assert.strictEqual(rows.length, 6, '应校验 6 处');
+  assert.strictEqual(rows.length, 7, '应校验 7 处（v1.10.13 起含模板外层、分片内层与构建同步）');
   const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'version.js'), 'check'], { encoding: 'utf8' });
   assert.strictEqual(cli.status, 0, 'CLI 版本校验应通过');
   ok('version.js check：6 处源码版本一致（当前 ' + pkg.version + '）');

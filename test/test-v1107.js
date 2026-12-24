@@ -25,7 +25,7 @@ function runVbs(file, args) {
   assert(/^1\.10\.(?:7|[89]|\d{2,})$/.test(pkg.version), '版本不低于 1.10.7：' + pkg.version);
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
-  assert.strictEqual(rows.length, 6);
+  assert.strictEqual(rows.length, 7);
   ok('package.json / inject.js 内外层 / main.go 均为 ' + pkg.version);
 
   console.log('\n[B] Start 分支绝不关闭运行中的豆包');
