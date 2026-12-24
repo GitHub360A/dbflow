@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.10.13 | 2026-12-24 | `DBFlow-Portable-1.10.13.zip` | 35,695,956 | `42fe19a06a67bfa5aa8da79e3b3ec6dcc74dae685bacc0dee37d5e2f1313d61c` | inject 源码拆分与构建 · src/renderer/*.js 无依赖拼接 · buildInjectScript 输出逐字节不变（[说明](releases/v1.10.13.md)） |
 | v1.10.12 | 2026-12-24 | `DBFlow-Portable-1.10.12.zip` | 35,695,790 | `fbc5784fe721076603cfc90cdeea6804ea034bb79c8f032c2190ecabda640132` | 守护单实例锁 · 开机不再双守护 · 看门狗恢复走 serve · 启动器冷启动等待 60 秒 · 日志单写（[说明](releases/v1.10.12.md)） |
 | v1.10.10 | 2026-12-22 | `DBFlow-Portable-1.10.10.zip` | 35,691,230 | `4431b11eb063b6b3aa7c617187a6ced3cc67d4fe7c65b0fb8c5be3b3286e68d1` | 启动路径优先官方外层启动器 + 适配自检空白页/未响应页降噪（[说明](releases/v1.10.10.md)） |
 | v1.10.9 | 2026-12-22 | `DBFlow-Portable-1.10.9.zip` | 35,690,323 | `44022c4659a3ef4f3e8a76b6127a17b2b6e24b589f8db42519e027916ad14678` | 豆包升级自适应自检 `dbflow adapt` + 版本指纹审计 + 升级应对手册（[说明](releases/v1.10.9.md)） |

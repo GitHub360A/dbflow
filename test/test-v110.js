@@ -18,13 +18,13 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   const rows = versionTool.checkCode();
   const bad = rows.filter(function (r) { return !r.ok; });
   assert.strictEqual(bad.length, 0, '源码版本应一致: ' + JSON.stringify(bad));
-  assert.strictEqual(rows.length, 6, '应校验 6 处（package / inject 外层 / inject 内层 / main.go / server.js / cli.js）');
-  assert(rows.every(function (r) { return r.detail === pkg.version || /取自 package\.json/.test(r.name); }), '详情应显示当前版本: ' + JSON.stringify(rows));
+  assert.strictEqual(rows.length, 7, '应校验 7 处（package / inject 模板外层 / inject 分片内层 / 构建同步 / main.go / server.js / cli.js）');
+  assert(rows.every(function (r) { return r.detail === pkg.version || /取自 package\.json/.test(r.name) || /构建同步/.test(r.name); }), '详情应显示当前版本: ' + JSON.stringify(rows));
   const cli = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'version.js'), 'check'], { encoding: 'utf8' });
-  assert(cli.status === 0 && /版本校验通过：6 项/.test(cli.stdout), 'CLI check 应通过: ' + cli.stdout + cli.stderr);
+  assert(cli.status === 0 && /版本校验通过：7 项/.test(cli.stdout), 'CLI check 应通过: ' + cli.stdout + cli.stderr);
   const injectSrc = fs.readFileSync(path.join(ROOT, 'src', 'inject.js'), 'utf8');
   assert(injectSrc.includes("const VERSION = '" + pkg.version + "';") && injectSrc.includes("var VERSION = '" + pkg.version + "';"), 'inject 外层/内层版本应与 package.json 一致');
-  ok('version.js check：6 处源码版本一致（package / inject×2 / main.go / server.js / cli.js）且 CLI 退出码 0');
+  ok('version.js check：7 处源码版本一致（package / inject 模板+分片 / 构建同步 / main.go / server.js / cli.js）且 CLI 退出码 0');
 
   console.log('\n[B] 停更自愈防误触发：长任务静默段 / 别的会话在跑不再重载当前页');
   const base = { running: true, hasCandidate: false, sig: '100:1', lastSig: '100:1', unchangedMs: 300000, stuckSec: 240, now: 1000000, lastResyncAt: 0, cooldownSec: 600 };

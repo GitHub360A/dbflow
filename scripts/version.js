@@ -35,11 +35,20 @@ function checkCode() {
   const add = (name, ok, detail) => out.push({ name: name, ok: !!ok, detail: detail || '' });
   add('package.json version 为 x.y.z', SEMVER.test(v), v);
 
-  const inject = read('src/inject.js');
-  const m1 = inject.match(INJECT_OUTER_RE);
-  add('src/inject.js 外层 VERSION', !!m1 && m1[1] === v, m1 ? m1[1] : '未找到');
-  const m2 = inject.match(INJECT_INNER_RE);
-  add('src/inject.js 内层 VERSION', !!m2 && m2[1] === v, m2 ? m2[1] : '未找到');
+  // v1.10.13 起 inject 源码拆分：外层 VERSION 在模板，内层 VERSION 在分片 00-core.js，src/inject.js 为拼接产物
+  const tpl = read('src/inject.template.js');
+  const m1 = tpl.match(INJECT_OUTER_RE);
+  add('src/inject.template.js 外层 VERSION', !!m1 && m1[1] === v, m1 ? m1[1] : '未找到');
+  const core = read('src/renderer/00-core.js');
+  const m2 = core.match(INJECT_INNER_RE);
+  add('src/renderer/00-core.js 内层 VERSION', !!m2 && m2[1] === v, m2 ? m2[1] : '未找到');
+  try {
+    const bi = require('./build-inject');
+    const bc = bi.check();
+    add('src/inject.js 与 src/renderer/*.js 构建同步', bc.ok, bc.ok ? (bi.chunkNames().length + ' 个分片') : '请运行 node scripts/build-inject.js');
+  } catch (e) {
+    add('src/inject.js 与 src/renderer/*.js 构建同步', false, String(e && e.message || e));
+  }
 
   const go = read('scripts/windows-native/main.go');
   const m3 = go.match(MAIN_GO_RE);
@@ -93,7 +102,8 @@ function sync() {
   if (!SEMVER.test(v)) throw new Error('package.json 版本号不合法: ' + v);
   const changed = [];
   const files = [
-    { rel: 'src/inject.js', res: [INJECT_OUTER_RE, INJECT_INNER_RE] },
+    { rel: 'src/inject.template.js', res: [INJECT_OUTER_RE] },
+    { rel: 'src/renderer/00-core.js', res: [INJECT_INNER_RE] },
     { rel: 'scripts/windows-native/main.go', res: [MAIN_GO_RE] }
   ];
   for (const f of files) {
@@ -109,6 +119,16 @@ function sync() {
       }
     }
     if (after !== before) fs.writeFileSync(abs, after, 'utf8');
+  }
+  // 分片改完后重新拼接 src/inject.js（保持产物与源码一致）
+  if (exists('src/inject.template.js') && exists('src/renderer')) {
+    const bi = require('./build-inject');
+    const beforeOut = exists('src/inject.js') ? read('src/inject.js') : '';
+    const afterOut = bi.render();
+    if (afterOut !== beforeOut) {
+      fs.writeFileSync(path.join(ROOT, 'src/inject.js'), afterOut, 'utf8');
+      changed.push('src/inject.js: 由 src/renderer/*.js 重新拼接');
+    }
   }
   return changed;
 }

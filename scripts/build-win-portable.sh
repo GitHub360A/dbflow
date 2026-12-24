@@ -94,7 +94,11 @@ printf 'portable\n' > "$STAGE/DBFlow.portable"
 cp "$WORK/DBFlowLauncher.exe" "$STAGE/DBFlowLauncher.exe"
 cp LICENSE "$STAGE/LICENSE"
 cp bin/dbflow.js "$STAGE/scripts/bin/dbflow.js"
-cp src/*.js "$STAGE/scripts/src/"
+# 拷贝运行时代码；inject.template.js 只用于本地构建（运行时只需要拼接产物 src/inject.js），不随包分发
+for _f in src/*.js; do
+  case "$_f" in *inject.template.js) continue;; esac
+  cp "$_f" "$STAGE/scripts/src/"
+done
 cp package.json "$STAGE/scripts/package.json"
 # 手动指定豆包路径的示例（找不到豆包时，用户把它复制为 doubao-app.txt 并填入真实路径）
 cat > "$STAGE/scripts/doubao-app.txt.example" <<'EOF'

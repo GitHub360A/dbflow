@@ -25,7 +25,7 @@ function ok(name) { pass++; console.log('  ✓ ' + name); }
   assert(/^\d+\.\d+\.\d+$/.test(pkg.version), '版本号格式合法');
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
-  assert.strictEqual(rows.length, 6);
+  assert.strictEqual(rows.length, 7);
   ok('package.json / inject.js 内外层 / main.go 均为 ' + pkg.version);
 
   console.log('\n[B] serve 入口：本地 API 与豆包调试端口解耦');

@@ -2,6 +2,15 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.13 · 2026-12-24 · DBFlow / 豆Flow / dbflow
+
+- **inject 源码拆分**：新增 `src/renderer/` 10 个无依赖分片（`00-core` / `01-dom` / `02-auth` / `03-auto` / `04-resume` / `05-enhance` / `06-panel` / `07-render` / `08-events` / `09-api`），全部位于 `pageSide(cfg)` 函数体内、共享同一函数作用域，不引用任何 Node 侧标识符；新增 `src/inject.template.js` 外壳（`'use strict'`、文档注释、外层 `VERSION`、占位行 `/* @@RENDERER@@ */`、`buildInjectScript`、`module.exports`），`src/inject.js` 变为由模板 + 分片拼接生成的产物（仍提交入库、运行时唯一入口）。
+- **构建脚本**：新增 `scripts/build-inject.js`（npm 脚本 `build:inject` / `build:inject:check`），按文件名排序拼接分片并整行替换占位行生成 `src/inject.js`；`--check` 校验产物同步（不同步退出码 1）、`--list` 列出分片行数与字节数；拆分前后 `pageSide.toString()` 与 `buildInjectScript(cfg)` 输出逐字节一致（除版本字面量）。
+- **版本单一来源适配**：`scripts/version.js` 改为校验/改写模板外层 `VERSION` 与 `src/renderer/00-core.js` 内层 `VERSION`，并新增「`src/inject.js` 与分片构建同步」校验项（6 → 7 项）；`sync` 改完分片后自动重新拼接产物。打包脚本 `scripts/build-win-portable.sh` 不再把 `inject.template.js` 带入发布包。
+- **测试健壮性**：全量 mock E2E「每日定时」用例固定使用计算 `HH:MM` 的同一时刻调用 `checkPowerScenarios`，消除恰好跨分钟边界时偶发不匹配（非产品缺陷）。
+- **测试**：新增 `test/test-v11013.js` 4 项（分片与模板结构 / 产物与 `buildInjectScript` 输出 / 篡改检出与恢复 / 版本脚本与 npm 脚本接线）；分版本 22 组 160 项、全量 mock E2E 204 项（`.localtest/e2e-v11013-try2.log`）、`check --release` 通过。
+- **包**：`DBFlow-Portable-1.10.13.zip`（35,695,956 字节，SHA-256 `42fe19a06a67bfa5aa8da79e3b3ec6dcc74dae685bacc0dee37d5e2f1313d61c`）。
+
 ## v1.10.12 · 2026-12-24 · DBFlow / 豆Flow / dbflow
 
 - **守护单实例锁**：新增 `src/instance.js`，`logs/daemon.lock` 排他创建互斥；`cmdServe` 先拿锁再做健康探测，`runDaemon` / `cmdStart` 同样拿锁（同进程幂等）。锁内 PID 存活则拒绝启动并提示「本地服务已在运行」；PID 已死或过期损坏锁自动清理接管；不可写目录降级无锁启动；退出只释放归属自己的锁。修复开机多路拉起在冷启动窗口双双放行、第二个守护回退 47833 形成双守护的问题。
