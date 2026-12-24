@@ -31,6 +31,7 @@ jobs:
           REL_TAG_INPUT: ${{ inputs.tag }}
         run: |
           set -e
+          trap 'echo "::error::Release Sync 失败（行 $LINENO）: $BASH_COMMAND"' ERR
           API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
           UPL="https://uploads.github.com/repos/${GITHUB_REPOSITORY}"
           AUTH="Authorization: Bearer ${GH_REL_TOKEN}"
@@ -59,15 +60,28 @@ jobs:
               name=$(head -n 1 "$notes" | sed 's/^# //')
               body=$(cat "$notes")
               payload=$(node -e 'const [t,n,b]=process.argv.slice(1);process.stdout.write(JSON.stringify({tag_name:t,name:n,body:b,draft:false,prerelease:false}))' "$tag" "$name" "$body")
-              rel=$(curl -fsS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/json" -d "$payload" "$API/releases")
+              resp=$(curl -sS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/json" \
+                -d "$payload" -w '\n__HTTP__%{http_code}' "$API/releases")
+              code=$(printf '%s' "$resp" | tail -n 1 | sed 's/__HTTP__//')
+              if [ "$code" != "201" ]; then
+                echo "::error::[$tag] 创建 Release 失败 HTTP=$code $(printf '%s' "$resp" | head -c 400 | tr '\n' ' ')"
+                exit 1
+              fi
+              rel=$(printf '%s' "$resp" | sed '$d')
               echo "[$tag] Release 已创建"
             fi
 
             rel_id=$(printf '%s' "$rel" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).id))')
             has_asset=$(printf '%s' "$rel" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).assets||[]).some(a=>a.name===process.argv[1])?"yes":"no"))' "DBFlow-Portable-${ver}.zip")
             if [ "$has_asset" != "yes" ]; then
-              curl -fsS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/zip" \
-                --data-binary @"$zip" "$UPL/releases/${rel_id}/assets?name=DBFlow-Portable-${ver}.zip" > /dev/null
+              resp=$(curl -sS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/zip" \
+                --data-binary @"$zip" -w '\n__HTTP__%{http_code}' \
+                "$UPL/releases/${rel_id}/assets?name=DBFlow-Portable-${ver}.zip")
+              code=$(printf '%s' "$resp" | tail -n 1 | sed 's/__HTTP__//')
+              if [ "$code" != "201" ]; then
+                echo "::error::[$tag] 上传 zip 失败 HTTP=$code $(printf '%s' "$resp" | head -c 400 | tr '\n' ' ')"
+                exit 1
+              fi
               echo "[$tag] zip 资产已上传"
             else
               echo "[$tag] zip 资产已存在，跳过"
