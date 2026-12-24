@@ -2,6 +2,14 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.12 · 2026-12-24 · DBFlow / 豆Flow / dbflow
+
+- **守护单实例锁**：新增 `src/instance.js`，`logs/daemon.lock` 排他创建互斥；`cmdServe` 先拿锁再做健康探测，`runDaemon` / `cmdStart` 同样拿锁（同进程幂等）。锁内 PID 存活则拒绝启动并提示「本地服务已在运行」；PID 已死或过期损坏锁自动清理接管；不可写目录降级无锁启动；退出只释放归属自己的锁。修复开机多路拉起在冷启动窗口双双放行、第二个守护回退 47833 形成双守护的问题。
+- **看门狗自动恢复改走 `serve`**：不再用 `start`，避免豆包未运行时看门狗触发带调试端口拉起豆包，符合「自动恢复绝不启动/关闭豆包」铁律。
+- **启动器冷启动等待加长 + 日志单写**：`companionReadyWaitTicks = 120`（120 × 500ms = 60 秒，原 20 秒；开机冷启动实测可达 41 秒），等待超时只记日志不重复拉起；`launchDaemonDetached` 不再同时传 `DBFLOW_LOG_FILE`，消除每行日志重复写两遍。
+- **测试**：新增 `test/test-v11012.js` 3 项（锁单元行为 / 接线静态校验 / 双 `serve` 真进程集成：第二个拒绝退出且无第二端口，`/api/shutdown` 后锁清理）；分版本 21 组 156 项、全量 mock E2E 204 项（`.localtest/e2e-v11012-try1.log`）、`check --release` 12 项通过。
+- **包**：`DBFlow-Portable-1.10.12.zip`（35,695,790 字节，SHA-256 `fbc5784fe721076603cfc90cdeea6804ea034bb79c8f032c2190ecabda640132`）。
+
 ## v1.10.11 · 2026-12-22 · DBFlow / 豆Flow / dbflow
 
 - **豆包升级自动适配自检**：首次连接或豆包版本变化（含升级后重启重连）后，守护延迟 6 秒在后台只读运行 `adapt.probeAll`，通过则静默写 `doubao-adapt` 审计与 `[适配] 自动自检通过`；未通过先 20 秒后重试一次，仍未通过才写报告、审计并发出通知中心「豆包升级适配异常」（新增 `notify.events.adapt` 事件类别、审计类型标签与设置页开关）。CLI 启动的守护默认开启，`DD_ADAPT_AUTO=0` 可关闭。

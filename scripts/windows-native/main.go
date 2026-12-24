@@ -36,7 +36,7 @@ import (
 )
 
 const (
-	launcherVersion = "1.10.11"
+	launcherVersion = "1.10.12"
 
 	createNoWindow       = 0x08000000
 	createNewProcessGrp  = 0x00000200
@@ -404,7 +404,9 @@ func launchDaemonDetached(appDir, data string) error {
 	}
 	cmd := exec.Command(node, script, "serve")
 	cmd.Dir = filepath.Join(appDir, "scripts")
-	cmd.Env = cleanEnv("DBFLOW_HOME="+data, "DBFLOW_LAUNCHER=1", "DBFLOW_LOG_FILE="+logPath)
+	// v1.10.12：不再同时传 DBFLOW_LOG_FILE —— stdout/stderr 已直接重定向到同一日志文件，
+	// 若再让 Node 端 installLogTee 旁路写一份，每行日志会重复两次（v1.10.11 开机实测确认）。
+	cmd.Env = cleanEnv("DBFLOW_HOME="+data, "DBFLOW_LAUNCHER=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: createNoWindow | createNewProcessGrp,
@@ -460,7 +462,7 @@ func runSupervise(appDir, data string) int {
 					logLine(data, "[监督] 自动拉起失败：%v", err)
 				}
 				misses = 0
-				for i := 0; i < 40 && !stopRequested(); i++ {
+				for i := 0; i < companionReadyWaitTicks && !stopRequested(); i++ {
 					time.Sleep(500 * time.Millisecond)
 					if daemonRunning(data) {
 						logLine(data, "[监督] 守护进程已自动恢复")
@@ -621,6 +623,11 @@ func spawnCompanionDetached(appDir, data string) {
 	logLine(data, "companion spawned")
 }
 
+// companionReadyWaitTicks：拉起守护后的冷启动等待上限（120 × 500ms = 60 秒）。
+// v1.10.12：开机冷启动实测可达 40 秒以上（v1.10.11 首次启动 41 秒才监听 47832），
+// 旧值 40（20 秒）会在首实例尚未就绪时误判并重复拉起；现延长等待并叠加 Node 单实例锁双保险。
+const companionReadyWaitTicks = 120
+
 // runCompanion：伴随常驻。豆包主进程在、本地服务不健康、常驻监督也不在时，拉起守护；
 // 暂停标记存在时只维持心跳不拉起，直到用户主动启动一次豆Flow（runStart 会删除该标记）。
 func runCompanion(appDir, data string) int {
@@ -670,12 +677,17 @@ func runCompanion(appDir, data string) int {
 			if err := launchDaemonDetached(appDir, data); err != nil {
 				logLine(data, "[伴随] 自动拉起失败：%v", err)
 			}
-			for i := 0; i < 40; i++ {
+			recovered := false
+			for i := 0; i < companionReadyWaitTicks; i++ {
 				time.Sleep(500 * time.Millisecond)
 				if daemonRunning(data) {
 					logLine(data, "[伴随] 豆Flow 已自动恢复")
+					recovered = true
 					break
 				}
+			}
+			if !recovered {
+				logLine(data, "[伴随] 守护进程冷启动较慢（已等待 %d 秒），继续观察，不重复拉起", companionReadyWaitTicks/2)
 			}
 			misses = 0
 		}
