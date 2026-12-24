@@ -1,0 +1,75 @@
+# DBFlow / 豆Flow 发布物同步：为本仓库已有 tag 幂等补齐 GitHub Release 与 zip 资产。
+# 只在 GitHub Actions runner 内使用内置 GITHUB_TOKEN；不使用 PAT、不调用本机 gh.exe、不接触真机。
+name: Release Sync
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '只同步指定 tag（留空则同步最近 5 个 tag）'
+        required: false
+        type: string
+
+jobs:
+  sync-releases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 补齐缺失的 Release 与 zip 资产
+        shell: bash
+        env:
+          GH_REL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -e
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          UPL="https://uploads.github.com/repos/${GITHUB_REPOSITORY}"
+          AUTH="Authorization: Bearer ${GH_REL_TOKEN}"
+          ACC="Accept: application/vnd.github+json"
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tags="${GITHUB_REF_NAME}"
+          elif [ -n "${REL_TAG_INPUT}" ]; then
+            tags="${REL_TAG_INPUT}"
+          else
+            git fetch --tags origin
+            tags=$(git tag --list 'v*' | sort -V | tail -n 5 | tr '\n' ' ')
+          fi
+
+          for tag in $tags; do
+            ver="${tag#v}"
+            zip="release/DBFlow-Portable-${ver}.zip"
+            if [ ! -f "$zip" ]; then
+              echo "::warning::[$tag] 仓库内无 $zip，跳过"
+              continue
+            fi
+
+            rel=$(curl -fsS -H "$AUTH" -H "$ACC" "$API/releases/tags/$tag" 2>/dev/null || true)
+            if [ -z "$rel" ]; then
+              notes="docs/releases/${ver}.md"
+              name=$(head -n 1 "$notes" | sed 's/^# //')
+              body=$(cat "$notes")
+              payload=$(node -e 'const [t,n,b]=process.argv.slice(1);process.stdout.write(JSON.stringify({tag_name:t,name:n,body:b,draft:false,prerelease:false}))' "$tag" "$name" "$body")
+              rel=$(curl -fsS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/json" -d "$payload" "$API/releases")
+              echo "[$tag] Release 已创建"
+            fi
+
+            rel_id=$(printf '%s' "$rel" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).id))')
+            has_asset=$(printf '%s' "$rel" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).assets||[]).some(a=>a.name===process.argv[1])?"yes":"no"))' "DBFlow-Portable-${ver}.zip")
+            if [ "$has_asset" != "yes" ]; then
+              curl -fsS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/zip" \
+                --data-binary @"$zip" "$UPL/releases/${rel_id}/assets?name=DBFlow-Portable-${ver}.zip" > /dev/null
+              echo "[$tag] zip 资产已上传"
+            else
+              echo "[$tag] zip 资产已存在，跳过"
+            fi
+          done
