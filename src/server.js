@@ -78,20 +78,31 @@ function builtinPhraseVars(now, accountName) {
   };
 }
 
-/** 暂存队列排序：newest（默认）/ oldest / conversation（按会话名再按时间倒序） */
+/** 暂存队列排序：newest（默认）/ oldest / conversation（按会话名再按时间倒序）
+ *  同毫秒 createdAt 相等时，用原始数组下标做稳定次级比较：
+ *  push 走 unshift，下标越小越晚插入，故 newest 按下标升序、oldest 按下标降序。
+ */
 function sortStaged(items, mode) {
-  var arr = (Array.isArray(items) ? items : []).slice();
+  var list = Array.isArray(items) ? items : [];
   var m = mode || 'newest';
-  arr.sort(function (a, b) {
-    if (m === 'oldest') return (a.createdAt || 0) - (b.createdAt || 0);
+  var wrapped = list.map(function (it, i) { return { it: it, i: i }; });
+  wrapped.sort(function (A, B) {
+    var a = A.it || {}, b = B.it || {};
+    var ta = a.createdAt || 0, tb = b.createdAt || 0;
     if (m === 'conversation') {
       var ca = String(a.conversation || ''), cb = String(b.conversation || '');
       if (ca !== cb) return ca.localeCompare(cb);
-      return (b.createdAt || 0) - (a.createdAt || 0);
+      if (ta !== tb) return tb - ta;
+      return A.i - B.i;
     }
-    return (b.createdAt || 0) - (a.createdAt || 0);
+    if (m === 'oldest') {
+      if (ta !== tb) return ta - tb;
+      return B.i - A.i;
+    }
+    if (ta !== tb) return tb - ta;
+    return A.i - B.i;
   });
-  return arr;
+  return wrapped.map(function (w) { return w.it; });
 }
 
 /** 暂存搜索：q 分词 AND，命中 text / conversation */

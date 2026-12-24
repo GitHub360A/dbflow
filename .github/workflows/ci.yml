@@ -13,6 +13,10 @@ jobs:
   test-windows:
     runs-on: windows-latest
     timeout-minutes: 30
+    # 默认令牌只读，写 commit status 需要显式授予 statuses: write
+    permissions:
+      contents: read
+      statuses: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
