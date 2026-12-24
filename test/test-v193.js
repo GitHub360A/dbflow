@@ -98,9 +98,11 @@ function walk(dir, exts, out) {
   ok('新目录 %APPDATA%\\DBFlow + 旧目录只读复制（排除 logs/updates/daemon.json，旧目录保留）');
 
   console.log('\n[E] 可发布内容零旧称');
+  // USER_PREFERENCES.md 属 git 忽略的本机偏好文件，CI 干净检出时可能不存在；存在才校验
   const docFiles = ['README.md', 'CHANGELOG.md', 'USER_PREFERENCES.md', 'package.json',
     'dbflow-site/index.html', 'dbflow-site/version.json']
     .map(f => path.join(ROOT, f))
+    .filter(f => fs.existsSync(f))
     .concat(walk(path.join(ROOT, 'docs'), ['.md']));
   const hits = [];
   // 线上发布页域名由已发布应用绑定，仍为历史子域（无法在本工作区改名），属基础设施地址，单独放行
