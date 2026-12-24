@@ -38,7 +38,7 @@ jobs:
             echo "$out"
             if [ "$rc" -ne 0 ]; then
               msg=$(echo "$out" | tail -n 12 | tr '\n' ' ' | tr -d '\r')
-              echo "::error title=$f 失败::$msg"
+              echo "::error::[$f] $msg"
               failed=$((failed + 1))
             fi
             total=$((total + 1))
