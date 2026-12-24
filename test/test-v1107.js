@@ -57,6 +57,11 @@ function runVbs(file, args) {
   console.log('\n[D] 快捷方式接入与可逆还原（隔离桌面演练）');
   assert(!/taskkill|runas|Stop-Process/i.test(shortcutVbs), '快捷方式脚本不杀进程、不提权');
   assert(shortcutVbs.includes('doubao-shortcut-orig.txt') && shortcutVbs.includes('Launch-Doubao.vbs'));
+  if (process.env.GITHUB_ACTIONS) {
+    console.log('  ⚠ CI runner 无交互桌面快捷方式会话，跳过 [D] cscript 真机演练（[C] 已完成 VBS 引擎编译校验）');
+    console.log('\n通过 ' + pass + ' 项（v1.10.7 不关豆包与桌面豆包直启 DBFlow；CI 跳过桌面快捷方式真机演练）');
+    return;
+  }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dbflow-shortcut-'));
   const desk = path.join(tmp, 'desktop');
   fs.mkdirSync(desk);
