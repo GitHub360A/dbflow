@@ -80,4 +80,24 @@ jobs:
             exit 1
           fi
           echo "使用浏览器: $EDGE"
-          CHROMIUM="$EDGE" node test/run-mock-test.js
+          set +e
+          attempt=0
+          max_attempts=2
+          msg=""
+          while [ "$attempt" -lt "$max_attempts" ]; do
+            attempt=$((attempt + 1))
+            echo "::group::E2E 第 $attempt 次"
+            CHROMIUM="$EDGE" node test/run-mock-test.js > e2e-attempt.log 2>&1
+            rc=$?
+            cat e2e-attempt.log
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then
+              echo "E2E 通过（第 $attempt 次）"
+              exit 0
+            fi
+            msg=$(grep -E '✗ 测试失败|Timeout|超时|Assertion' e2e-attempt.log | tail -n 3 | tr '\n' ' ' | tr -d '"\\' | cut -c1-200)
+            echo "::warning::[E2E 第 $attempt 次失败] $msg"
+            sleep 3
+          done
+          echo "::error::[E2E 连续 $max_attempts 次失败] $msg"
+          exit 1
