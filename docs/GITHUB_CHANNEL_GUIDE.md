@@ -1,7 +1,14 @@
 # 本机发布通道操作指南（给豆包 / 自动化助手）
 
-> 目标：这台 Windows 电脑上的助手（包括豆包）按本文即可把本工作区的改动发布到 GitHub：`GitHub360A/dbflow`。
-> 所有步骤都在**本机**执行，不需要登录网页，也不需要额外申请令牌。
+> ⚠️ **2026-12-24 起本文下方「gh.exe / gh API」历史通道全部废弃，禁止执行。**
+> 现行唯一规范（有分歧以该文件为准）：`E:\光猫\GitHub推送_通用指令.md`。摘要：
+> 1. remote 固定 `git@github.com:GitHub360A/dbflow.git`，**一律 SSH 推送，禁 https 推、禁调用任何 `gh.exe`、禁 `gh auth login` / `gh auth setup-git`**（会写回失效 `gho_` token 并劫持 `credential.https://github.com.helper` 导致 401）。
+> 2. 开工前三自检：`ssh -T git@github.com`（期望 `Hi GitHub360A!`）、`Resolve-DnsName github.com`（期望 `140.82.112.3`）、`git ls-remote --heads origin`（exit 0）。密钥固定 `C:\Users\admin\.ssh\github_ed25519`，config 指向 `ssh.github.com:443`，不新建 key、不改 config。
+> 3. 若 `credential.https://github.com.helper` 指向任何 `*.exe`，改回 `manager` 并设 `credential.credentialStore=wincred`。若 DNS 解析成 `20.6.7.17` 等假 IP，由用户本人以管理员权限跑 `C:\Users\admin\gh_hosts_fix.ps1`（UAC 不得代点）。
+> 4. 写权限验证必须真实推临时分支 `_ssh_write_test` 后删除，`push --dry-run` 与 API 权限均不算数；严禁提交 PAT/token/keystore/key.properties/签名文件，严禁 force push 到 main。
+> 5. 远端与本地出现同内容不同 SHA 的平行历史（`fetch first`）时，确认树一致后用 `git merge -s ours origin/main` 合入再正常推送；GitHub Release 走网页或 Actions 工作流创建，不调用本地 `gh.exe`。
+>
+> 以下为 2026-12-24 之前的历史记录，仅供考古，勿照做。
 
 ## 1. 本机环境与凭据（已就绪）
 
