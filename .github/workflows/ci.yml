@@ -31,20 +31,30 @@ jobs:
           set -u
           total=0
           failed=0
+          summary=""
           for f in test/test-v*.js; do
-            echo "== $f"
+            echo "::group::$f"
             out=$(node "$f" 2>&1)
             rc=$?
             echo "$out"
+            echo "::endgroup::"
             if [ "$rc" -ne 0 ]; then
-              msg=$(echo "$out" | tail -n 12 | tr '\n' ' ' | tr -d '\r')
+              msg=$(echo "$out" | grep -E '失败|Error|Assertion|ENOENT|Cannot' | tail -n 2 | tr '\n' ' ' | tr -d '\r' | tr -d '"\\' | cut -c1-100)
               echo "::error::[$f] $msg"
               failed=$((failed + 1))
+              summary="${summary}${f}: ${msg} | "
             fi
             total=$((total + 1))
           done
           echo "passed $((total - failed)) / $total version test files"
-          if [ "$failed" -ne 0 ]; then exit 1; fi
+          if [ "$failed" -ne 0 ]; then
+            desc=$(printf '%s' "$summary" | cut -c1-140)
+            curl -sS -X POST "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              -d "{\"state\":\"failure\",\"context\":\"ci/version-tests\",\"description\":\"$desc\"}" || true
+            exit 1
+          fi
 
       - name: 定位 Edge 并运行全量 mock 端到端测试
         shell: bash
