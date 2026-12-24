@@ -1,6 +1,6 @@
 {
   "name": "dbflow",
-  "version": "1.10.14",
+  "version": "1.10.15",
   "description": "豆Flow（DBFlow）— 豆包桌面端自动化控制台（CDP 注入）：授权免打扰 + 账号/主题/会话/模型/自动化/电脑等全套增强",
   "bin": {
     "dbflow": "bin/dbflow.js"

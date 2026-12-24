@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.10.15 | 2026-12-24 | `DBFlow-Portable-1.10.15.zip` | 35,698,554 | `8bf58336e5124f7ebc21432241678522b018e6262d9a7aaaa2bc76bd2d116c9e` | 守护长期内存采样与 24h 观察能力 + GitHub Actions CI 工作流（[说明](releases/v1.10.15.md)） |
 | v1.10.14 | 2026-12-24 | `DBFlow-Portable-1.10.14.zip` | 35,696,349 | `9ef92d87ed9ca0b2ce2b5f579b336e2ca8c4aee7ab1be18d57e7e1500d2f85a8` | 豆包重启/升级冷启动适配自检静默等待 · 不再误弹桌面通知（[说明](releases/v1.10.14.md)） |
 | v1.10.13 | 2026-12-24 | `DBFlow-Portable-1.10.13.zip` | 35,695,956 | `42fe19a06a67bfa5aa8da79e3b3ec6dcc74dae685bacc0dee37d5e2f1313d61c` | inject 源码拆分与构建 · src/renderer/*.js 无依赖拼接 · buildInjectScript 输出逐字节不变（[说明](releases/v1.10.13.md)） |
 | v1.10.12 | 2026-12-24 | `DBFlow-Portable-1.10.12.zip` | 35,695,790 | `fbc5784fe721076603cfc90cdeea6804ea034bb79c8f032c2190ecabda640132` | 守护单实例锁 · 开机不再双守护 · 看门狗恢复走 serve · 启动器冷启动等待 60 秒 · 日志单写（[说明](releases/v1.10.12.md)） |

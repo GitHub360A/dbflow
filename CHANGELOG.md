@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.15 · 2026-12-24 · DBFlow / 豆Flow / dbflow
+
+- **守护长期内存采样**：新增 `src/memory-log.js`，守护首次 tick 写基线、此后每 30 分钟写一条 `{ts,pid,version,rssMB,heapUsedMB,heapTotalMB}` 到本机 `logs/memory.jsonl`，保留最近 72 条（36 小时）、跳过损坏行、失败静默；提供 `summarize()` 计算首末 RSS 与漂移，用于验收「连续运行 24h 内存无持续增长」。
+- **GitHub Actions CI 工作流落地**：新增 `.github/workflows/ci.yml`（Windows runner / Node 22 / Edge 路径探测），执行版本与构建同步、全部分版本测试与全量 mock E2E；不构建发布包、不上传产物、不接触真机。因 GitHub 令牌 401 失效，暂本地提交待重认证后推送。
+- **测试**：新增 `test/test-v11015.js` 4 项；分版本 24 组 168 项、全量 mock E2E 204 项、版本一致性 13 项全部通过。
+- **包**：`DBFlow-Portable-1.10.15.zip`（35,698,554 字节，SHA-256 `8bf58336e5124f7ebc21432241678522b018e6262d9a7aaaa2bc76bd2d116c9e`）。
+
 ## v1.10.14 · 2026-12-24 · DBFlow / 豆Flow / dbflow
 
 - **豆包重启/升级冷启动适配自检不误报**：豆包重启或升级后对话页需要时间渲染，v1.10.11 起的自动适配自检在 6 秒首检 + 20 秒重试期间若页面仍空白就会记 `doubao-adapt missing` 并弹桌面通知（2026-12-24 13:58–13:59 豆包重启实测触发该误报，尽管随后渲染完成、面板注入正常且 `dbflow adapt`=ok）。

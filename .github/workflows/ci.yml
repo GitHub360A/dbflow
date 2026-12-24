@@ -1,0 +1,57 @@
+# DBFlow / 豆Flow CI：仅做版本一致性、构建同步、分版本测试与全量 mock E2E。
+# 不构建发布包、不上传产物、不接触真机与用户数据。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 版本单一来源与 inject 构建同步
+        shell: bash
+        run: |
+          node scripts/version.js check --release
+          node scripts/build-inject.js --check
+
+      - name: 分版本测试（全量）
+        shell: bash
+        run: |
+          set -e
+          total=0
+          for f in test/test-v*.js; do
+            echo "== $f"
+            node "$f"
+            total=$((total + 1))
+          done
+          echo "passed $total version test files"
+
+      - name: 定位 Edge 并运行全量 mock 端到端测试
+        shell: bash
+        run: |
+          set -e
+          candidates=(
+            "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+            "/c/Program Files/Microsoft/Edge/Application/msedge.exe"
+          )
+          EDGE=""
+          for c in "${candidates[@]}"; do
+            if [ -f "$c" ]; then EDGE="$c"; break; fi
+          done
+          if [ -z "$EDGE" ]; then
+            echo "::error::未找到 Microsoft Edge，无法运行 mock E2E"
+            exit 1
+          fi
+          echo "使用浏览器: $EDGE"
+          CHROMIUM="$EDGE" node test/run-mock-test.js

@@ -22,6 +22,7 @@ const { ApiServer } = require('./server');
 const { Power, normalizePowerAction, powerActionLabel } = require('./power');
 const { buildThemeCss, wallpaperPayload } = require('./theme');
 const { DoubaoGuard } = require('./guard');
+const memoryLog = require('./memory-log');
 
 const DATA_DIR = store.HOME;
 const AUDIT_DIR = store.AUDIT_DIR;
@@ -323,6 +324,9 @@ class Daemon {
     // v1.10.14：豆包重启/升级冷启动页面尚未渲染完时，最多静默等待几轮再判定，避免误弹桌面通知
     this.adaptPendingMax = Number(opts.adaptPendingMax) || 3;
     this._adaptCheck = { running: false, tries: 0, browser: '', timer: null };
+    // v1.10.15：每 30 分钟写一条守护内存采样到 logs/memory.jsonl，支持 24h 内存稳定性观察
+    this.memorySampleMs = Number(opts.memorySampleMs) || memoryLog.DEFAULT_INTERVAL_MS;
+    this._lastMemorySampleAt = 0;
 
     this.conns = new Map(); // targetId -> { cdp, title, url, injected, lastSig, lastSigAt, lastContSig, lastContAt }
     this.stopped = false;
@@ -412,9 +416,26 @@ class Daemon {
 
   /* =================== CDP 页面生命周期 =================== */
 
+  /** 低频内存采样（每 30 分钟一条，首次 tick 立即写基线）；失败静默，绝不影响主循环 */
+  sampleMemoryOnce(now) {
+    try {
+      const ts = Number(now) || Date.now();
+      const r = memoryLog.maybeSample(store.HOME, {
+        pid: process.pid,
+        version: VERSION,
+        intervalMs: this.memorySampleMs,
+        lastAt: this._lastMemorySampleAt,
+        now: ts
+      });
+      if (r) this._lastMemorySampleAt = r.at;
+      return r;
+    } catch (e) { return null; }
+  }
+
   async tick() {
     if (this.stopped || this.tickBusy) return;
     this.tickBusy = true;
+    this.sampleMemoryOnce();
     // v1.8.8：豆包自愈守护必须先于 CDP 连接执行。
     // 旧实现把 guard.tick() 放在 try 末尾、紧跟 await listTargets()，
     // 豆包一崩/CDP 不可达时 listTargets 抛错直接跳到外层 catch，guard 永远执行不到，

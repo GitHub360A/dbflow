@@ -1,11 +1,12 @@
-# DBFlow v1.10.14 · 豆Flow
+# DBFlow v1.10.15 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.10.14-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.10.15-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-204%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.10.15 守护长期内存采样与 CI**：首次 tick 写基线、每 30 分钟写一条 RSS/heap 到本机 `logs/memory.jsonl`（保留 36 小时），支撑 24h 内存稳定性验收；另附 `.github/workflows/ci.yml`（Windows + Node 22 + 全量测试与 mock E2E）。详见 [docs/releases/v1.10.15.md](docs/releases/v1.10.15.md)。
 > **v1.10.14 冷启动适配自检不误报**：豆包重启/升级后对话页尚未渲染完时，守护自动自检最多静默等待 3 轮（20 秒 × 3），不记失败审计、不弹桌面通知；渲染通过后静默记 `doubao-adapt ok`，持续空白或真实选择器缺失仍按原逻辑通知。详见 [docs/releases/v1.10.14.md](docs/releases/v1.10.14.md)。
 > **v1.10.13 inject 源码拆分与构建**：页面运行时 `pageSide(cfg)` 拆成 `src/renderer/` 10 个无依赖分片（core/dom/auth/auto/resume/enhance/panel/render/events/api），模板 `src/inject.template.js` 只留外壳；`node scripts/build-inject.js` 拼接回 `src/inject.js`（`--check` 校验同步），`buildInjectScript(cfg)` 输出逐字节不变；`version.js` 校验项 6→7。详见 [docs/releases/v1.10.13.md](docs/releases/v1.10.13.md)。
 > **v1.10.12 守护单实例锁 · 开机不再双守护**：`logs/daemon.lock` 排他创建互斥，先拿锁再做健康探测（第二个 `serve` 直接拒绝退出，不再回退 47833 端口）；看门狗自动恢复统一走 `serve`；启动器伴随冷启动等待 20→60 秒并消除日志重复写；修复 2026-12-24 开机实测伴随双拉起导致的重复注入/看门狗分裂。详见 [docs/releases/v1.10.12.md](docs/releases/v1.10.12.md)。
@@ -87,8 +88,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.10.14（`release/DBFlow-Portable-1.10.14.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.14 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.10.15（`release/DBFlow-Portable-1.10.15.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.15 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -130,7 +131,7 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 成品在 `release/DBFlow-Portable-1.10.11.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.10.14.zip 解压后：
+DBFlow-Portable-1.10.15.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -258,6 +259,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v11015.js            # v1.10.15 守护内存采样 / 节流 / 轮转 / 汇总（4 项）
 node test/test-v11014.js            # v1.10.14 冷启动适配自检静默等待、长期空白/真实缺失仍通知（4 项）
 node test/test-v11013.js            # v1.10.13 inject 源码拆分与构建：分片拼接、buildInjectScript 输出不变、篡改检出、版本脚本接线（4 项）
 node test/test-v11012.js            # v1.10.12 守护单实例锁 + 看门狗恢复走 serve + 启动器冷启动等待与日志单写（3 项）
@@ -440,7 +442,7 @@ dbflow/
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.10.14.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.10.15.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
