@@ -1673,7 +1673,8 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page(addAssistant('第一部分已完成，接下来我继续处理剩下的数据。'));
     await page(addRunningBtn);
     await resumeRunning();
-    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreR1; }, 14000, '完成一小节后自动追问继续');
+    // 同 21c：CI 慢机下 14s 余量不足（守护轮询 + resumeIdle + 发送前 CDP 往返叠加），统一放宽到 26s
+    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreR1; }, 26000, '完成一小节后自动追问继续');
     assert((await page('window.__lastSent')) === '继续执行', '自动追问应发送配置的短语「继续执行」，实际：' + (await page('window.__lastSent')));
     const auditR1 = await waitFor(async function () {
       const a = await api('GET', '/api/audit?limit=200&type=auto-resume');
@@ -2263,7 +2264,23 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
 
     const sentPreCut2 = await page('window.__sentCount');
     await cycleReply('接下来我会修改以下配置文件：');
-    await waitFor(async function () { return (await page('window.__sentCount')) > sentPreCut2; }, 14000, '半截回复应自动追问继续');
+    // CI runner 的 CPU 不稳定：守护自适应轮询 + resumeIdle=2s + 发送前多次 CDP 往返叠加后，
+    // 14000ms 在慢机上会真的不够（2026-12-24 实测超时）。放宽到 26s；超时时打印现场便于定位。
+    try {
+      await waitFor(async function () { return (await page('window.__sentCount')) > sentPreCut2; }, 26000, '半截回复应自动追问继续');
+    } catch (e) {
+      try {
+        const rsD = await page('window.__DBFLOW__.getResumeState()');
+        const stD = await api('GET', '/api/state');
+        const sentNow = await page('window.__sentCount');
+        console.log('  [诊断] 自动追问未在时限内发出');
+        console.log('    sentCount=' + sentNow + '（期望 > ' + sentPreCut2 + '）');
+        console.log('    resumeState=' + JSON.stringify(rsD));
+        console.log('    runtime=' + JSON.stringify(stD && stD.runtime));
+        console.log('    近期日志=' + JSON.stringify(logs.slice(-20)));
+      } catch (e2) { console.log('  [诊断] 采集失败: ' + (e2 && e2.message)); }
+      throw e;
+    }
     const auditCut2 = await waitFor(async function () {
       const a = await api('GET', '/api/audit?limit=100&type=auto-resume');
       return a.items.some(function (e) { return e.reason === 'cut' && String(e.text || '').indexOf('接下来我会修改') !== -1; }) ? a : null;
