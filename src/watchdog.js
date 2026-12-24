@@ -213,7 +213,9 @@ async function run() {
         const nodeExe = process.execPath;
         const bin = path.join(__dirname, '..', 'bin', 'dbflow.js');
         try {
-          const child = spawn(nodeExe, [bin, 'start'], {
+          // v1.10.12：自动恢复只走 serve（与 v1.10.5 铁律一致，绝不触发 start 的拉起豆包分支）；
+          // 新守护若发现另有存活实例（单实例锁）会自行退出，不会形成双守护。
+          const child = spawn(nodeExe, [bin, 'serve'], {
             cwd: path.join(__dirname, '..'),
             detached: true,
             windowsHide: true,

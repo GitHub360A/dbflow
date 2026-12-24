@@ -8,6 +8,7 @@ const { findApp, candidateApps, isProcessRunning, isProcessRunningAsync, closeAp
 const { Daemon, AUDIT_DIR } = require('./daemon');
 const store = require('./store');
 const { cleanChildEnv } = require('./child-env');
+const instance = require('./instance');
 const adapt = require('./adapt');
 const pkg = require('../package.json');
 
@@ -44,6 +45,25 @@ function installLogTee(file) {
   });
 }
 installLogTee(process.env.DBFLOW_LOG_FILE);
+
+/**
+ * v1.10.12：守护进程单实例锁。开机自启时伴随/看门狗/监督可能同时拉起 `serve`，
+ * 冷启动期间首个实例还没开始监听，单靠健康探测会让第二个实例也放行并回退到 47833 端口 → 双守护。
+ * 在 CLI 入口最早阶段用 logs/daemon.lock 互斥：已有存活守护实例时直接退出，不再继续启动。
+ */
+let daemonLockHandle = null;
+function acquireDaemonInstance() {
+  if (daemonLockHandle) return true;
+  const lockFile = path.join(store.LOG_DIR, 'daemon.lock');
+  const r = instance.acquireLock(lockFile, { pid: process.pid });
+  if (!r.ok) {
+    console.log('豆Flow 本地服务已在运行（PID ' + (r.pid || '?') + '），本实例不再重复启动。');
+    return false;
+  }
+  daemonLockHandle = r;
+  process.on('exit', function () { try { r.release(); } catch (e) { /* ignore */ } });
+  return true;
+}
 
 function parseArgs(argv) {
   const out = { _: [], flags: {} };
@@ -148,6 +168,7 @@ function stamp() {
 }
 
 function runDaemon(port, flags) {
+  if (!acquireDaemonInstance()) return;
   const daemon = new Daemon({
     port: port,
     adaptSelfCheck: process.env.DD_ADAPT_AUTO !== '0',
@@ -243,6 +264,7 @@ function runDaemon(port, flags) {
 
 async function cmdStart(port, flags) {
   console.log('豆Flow v' + VERSION);
+  if (!acquireDaemonInstance()) return;
 
   const existing = await currentDaemonInfo();
   if (existing) {
@@ -366,6 +388,7 @@ async function cmdAttach(port, flags) {
  * 自动恢复链路（常驻监督 / 伴随 / 看门狗）一律走这个入口。
  */
 async function cmdServe(port, flags) {
+  if (!acquireDaemonInstance()) return;
   const cur = await currentDaemonInfo();
   if (cur) {
     console.log('豆Flow 本地服务已在运行（端口 ' + cur.port + '），无需重复拉起。');
