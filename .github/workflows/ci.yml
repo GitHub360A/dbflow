@@ -28,6 +28,7 @@ jobs:
       - name: 分版本测试（全量）
         shell: bash
         run: |
+          set +e
           set -u
           total=0
           failed=0
