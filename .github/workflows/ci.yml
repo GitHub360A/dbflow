@@ -27,6 +27,8 @@ jobs:
 
       - name: 分版本测试（全量）
         shell: bash
+        env:
+          GH_STATUS_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
           set -u
@@ -51,7 +53,7 @@ jobs:
           if [ "$failed" -ne 0 ]; then
             desc=$(printf '%s' "$summary" | cut -c1-140)
             curl -sS -X POST "https://api.github.com/repos/${GITHUB_REPOSITORY}/statuses/${GITHUB_SHA}" \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${GH_STATUS_TOKEN:-}" -H "Accept: application/vnd.github+json" \
               -H "Content-Type: application/json" \
               -d "{\"state\":\"failure\",\"context\":\"ci/version-tests\",\"description\":\"$desc\"}" || true
             exit 1

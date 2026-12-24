@@ -85,9 +85,22 @@ function runVbs(file, args) {
     .replace('desk = sh.SpecialFolders("Desktop")', 'desk = "' + desk + '"')
     .replace(/bak = sh\.ExpandEnvironmentStrings\("%APPDATA%"\) & "\\DBFlow\\logs\\doubao-shortcut-orig\.txt"/,
       'bak = "' + backup + '"'), 'ascii');
-  assert.strictEqual(runVbs(setup).status, 0);
+  const setupRun = runVbs(setup);
+  assert.strictEqual(setupRun.status, 0,
+    'setup 创建演练快捷方式失败：rc=' + setupRun.status + ' out=' + ((setupRun.stdout || '') + (setupRun.stderr || '')));
   let r = runVbs(patched, ['enable']);
-  assert.strictEqual(r.status, 0, 'enable 成功：' + (r.stderr || ''));
+  if (r.status !== 0) {
+    let listing;
+    try { listing = fs.readdirSync(desk).join(' | ') || '(空目录)'; } catch (e) { listing = '读取失败:' + e.message; }
+    const deskLine = fs.readFileSync(patched, 'utf8').split(/\r?\n/)
+      .filter(function (l) { return /^\s*desk\s*=/.test(l); })[0] || '(未找到 desk 赋值行)';
+    assert.strictEqual(r.status, 0,
+      'enable 返回 ' + r.status + '（期望 0）'
+      + ' ｜ desk=' + desk
+      + ' ｜ 目录内容=[' + listing + ']'
+      + ' ｜ patched内desk行=' + deskLine.trim()
+      + ' ｜ stdout=' + (r.stdout || '') + ' stderr=' + (r.stderr || ''));
+  }
   let state = runVbs(probe).stdout.trim();
   assert(state.includes('wscript.exe|"' + path.join(tmp, 'Launch-Doubao.vbs') + '"|'), 'enable 指向 Launch-Doubao.vbs：' + state);
   assert(fs.existsSync(backup), '原目标/参数/工作目录已备份');
