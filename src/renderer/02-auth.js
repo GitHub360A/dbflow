@@ -66,6 +66,17 @@
    */
   var _lastPendingDeepAt = 0;
 
+  /** v1.10.17：向上找会话容器上的 data-conversation-id / data-chat-id（部分版本无 <a href>） */
+  function findConversationContainer(node) {
+    var cur = node;
+    for (var d = 0; cur && d < 8 && cur !== document.body && cur !== document.documentElement; d++) {
+      var id = cur.getAttribute && (cur.getAttribute('data-conversation-id') || cur.getAttribute('data-chat-id'));
+      if (id && /^[a-z0-9_-]{1,64}$/i.test(id)) return { id: id, node: cur };
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
   /** 侧边栏「待确认」会话 DOM 扫描（不看总开关；expand 时折叠列表会点一次「展开更多项目」） */
   function scanPendingChatsDom(opts) {
     opts = opts || {};
@@ -82,20 +93,27 @@
         for (var i = 0; i < els.length && marks.length < 12; i++) {
           var d = els[i];
           if ((d.innerText || '').trim() !== '待确认' || !isVisible(d)) continue;
-          if (d.closest && d.closest('a[href*="/chat/"]')) marks.push(d);
+          if ((d.closest && d.closest('a[href*="/chat/"]')) || findConversationContainer(d)) marks.push(d);
         }
       }
     }
     var seen = {};
     for (var j = 0; j < marks.length; j++) {
-      var a = marks[j].closest ? marks[j].closest('a[href*="/chat/"]') : null;
-      if (!a) continue;
-      var href = a.getAttribute('href') || '';
-      if (!href || seen[href]) continue;
+      var mark = marks[j];
+      var a = mark.closest ? mark.closest('a[href*="/chat/"]') : null;
+      var href = '', labelNode = null;
+      if (a) {
+        href = a.getAttribute('href') || '';
+        labelNode = a;
+      } else {
+        var conv = findConversationContainer(mark);
+        if (conv) { href = '/chat/' + conv.id; labelNode = conv.node; }
+      }
+      if (!href || !/^\/chat\/[a-z0-9_-]{1,64}$/i.test(href) || seen[href]) continue;
       seen[href] = true;
       out.chats.push({
         href: href,
-        title: (a.innerText || '').replace(/\s+/g, ' ').replace(/待确认/g, '').trim().slice(0, 80)
+        title: ((labelNode && (labelNode.innerText || labelNode.textContent)) || '').replace(/\s+/g, ' ').replace(/待确认/g, '').trim().slice(0, 80)
       });
     }
     if (!out.chats.length && opts.expand !== false) {
@@ -159,6 +177,16 @@
     for (var i = 0; i < as.length; i++) {
       if (as[i].getAttribute('href') !== h || !isVisible(as[i])) continue;
       try { realPointerClick(as[i]); } catch (e) { try { as[i].click(); } catch (e2) { return false; } }
+      return true;
+    }
+    // v1.10.17：无 <a href> 的会话列表按 data-conversation-id / data-chat-id 点击容器兜底
+    var id = h.slice('/chat/'.length);
+    var nodes = document.querySelectorAll('[data-conversation-id], [data-chat-id]');
+    for (var j = 0; j < nodes.length; j++) {
+      var n = nodes[j];
+      var nid = n.getAttribute('data-conversation-id') || n.getAttribute('data-chat-id');
+      if (nid !== id || !isVisible(n)) continue;
+      try { realPointerClick(n); } catch (e3) { try { n.click(); } catch (e4) { return false; } }
       return true;
     }
     return false;

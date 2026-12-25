@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v1.10.17 | 2026-12-25 | `DBFlow-Portable-1.10.17.zip` | 35,701,752 | `f8dec4ac788323bc5cca050b5b5c3528e91f8b255240d4f4c43aa967d495763c` | v1.10 阶段收口：待确认会话无 `<a href>` 按 data-conversation-id 兜底 · 外层启动器回退内层时写日志与审计（[说明](releases/v1.10.17.md)） |
 | v1.10.16 | 2026-12-25 | `DBFlow-Portable-1.10.16.zip` | 35,701,183 | `53b5de672f3db79a08b1063d1cdae77c72bc100e867aeb64bd4b3b4df36a8d59` | 账号身份可读化 · 默认按豆包用户 ID 命名并幂等迁移「账号 1/2」 · 面板显示用户 ID（[说明](releases/v1.10.16.md)） |
 | v1.10.15 | 2026-12-24 | `DBFlow-Portable-1.10.15.zip` | 35,698,554 | `8bf58336e5124f7ebc21432241678522b018e6262d9a7aaaa2bc76bd2d116c9e` | 守护长期内存采样与 24h 观察能力 + GitHub Actions CI 工作流（[说明](releases/v1.10.15.md)） |
 | v1.10.14 | 2026-12-24 | `DBFlow-Portable-1.10.14.zip` | 35,696,349 | `9ef92d87ed9ca0b2ce2b5f579b336e2ca8c4aee7ab1be18d57e7e1500d2f85a8` | 豆包重启/升级冷启动适配自检静默等待 · 不再误弹桌面通知（[说明](releases/v1.10.14.md)） |

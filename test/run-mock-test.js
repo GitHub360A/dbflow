@@ -2711,6 +2711,20 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(Math.abs(fabRectDef.r - 18) <= 1 && Math.abs(fabRectDef.b - 18) <= 1, '还原后悬浮球距右/下边应约 18px: ' + JSON.stringify(fabRectDef));
     ok('还原悬浮球位置：清除本地记忆并回到默认右下角 18px');
 
+    /* ---------- [27] v1.10.17 无 <a href> 会话容器兜底 ---------- */
+    console.log('\n[27] 待确认会话无 <a href> 时按 data-conversation-id 兜底（v1.10.17）');
+    await page('(function(){var box=document.getElementById("more-projects")||document.body;box.style.display="block";var d=document.createElement("div");d.id="v1017-item";d.setAttribute("data-testid","conversation-list-v2-item");d.setAttribute("data-conversation-id","v1017chat1");d.style.display="block";d.innerHTML="<span>无链接会话甲</span><span data-testid=\\"conversation-list-v2-status-pending-confirmation\\">待确认</span>";d.addEventListener("click",function(){window.__v1017Clicked=(window.__v1017Clicked||0)+1;});box.appendChild(d);window.__v1017Clicked=0;return true;})()');
+    await waitFor(async function () {
+      const q = JSON.parse(await page('JSON.stringify(window.__DBFLOW__.getPendingQueue({expand:false}))'));
+      return q.items.some(function (x) { return x.href === '/chat/v1017chat1' && /无链接会话甲/.test(x.title); });
+    }, 7000, '无 <a href> 的待确认会话容器应被识别');
+    ok('待确认队列：无 <a href> 时按 data-conversation-id 生成 /chat/<id>');
+    assert((await page('window.__DBFLOW__.openPendingChat("/chat/v1017chat1")')) === true, '应能打开无 <a> 会话');
+    assert((await page('window.__v1017Clicked')) === 1, '应真实点击会话容器');
+    assert((await page('window.__DBFLOW__.openPendingChat("/chat/../../evil")')) === false, '非法路径仍必须拒绝');
+    ok('openPendingChat：无 <a> 时点击 data-conversation-id 容器，非法路径拒绝');
+    await page('(function(){var d=document.getElementById("v1017-item");if(d)d.remove();return true;})()');
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');

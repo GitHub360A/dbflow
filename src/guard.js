@@ -22,15 +22,20 @@ const fs = require('fs');
  * 与用户桌面快捷方式原先验证可用的启动方式一致；只有外层不存在时才退回 app\Doubao.exe。
  * 实测直接从工具会话启动 app\Doubao.exe 会绕过 launcher，页面可能白屏/StorageService 循环。
  */
-function preferLauncherPath(appPath) {
+function outerLauncherPath(appPath) {
   const p = String(appPath || '');
   const m = p.match(/^(.*)[\\\/]app[\\\/]Doubao\.exe$/i);
-  if (!m) return p;
+  if (!m) return '';
   const sep = p.includes('\\') ? '\\' : '/';
-  const outer = m[1] + sep + 'Doubao.exe';
-  try {
-    if (outer !== p && fs.existsSync(outer)) return outer;
-  } catch (e) { /* ignore */ }
+  return m[1] + sep + 'Doubao.exe';
+}
+
+function preferLauncherPath(appPath) {
+  const p = String(appPath || '');
+  const outer = outerLauncherPath(p);
+  if (outer && outer !== p) {
+    try { if (fs.existsSync(outer)) return outer; } catch (e) { /* ignore */ }
+  }
   return p;
 }
 
@@ -178,18 +183,24 @@ class DoubaoGuard {
 
       const args = ['--remote-debugging-port=' + this.port];
       const launchPath = preferLauncherPath(appPath);
+      const outerPath = outerLauncherPath(appPath);
+      // v1.10.17：外层官方 launcher 缺失、退回内层时留下明确日志与审计字段，便于白屏/StorageService 排障
+      const fallbackToInner = !!(outerPath && outerPath !== appPath && launchPath === appPath);
+      if (fallbackToInner) {
+        this.logger('[豆包守护] 外层官方启动器不存在（' + outerPath + '），回退使用内层路径：' + launchPath);
+      }
       try {
         const res = await this.launchFn(launchPath, args);
         if (res && res.ok === false) throw new Error(res.error || '启动失败');
         this.launchCount++;
         this.lastLaunchOk = true;
         this.lastError = '';
-        this.onAudit({ type: 'doubao-auto-restart', ok: true, appPath: launchPath, originalPath: appPath, port: this.port, args: args, pid: (res && res.pid) || 0 });
+        this.onAudit({ type: 'doubao-auto-restart', ok: true, appPath: launchPath, originalPath: appPath, fallbackToInner: fallbackToInner, port: this.port, args: args, pid: (res && res.pid) || 0 });
         this.logger('[豆包守护] 检测到豆包已关闭，已自动开启豆包：' + launchPath + ' --remote-debugging-port=' + this.port);
       } catch (e) {
         this.lastLaunchOk = false;
         this.lastError = '自动开启豆包失败：' + (e && e.message ? e.message : e);
-        this.onAudit({ type: 'doubao-auto-restart-failed', reason: 'launch-error', appPath: appPath, error: this.lastError });
+        this.onAudit({ type: 'doubao-auto-restart-failed', reason: 'launch-error', appPath: appPath, fallbackToInner: fallbackToInner, error: this.lastError });
         this.logger('[豆包守护] ' + this.lastError);
       }
     } finally {
@@ -233,4 +244,4 @@ class DoubaoGuard {
   }
 }
 
-module.exports = { DoubaoGuard: DoubaoGuard, preferLauncherPath: preferLauncherPath };
+module.exports = { DoubaoGuard: DoubaoGuard, preferLauncherPath: preferLauncherPath, outerLauncherPath: outerLauncherPath };

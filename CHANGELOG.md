@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.17 · 2026-12-25 · DBFlow / 豆Flow / dbflow
+
+- **待确认会话无 `<a href>` 兜底**：`scanPendingChatsDom()` 在会话行没有 `<a href="/chat/...">` 时向上查找 `data-conversation-id` / `data-chat-id` 合成合法站内路径；`openPendingChat()` 相应点击会话容器，保留路径白名单与可见性校验，覆盖豆包列表 DOM 变体。
+- **外层启动器回退可观测**：`src/guard.js` 拆出 `outerLauncherPath()`，外层官方 launcher 缺失退回内层时写明确日志并在成功/失败审计记 `fallbackToInner`，便于白屏 / StorageService 循环排障。
+- **测试**：新增 `test/test-v11017.js` 5 项与 E2E `[27]` 组 2 项；分版本 26 组 177 项、全量 mock E2E 206 项全部通过。
+- **包**：`DBFlow-Portable-1.10.17.zip`（35,701,752 字节，SHA-256 `f8dec4ac788323bc5cca050b5b5c3528e91f8b255240d4f4c43aa967d495763c`）。
+
 ## v1.10.16 · 2026-12-25 · DBFlow / 豆Flow / dbflow
 
 - **账号身份可读化**：新增 `src/account-identity.js`（纯本机只读），从登录态快照提取稳定豆包用户 ID（`flow_tea_user_id` 优先，其次 `uid`/`user_id`/`userId`/`doubao_uid`，再回退 cookie `__tea__ug__uid`/`uid_tt`）；`captureAccount()` 未填备注时默认命名由「账号 1 / 账号 2」改为「豆包 <用户 ID>」，同 ID 多份快照按备份时间区分，用户手填备注与自定义名绝不覆盖，拿不到 ID 时保留旧兜底。
