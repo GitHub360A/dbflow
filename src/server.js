@@ -14,6 +14,7 @@ const security = require('./security');
 const { MODES, WALLPAPER_PRESETS } = require('./theme');
 const { normalizePowerAction } = require('./power');
 const { extractZip } = require('./zip');
+const { migrateDefaultAccountNames } = require('./account-identity');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
@@ -606,7 +607,15 @@ class ApiServer {
   }
 
   listAccounts() {
-    return this.loadAccounts();
+    const accounts = this.loadAccounts();
+    // v1.10.16：历史「账号 N」默认名一次性补全为可辨识名称并回填 uid；用户自定义名绝不覆盖
+    const changed = migrateDefaultAccountNames(accounts);
+    if (changed.length) {
+      const ids = new Set(changed.map(function (c) { return c.id; }));
+      for (const a of accounts) if (ids.has(a.id)) this.writeAccount(a);
+      if (this.logger) this.logger('[账号] 已补全 ' + changed.length + ' 条默认账号名称与用户 ID');
+    }
+    return accounts;
   }
 
   handle(req, res) {

@@ -366,7 +366,7 @@
     } catch (e) { /* ignore */ }
 
     try {
-      var cand = ['uid', 'user_id', 'userId', 'doubao_uid'];
+      var cand = ['flow_tea_user_id', 'uid', 'user_id', 'userId', 'doubao_uid'];
       for (var c = 0; c < cand.length; c++) {
         try {
           var v = localStorage.getItem(cand[c]);

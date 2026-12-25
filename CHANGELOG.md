@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.16 · 2026-12-25 · DBFlow / 豆Flow / dbflow
+
+- **账号身份可读化**：新增 `src/account-identity.js`（纯本机只读），从登录态快照提取稳定豆包用户 ID（`flow_tea_user_id` 优先，其次 `uid`/`user_id`/`userId`/`doubao_uid`，再回退 cookie `__tea__ug__uid`/`uid_tt`）；`captureAccount()` 未填备注时默认命名由「账号 1 / 账号 2」改为「豆包 <用户 ID>」，同 ID 多份快照按备份时间区分，用户手填备注与自定义名绝不覆盖，拿不到 ID 时保留旧兜底。
+- **历史默认名幂等迁移**：`ApiServer.listAccounts()` 一次性把历史「账号 N」补全为可辨识名称并回填 `uid`，不改 cookies/storage、不上传、不伪造；面板账号页输入提示、列表用户 ID 展示与首页「账号健康」卡当前用户 ID 同步优化，`probeLoginState()` 优先读取 `flow_tea_user_id`。
+- **测试**：新增 `test/test-v11016.js` 5 项；`test-v11015.js` 去掉硬编码期望版本；分版本 25 组 172 项、全量 mock E2E 204 项、版本一致性校验与零旧称测试全部通过。
+- **包**：`DBFlow-Portable-1.10.16.zip`（35,701,183 字节，SHA-256 `53b5de672f3db79a08b1063d1cdae77c72bc100e867aeb64bd4b3b4df36a8d59`）。
+
 ## v1.10.15 · 2026-12-24 · DBFlow / 豆Flow / dbflow
 
 - **守护长期内存采样**：新增 `src/memory-log.js`，守护首次 tick 写基线、此后每 30 分钟写一条 `{ts,pid,version,rssMB,heapUsedMB,heapTotalMB}` 到本机 `logs/memory.jsonl`，保留最近 72 条（36 小时）、跳过损坏行、失败静默；提供 `summarize()` 计算首末 RSS 与漂移，用于验收「连续运行 24h 内存无持续增长」。

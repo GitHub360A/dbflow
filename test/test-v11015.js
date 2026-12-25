@@ -101,7 +101,7 @@ function ok(name) { passed++; console.log('  ✓ ' + name); }
     assert(dSrc.includes("const memoryLog = require('./memory-log');"), '守护引入 memory-log');
     assert(dSrc.includes('this.sampleMemoryOnce();'), 'tick 开头调用采样');
     const pkg = require('../package.json');
-    assert.strictEqual(pkg.version, '1.10.15');
+    assert(/^\d+\.\d+\.\d+$/.test(pkg.version), 'package.json 版本号合法');
     ok('守护接线与版本一致');
   }
 

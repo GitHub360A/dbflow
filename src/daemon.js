@@ -23,6 +23,7 @@ const { Power, normalizePowerAction, powerActionLabel } = require('./power');
 const { buildThemeCss, wallpaperPayload } = require('./theme');
 const { DoubaoGuard } = require('./guard');
 const memoryLog = require('./memory-log');
+const { extractAccountUid, defaultAccountName } = require('./account-identity');
 
 const DATA_DIR = store.HOME;
 const AUDIT_DIR = store.AUDIT_DIR;
@@ -1312,19 +1313,21 @@ class Daemon {
     );
     const storage = JSON.parse(raw || '{"local":{},"session":{}}');
     const existing = this.server ? this.server.loadAccounts() : [];
-    const base = String(name || '').trim() || ('账号 ' + (existing.length + 1));
+    const uid = extractAccountUid({ storage: storage, cookies: cookies });
+    const createdAt = new Date().toISOString();
+    const base = String(name || '').trim() || defaultAccountName(uid, existing, createdAt);
     const acc = {
       id: 'acc-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
       name: base,
       note: '',
-      uid: (storage.local && (storage.local.uid || storage.local.user_id)) || '',
-      createdAt: new Date().toISOString(),
+      uid: uid,
+      createdAt: createdAt,
       url: conn.url,
       cookies: cookies,
       storage: storage,
       active: false
     };
-    this.log('[账号] 已备份登录态「' + acc.name + '」（cookie ' + cookies.length + ' 个，storage ' + Object.keys(storage.local).length + ' 项）');
+    this.log('[账号] 已备份登录态「' + acc.name + '」' + (uid ? '（uid ' + uid + '）' : '') + '（cookie ' + cookies.length + ' 个，storage ' + Object.keys(storage.local).length + ' 项）');
     return acc;
   }
 

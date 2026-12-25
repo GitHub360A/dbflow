@@ -1,5 +1,5 @@
   cfg = cfg || {};
-  var VERSION = '1.10.15';
+  var VERSION = '1.10.16';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {

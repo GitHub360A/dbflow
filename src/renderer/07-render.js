@@ -136,6 +136,7 @@
     if (ah.at) ahDesc += L('检测 ', 'checked ') + fmtTime(ah.at);
     if (ah.reason) ahDesc += (ahDesc ? ' · ' : '') + String(ah.reason);
     if (ah.evidence && ahStatus !== 'ok') ahDesc += ' · ' + String(ah.evidence).slice(0, 36);
+    if (ah.uid) ahDesc += ' · ' + L('用户 ID ', 'ID ') + String(ah.uid).slice(0, 40);
     if (ahStatus === 'expired') ahDesc += ' · ' + L('请重新登录豆包', 're-login needed');
     h += '<div class="dd-scard" data-home="account"><div class="dd-scard-t">' + L('账号健康', 'Account health') + '</div>' +
       '<div class="dd-scard-v ' + ahCls + '" data-k="account-state">' + ahTxt + '</div>' +
@@ -476,9 +477,9 @@
       '<div class="dd-label">' + L('登录态健康', 'Login health') + ' <span class="dd-tag ' + ahCls + '" data-el="acc-health-tag">' + ahTxt + '</span></div>' +
       '<div class="dd-desc" data-el="acc-health-desc">' + esc(ahDesc || L('尚未检测', 'Not checked yet')) + '</div></div>' +
       '<button class="dd-btn dd-sm" data-act="acc-health">' + L('立即检查', 'Check now') + '</button></div></div>';
-    h += '<div class="dd-note">' + L('豆包适配：账号 = 本机豆包登录态快照（cookie + localStorage）。豆包没有公开的积分/签到接口，这里展示本机今日用量统计。', 'Doubao adaptation: an account = local login snapshot (cookies + localStorage). Doubao has no public credits API; local daily usage is shown instead.') + '</div>';
+    h += '<div class="dd-note">' + L('豆包适配：账号 = 本机豆包登录态快照（cookie + localStorage；默认按豆包用户 ID 命名，可用「改名」设备注）。豆包没有公开的积分/签到接口，这里展示本机今日用量统计。', 'Doubao adaptation: an account = local login snapshot (cookies + localStorage; named by Doubao user ID by default, use Rename for a custom label). Doubao has no public credits API; local daily usage is shown instead.') + '</div>';
     h += '<div class="dd-stats">' + L('本机今日：消息 ', 'Today: messages ') + (u.messages || 0) + L(' 条 · 自动放行 ', ' · auto-allowed ') + (u.autoAllows || 0) + L(' · 自动续接 ', ' · auto-continue ') + (u.autoContinues || 0) + '</div>';
-    h += '<div class="dd-inline"><input class="dd-inp" id="dd-acc-name" placeholder="' + L('账号备注（可选）', 'Account label (optional)') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="acc-capture">' + L('备份当前账号', 'Backup current') + '</button></div>';
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-acc-name" placeholder="' + L('账号备注，如工作号/私人号（不填则用豆包用户 ID）', 'Account label e.g. Work / Personal (blank = Doubao user ID)') + '" style="margin-top:0"><button class="dd-btn dd-sm dd-primary" data-act="acc-capture">' + L('备份当前账号', 'Backup current') + '</button></div>';
     h += '<div class="dd-inline" style="margin-top:6px"><button class="dd-btn dd-sm" data-act="acc-login" style="width:100%">＋ ' + L('登录新账号（选择登录方式）', 'Log in another account (choose mode)') + '</button></div>';
     h += '<div class="dd-note">' + L('切换账号前会自动保存当前登录态快照（不覆盖失效态；若当前页登录的不是已备份账号，则另存为「切号前自动快照」）。', 'The current login state is snapshotted automatically before switching (expired state is never snapshotted; a different account on the page is saved as a pre-switch snapshot).') + '</div>';
 
@@ -486,7 +487,7 @@
     if (!list.length) h += '<div class="dd-empty">' + L('还没有备份，点上面的「备份当前账号」', 'No accounts backed up yet') + '</div>';
     list.forEach(function (a) {
       h += '<div class="dd-item"><div class="dd-col"><div class="dd-item-title">' + esc(a.name) + (a.active ? '<span class="dd-tag on">' + L('当前', 'active') + '</span>' : '') + '</div>' +
-        '<div class="dd-item-sub">' + fmtDate(a.createdAt) + ' · cookie ' + (a.cookieCount || 0) + (a.uid ? ' · uid ' + esc(String(a.uid).slice(0, 16)) : '') + (a.autoSnapshotAt ? ' · ' + L('切号前自动快照 ', 'auto snapshot ') + fmtTime(a.autoSnapshotAt) : '') + (a.note ? ' · ' + esc(a.note) : '') + '</div></div>' +
+        '<div class="dd-item-sub">' + fmtDate(a.createdAt) + ' · cookie ' + (a.cookieCount || 0) + (a.uid ? ' · ' + L('用户 ID ', 'ID ') + esc(String(a.uid).slice(0, 24)) : ' · ' + L('未识别用户 ID', 'no user ID')) + (a.autoSnapshotAt ? ' · ' + L('切号前自动快照 ', 'auto snapshot ') + fmtTime(a.autoSnapshotAt) : '') + (a.note ? ' · ' + esc(a.note) : '') + '</div></div>' +
         '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="acc-switch" data-id="' + esc(a.id) + '">' + L('切换', 'Switch') + '</button>' +
         '<button class="dd-btn dd-sm" data-act="acc-rename" data-id="' + esc(a.id) + '">' + L('改名', 'Rename') + '</button>' +
         '<button class="dd-btn dd-sm dd-danger" data-act="acc-del" data-id="' + esc(a.id) + '">✕</button></div></div>';
