@@ -1,11 +1,12 @@
-# DBFlow v1.10.17 · 豆Flow
+# DBFlow v1.10.18 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v1.10.17-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-206%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v1.10.18-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-206%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v1.10.18 自动放行真空根治**：结束判定加 3 轮滞回，自动还原后 15 秒观察窗内出现授权卡片立即救回放行（用户手动关闭绝不救回）；长脚本卡片识别上限放宽、漏检去静默并带按钮证据、跨会话巡检提速至 4 秒。详见 [docs/releases/v1.10.18.md](docs/releases/v1.10.18.md)。
 > **v1.10.17 v1.10 阶段收口**：待确认会话列表无 `<a href>` 时按 `data-conversation-id` / `data-chat-id` 兜底识别与打开；外层官方启动器缺失退回内层时写明确日志与 `fallbackToInner` 审计字段。详见 [docs/releases/v1.10.17.md](docs/releases/v1.10.17.md)。
 > **v1.10.16 账号身份可读化**：账号备份不再只显示「账号 1 / 账号 2」，默认按本机豆包用户 ID 命名（可手填备注覆盖），历史默认名启动后一次性幂等补全并回填 `uid`，面板醒目显示用户 ID。详见 [docs/releases/v1.10.16.md](docs/releases/v1.10.16.md)。
 > **v1.10.15 守护长期内存采样与 CI**：首次 tick 写基线、每 30 分钟写一条 RSS/heap 到本机 `logs/memory.jsonl`（保留 36 小时），支撑 24h 内存稳定性验收；另附 `.github/workflows/ci.yml`（Windows + Node 22 + 全量测试与 mock E2E）。详见 [docs/releases/v1.10.15.md](docs/releases/v1.10.15.md)。
@@ -90,8 +91,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v1.10.17（`release/DBFlow-Portable-1.10.17.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.17 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v1.10.18（`release/DBFlow-Portable-1.10.18.zip`）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v1.10.18 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -130,10 +131,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-1.10.17.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-1.10.18.zip`（35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-1.10.17.zip 解压后：
+DBFlow-Portable-1.10.18.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -261,6 +262,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v11018.js            # v1.10.18 结束滞回 / 观察窗救回放行 / 长卡片识别 / 漏检去静默（7 项行为级）
 node test/test-v11017.js            # v1.10.17 无 <a> 会话容器兜底接线 / 外层启动器回退日志与审计（5 项）
 node test/test-v11016.js            # v1.10.16 账号身份可读化 / 默认命名 / 幂等迁移 / 面板接线（5 项）
 node test/test-v11015.js            # v1.10.15 守护内存采样 / 节流 / 轮转 / 汇总（4 项）
@@ -446,7 +448,7 @@ dbflow/
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-1.10.17.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-1.10.18.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

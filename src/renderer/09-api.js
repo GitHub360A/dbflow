@@ -87,6 +87,7 @@
       return JSON.parse(JSON.stringify({
         version: VERSION, master: state.master, rules: state.rules, stats: state.stats, logs: state.logs.slice(-40),
         autoOnRun: state.autoOnRun, running: state.running, autoArmed: state.autoArmed,
+        autoPaused: !!state.autoPaused, idleTicks: state.idleTicks || 0, autoRescues: state.stats.autoRescues || 0,
         tab: ui.tab, lang: ui.lang, enhanced: !!(remote && remote.enhance),
         block: state.block.slice(), uacPending: uacInfo().pending,
         classic: !!ui.classic, group: groupOf(ui.tab), appearance: ui.appearance,

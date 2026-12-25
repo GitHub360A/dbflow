@@ -65,6 +65,7 @@
    * 侧边栏默认折叠项目列表，首次扫描会点「展开更多项目」，下一轮再取徽标。
    */
   var _lastPendingDeepAt = 0;
+  var _lastPendingExpandAt = 0;
 
   /** v1.10.17：向上找会话容器上的 data-conversation-id / data-chat-id（部分版本无 <a href>） */
   function findConversationContainer(node) {
@@ -116,11 +117,12 @@
         title: ((labelNode && (labelNode.innerText || labelNode.textContent)) || '').replace(/\s+/g, ' ').replace(/待确认/g, '').trim().slice(0, 80)
       });
     }
-    if (!out.chats.length && opts.expand !== false) {
+    if (!out.chats.length && opts.expand !== false && Date.now() - _lastPendingExpandAt >= 3000) {
       var bs = document.querySelectorAll('button');
       for (var k = 0; k < bs.length; k++) {
         var t = (bs[k].innerText || '').trim();
         if (!/展开更多项目|展开更多|显示更多|查看更多项目/.test(t)) continue;
+        _lastPendingExpandAt = Date.now();
         try { realPointerClick(bs[k]); out.expanded = true; }
         catch (e) { try { bs[k].click(); out.expanded = true; } catch (e2) { /* ignore */ } }
         break;
@@ -213,7 +215,9 @@
       var tx = (node.innerText || node.textContent || '').trim();
       var cnt = 99;
       try { cnt = node.querySelectorAll('button, [role="button"]').length; } catch (e) { /* ignore */ }
-      if (tx.length >= 12 && AUTH_SIGNAL_RE.test(tx.slice(0, 3000)) && cnt >= 2 && cnt <= 8) { ctx = { node: node, text: tx }; break; }
+      // v1.10.18：长脚本确认卡正文可达上万字符、容器内消息操作按钮也更多，
+      // 旧上限 3000 字符 / 8 按钮会让整张卡被跳过 → 静默漏放行。
+      if (tx.length >= 12 && AUTH_SIGNAL_RE.test(tx.slice(0, 20000)) && cnt >= 2 && cnt <= 12) { ctx = { node: node, text: tx }; break; }
       node = node.parentElement;
     }
     if (!ctx || isBlockedText(ctx.text)) return null;
@@ -240,16 +244,17 @@
 
   /** 漏检快照：有一张「授权信号 + 拒绝按钮」的紧凑卡片、但识别不出允许按钮时才算漏检 */
   function authSignalSnapshot() {
-    var btns = collectClickables(), labels = [], deny = null;
-    for (var i = 0; i < btns.length && labels.length < 24; i++) {
+    var btns = collectClickables(), labels = [], deny = null, allow = null;
+    for (var i = 0; i < btns.length; i++) {
       var b = btns[i];
       if (isOurPanelNode(b) || !isVisible(b)) continue;
       var lb = labelOf(b);
       if (!lb || lb.length > 20) continue;
-      labels.push(lb);
+      if (labels.length < 24) labels.push(lb);
       if (!deny && /^(拒绝|不同意|不允许|deny|reject)/i.test(normLabel(stripShortcutHint(lb)))) deny = b;
+      if (!allow && allowLabelScore(lb) > 0 && !isBlockedText(lb)) allow = b;
     }
-    var out = { signal: '', buttons: labels, hasDeny: !!deny, missed: false, blocked: '', master: !!state.master };
+    var out = { signal: '', buttons: labels, hasDeny: !!deny, hasAllow: !!allow, missed: false, blocked: '', master: !!state.master };
     if (!deny) return out;
     // 只认「含拒绝按钮的紧凑卡片」里的授权信号，避免页面历史文本/黑名单/普通确认框误报
     var node = deny.parentElement, ctx = null;
@@ -257,15 +262,18 @@
       var tx = (node.innerText || node.textContent || '').trim();
       var cnt = 99;
       try { cnt = node.querySelectorAll('button, [role="button"]').length; } catch (e) { /* ignore */ }
-      if (tx.length >= 12 && AUTH_SIGNAL_RE.test(tx.slice(0, 3000)) && cnt >= 2 && cnt <= 8) { ctx = tx; break; }
+      if (tx.length >= 12 && AUTH_SIGNAL_RE.test(tx.slice(0, 20000)) && cnt >= 2 && cnt <= 12) { ctx = tx; break; }
       node = node.parentElement;
     }
     if (!ctx) return out;
     var flat = ctx.replace(/\s+/g, ' ');
-    var m = flat.slice(0, 3000).match(AUTH_SIGNAL_RE);
+    var m = flat.slice(0, 20000).match(AUTH_SIGNAL_RE);
     out.signal = m ? flat.slice(Math.max(0, m.index - 40), m.index + 160) : '';
     out.blocked = isBlockedText(ctx);
-    out.missed = !!(m && state.master && !out.blocked);
+    // v1.10.18 去静默：总开关处于自动还原窗口时也要把漏检留证，只有用户主动关闭才算「不该放行」
+    out.master = !!state.master;
+    out.autoPaused = !!state.autoPaused;
+    out.missed = !!(m && !out.blocked && !state.userOff && !allow);
     return out;
   }
 
@@ -300,11 +308,13 @@
         // 约束：必须是「问句在卡片头部 + 紧凑卡片」（少量按钮），避免把整页布局容器里的
         // 普通按钮误当弹窗按钮。超长卡片（整篇脚本/文档，可达数千至上万字符）不再因长度被排除：
         // 只取开头 1200 字符判断问句，上下文文本仍保留全文，便于黑名单命中正文里的关键词。
+        // v1.10.18：与 genericAuthCandidate 对齐（问句窗口 3000 / 按钮上限 12），
+        // 长脚本卡片带消息操作按钮时也能识别为授权上下文；授权语义与黑名单约束不变。
         if (!inlineCtx && text.length >= 16 && AUTH_INTENT_RE.test(text) &&
-            AUTH_QUESTION_RE.test(text.slice(0, 1200))) {
+            AUTH_QUESTION_RE.test(text.slice(0, 3000))) {
           var innerBtn = 0;
           try { innerBtn = node.querySelectorAll('button, [role="button"]').length; } catch (e) { innerBtn = 99; }
-          if (innerBtn >= 1 && innerBtn <= 8) inlineCtx = { node: node, text: text };
+          if (innerBtn >= 1 && innerBtn <= 12) inlineCtx = { node: node, text: text };
         }
       }
       node = node.parentElement || (node.getRootNode && node.getRootNode().host);
@@ -408,8 +418,8 @@
     return best;
   }
 
-  function findAllowCandidate() {
-    if (!state.master) return null;
+  /** 不依赖总开关的纯识别：供自动还原观察窗内的放行救援复用 */
+  function findAllowCandidateRaw() {
     var btns = collectClickables();
     var best = null;
     for (var i = 0; i < btns.length; i++) {
@@ -448,6 +458,28 @@
       best.background = (typeof document !== 'undefined' && document.visibilityState === 'hidden');
     }
     return best;
+  }
+
+  /**
+   * v1.10.18 放行真空根治：
+   * 自动增强还原为「待命」后的 15 秒观察窗内，若页面又出现授权卡片（运行信号抖动导致的假结束），
+   * 立即恢复全开并放行，同时记 autoRescues；用户手动关闭总开关（userOff）时绝不救回。
+   */
+  function findAllowCandidate() {
+    if (state.master) return findAllowCandidateRaw();
+    if (!state.autoPaused || state.userOff || !state.autoOnRun) return null;
+    var rescue = findAllowCandidateRaw();
+    if (!rescue) return null;
+    setAllRules(true);
+    state.autoArmed = true;
+    state.prev = { master: false, rules: {} };
+    state.autoPaused = false;
+    state.pausedAt = 0;
+    state.idleTicks = 0;
+    state.stats.autoRescues = (state.stats.autoRescues || 0) + 1;
+    addLog('info', '自动还原观察窗内检测到授权弹窗：已救回放行');
+    rescue.rescued = true;
+    return rescue;
   }
 
   /** 上一次找到的候选允许按钮是否还在页面上（用于验证某次点击是否真的生效） */

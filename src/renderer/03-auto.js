@@ -187,12 +187,20 @@
   function manualOverride() {
     state.autoArmed = false;
     state.prev = null;
+    state.autoPaused = false;
+    state.pausedAt = 0;
+    state.idleTicks = 0;
   }
 
   /** 用户手动关闭总开关：记住抑制状态，直到用户再次手动开启（授权弹窗不会把它偷偷打开） */
   function markUserOff(off) {
     state.userOff = !!off;
-    if (off) { state.autoArmed = false; state.prev = null; }
+    if (off) {
+      state.autoArmed = false;
+      state.prev = null;
+      state.autoPaused = false;
+      state.pausedAt = 0;
+    }
   }
 
   /**
@@ -250,6 +258,9 @@
       autoOnRun: state.autoOnRun,
       running: state.running,
       autoArmed: state.autoArmed,
+      autoPaused: !!state.autoPaused,
+      idleTicks: state.idleTicks || 0,
+      autoRescues: state.stats.autoRescues || 0,
       rules: JSON.parse(JSON.stringify(state.rules)),
       probe: probeAuthDialog(),
       localMode: localModeHealth(),
@@ -438,7 +449,23 @@
     // 自动化任务运行中同样视为忙碌 —— 自动切换绝不打断正在生成的会话或正在执行的任务
     var q = scanPendingQueue({ expand: false, throttleDeep: true, busy: pageRunSignal() > 0 || (typeof extRunningTasks === 'number' && extRunningTasks > 0) });
     var ticking = liveElapsedTicking();
-    var base = { master: state.master, autoArmed: state.autoArmed, count: cnt.count, pending: cnt.pending, queue: q.items.slice(0, 20), queueBusy: q.busy, progress: pageProgressSig(), liveTicking: ticking, currentBusy: currentChatBusy(ticking) };
+    var base = { master: state.master, autoArmed: state.autoArmed, autoPaused: !!state.autoPaused, count: cnt.count, pending: cnt.pending, queue: q.items.slice(0, 20), queueBusy: q.busy, progress: pageProgressSig(), liveTicking: ticking, currentBusy: currentChatBusy(ticking) };
+    // v1.10.18：自动还原观察窗（15s）到期自动关闭；窗内若又冒出授权弹窗由 findAllowCandidate 救回放行
+    if (state.autoPaused && Date.now() - (state.pausedAt || 0) > 15000) {
+      state.autoPaused = false;
+      state.pausedAt = 0;
+    }
+    // v1.10.18 结束滞回：连续 3 轮（约 1.2~1.5s）无运行信号才认定任务结束。
+    // 真机长任务工具等待段会出现 2 秒级「停止按钮消失 + 计时停住 + 授权卡尚未渲染」抖动，
+    // 旧实现立刻还原 master=false，随后弹出的授权卡片被静默漏放。
+    if (!r && state.running) {
+      state.idleTicks = (state.idleTicks || 0) + 1;
+      if (state.idleTicks < 3) {
+        return Object.assign({ running: true, changed: false, holding: true }, base);
+      }
+    } else if (r) {
+      state.idleTicks = 0;
+    }
     if (r === state.running) return Object.assign({ running: r, changed: false }, base);
     state.running = r;
     if (r) {
@@ -448,6 +475,8 @@
         Object.keys(state.rules).forEach(function (k) { state.prev.rules[k] = state.rules[k]; });
         setAllRules(true);
         state.autoArmed = true;
+        state.autoPaused = false;
+        state.pausedAt = 0;
         addLog('info', '检测到任务/项目开始运行：已自动开启增强（全自动放行）');
         changed = true;
       }
@@ -457,6 +486,8 @@
       state.master = !!pv.master;
       Object.keys(state.rules).forEach(function (k) { state.rules[k] = !!(pv.rules && pv.rules[k]); });
       state.autoArmed = false;
+      state.autoPaused = true;       // v1.10.18：进入放行救援观察窗（非用户手动关闭）
+      state.pausedAt = Date.now();
       state.prev = null;
       addLog('info', '任务/项目已结束：已自动还原增强设置');
       changed = true;
@@ -468,6 +499,11 @@
         try { renderActive(); } catch (e) { /* ignore */ }
       }
     }
+    // v1.10.18：base 在函数入口构造，状态翻转后必须刷新再返回，
+    // 否则守护审计与待确认队列策略拿到的是上一轮的 master（长期误显示 running=true master=false）。
+    base.master = state.master;
+    base.autoArmed = state.autoArmed;
+    base.autoPaused = !!state.autoPaused;
     return Object.assign({ running: r, changed: changed }, base);
   }
 

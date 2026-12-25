@@ -2,6 +2,14 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v1.10.18 · 2026-12-25 · DBFlow / 豆Flow / dbflow
+
+- **自动放行真空根治**：`autoEnhanceTick()` 结束判定加 3 轮滞回（约 1.2~1.5s），修复真机长任务工具等待段 2 秒级运行信号抖动立刻关断 `master` 导致后续授权卡片被静默漏放；返回前实时刷新 `master`/`autoArmed`/`autoPaused`，审计与队列策略不再滞后一轮。
+- **自动还原观察窗救援与漏检留证**：自动还原后进入 15 秒 `autoPaused` 观察窗，窗内出现授权卡片立即恢复全开并放行（审计 `rescued:true`，统计 `autoRescues`）；用户手动关闭总开关绝不救回。漏检检测不再因 `master=false` 静默，只排除用户主动关闭，并附 `master`/`autoPaused`/按钮清单。
+- **长脚本卡片与巡检提速**：`genericAuthCandidate()` / `authSignalSnapshot()` 上限 `3000 字符 / 8 按钮 → 20000 字符 / 12 按钮`，`dialogContext()` 问句窗口 `1200 → 3000`，安全约束不变；跨会话巡检 `12s → 4s`、切回 `3s → 1.5s`，展开/文本兜底加节流。
+- **测试**：新增 `test/test-v11018.js` 7 项行为级测试（vm 加载真实 `pageSide`）；分版本 27 组 184 项、全量 mock E2E 206 项全部通过。
+- **包**：`DBFlow-Portable-1.10.18.zip`（35,703,077 字节，SHA-256 `fca18161aa3d53518abd663954f48774aecfea4bc10863ef894df0b1818a493d`）。
+
 ## v1.10.17 · 2026-12-25 · DBFlow / 豆Flow / dbflow
 
 - **待确认会话无 `<a href>` 兜底**：`scanPendingChatsDom()` 在会话行没有 `<a href="/chat/...">` 时向上查找 `data-conversation-id` / `data-chat-id` 合成合法站内路径；`openPendingChat()` 相应点击会话容器，保留路径白名单与可见性校验，覆盖豆包列表 DOM 变体。

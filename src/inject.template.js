@@ -15,7 +15,7 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '1.10.17';
+const VERSION = '1.10.18';
 
 function pageSide(cfg) {
 /* @@RENDERER@@ */

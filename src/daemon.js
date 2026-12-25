@@ -562,9 +562,11 @@ class Daemon {
           // 侧边栏标了「待确认」的会话里那张授权卡片根本不在 DOM 中，必须主动打开才能放行。
           if (enhance.crossChatPatrol !== false) {
             const patNow = Date.now();
-            if (patNow - (this.lastPatrolAt || 0) >= 12000) {
+            // v1.10.18：12s 全局节流会让跨会话授权最长多等 12s（用户体感「没自动放行」）；
+            // 收窄到 4s，并开启文本兜底节流避免 innerText 高频触发布局。
+            if (patNow - (this.lastPatrolAt || 0) >= 4000) {
               const p = await conn.cdp.evaluate(
-                '(function(){var a=window.__DBFLOW__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats():null;})()'
+                '(function(){var a=window.__DBFLOW__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats({throttleDeep:true}):null;})()'
               );
               if (p && p.enabled) {
                 this.lastPatrolAt = patNow;
@@ -585,7 +587,7 @@ class Daemon {
                   }
                 } else if (p.expanded) {
                   this.log('[跨会话巡检] 已展开侧边栏项目列表，下一轮查找待确认会话');
-                } else if (conn.patrolOrigin && patNow - (conn.patrolAt || 0) > 3000) {
+                } else if (conn.patrolOrigin && patNow - (conn.patrolAt || 0) > 1500) {
                   const back = await conn.cdp.evaluate(
                     '(function(){var a=window.__DBFLOW__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(conn.patrolOrigin) + '));})()'
                   );
@@ -614,14 +616,15 @@ class Daemon {
             const snap = await conn.cdp.evaluate(
               '(function(){var a=window.__DBFLOW__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'
             );
-            // v1.9.6：暂停期间（总开关关闭 / 待命还原后）找不到候选属正常，不记「漏检」告警
-            if (snap && snap.missed && snap.master !== false) {
+            // v1.10.18 去静默：自动还原窗口内 master=false 但页面确有授权等待时同样留证，
+            // 只有用户主动关闭总开关（authSignalSnapshot 已判 userOff）才不记漏检。
+            if (snap && snap.missed) {
               const msig = String(snap.signal || '').slice(0, 60);
               if (conn.lastMissSig !== msig || Date.now() - (conn.lastMissAt || 0) > 60000) {
                 conn.lastMissSig = msig;
                 conn.lastMissAt = Date.now();
-                this.audit({ type: 'auto-allow-missed', page: conn.title, signal: msig, buttons: (snap.buttons || []).join(' / ').slice(0, 200) });
-                this.log('[授权漏检] 页面有授权等待但未能定位允许按钮，按钮=' + (snap.buttons || []).join('/').slice(0, 120));
+                this.audit({ type: 'auto-allow-missed', page: conn.title, signal: msig, buttons: (snap.buttons || []).join(' / ').slice(0, 200), master: snap.master, autoPaused: !!snap.autoPaused, blocked: snap.blocked || '' });
+                this.log('[授权漏检] 页面有授权等待但未能定位允许按钮（master=' + snap.master + '，观察窗=' + !!snap.autoPaused + '），按钮=' + (snap.buttons || []).join('/').slice(0, 120));
                 this.emitNotice({ category: 'missed', text: '页面有授权等待但未识别到允许按钮，请查看审计（' + (snap.signal || '授权信号') + '）', key: 'missed:' + conn.title, throttleMs: 60000 }).catch(function () {});
               }
             }
@@ -676,7 +679,7 @@ class Daemon {
                 } catch (e) { /* 页面可能已经切走，不影响点击 */ }
 
                 store.bumpUsage('autoAllows');
-                this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, method: method, background: bgPage });
+                this.audit({ type: 'auto-allow', rule: cand.rule, label: cand.label, text: cand.text, page: conn.title, method: method, background: bgPage, rescued: !!cand.rescued });
                 this.log('[自动允许] 规则=' + cand.rule + ' 按钮「' + cand.label + '」（' + method + (bgPage ? '·后台' : '') + '） 弹窗=' + String(cand.text || '').slice(0, 60));
               } else {
                 // 所有方式都点不动：很可能是豆包要求手机端确认（桌面端按钮失效），提示用户
