@@ -490,6 +490,53 @@
     }
     if (act === 'queue-settings') { ui.tab = 'enhance'; renderTabs(); renderHead(); renderActive(); return; }
     if (act === 'home-sessions') { ui.tab = 'sessions'; renderTabs(); renderHead(); renderActive(); return; }
+    // v2.0.0 隐私与权限中心
+    if (act === 'privacy-reload') { ui.privacy.fetchedAt = 0; ui.privacy.data = null; ui.privacy.error = ''; ensurePrivacy(true); renderActive(); return; }
+    if (act === 'privacy-export') {
+      var tk = body.querySelector('#dd-priv-token');
+      api('POST', '/api/privacy/export', { includeToken: !!(tk && tk.checked) }).then(function (r) {
+        ui.privacy.lastExport = r;
+        toast(L('已导出 ', 'Exported ') + r.entries + L(' 项到本机 exports 目录', ' items to local exports'));
+        ui.privacy.fetchedAt = 0; ensurePrivacy(true); renderActive();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'privacy-download') {
+      var fn = el.getAttribute('data-file') || ((ui.privacy.lastExport || {}).file || '');
+      fetch(API_BASE + '/api/privacy/download?file=' + encodeURIComponent(fn), { headers: { 'X-DD-Token': TOKEN } })
+        .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.blob(); })
+        .then(function (blob) {
+          var u = URL.createObjectURL(blob);
+          var a = document.createElement('a'); a.href = u; a.download = fn;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function () { URL.revokeObjectURL(u); }, 3000);
+        }).catch(fail);
+      return;
+    }
+    if (act === 'privacy-rotate-token') {
+      api('POST', '/api/privacy/rotate-token', {}).then(function (r) {
+        toast(L('令牌已轮换并同步 ', 'Token rotated, synced to ') + (r.syncedPages || 0) + L(' 个页面', ' pages'));
+      }).catch(fail);
+      return;
+    }
+    if (act === 'privacy-rotate-audit') {
+      api('POST', '/api/privacy/rotate-audit', {}).then(function (r) {
+        toast(r.rotated ? L('审计已轮转（5MB×3）', 'Audit rotated (5MB×3)') : L('未达到 5MB，无需轮转', 'Under 5MB, no rotation needed'));
+        ui.privacy.fetchedAt = 0; ensurePrivacy(true); renderActive();
+      }).catch(fail);
+      return;
+    }
+    if (act === 'privacy-clear') {
+      var sc = body.querySelector('#dd-priv-scope');
+      var cf = body.querySelector('#dd-priv-confirm');
+      var scope = sc ? sc.value : '';
+      api('POST', '/api/privacy/clear', { scope: scope, confirm: cf ? cf.value.trim() : '' }).then(function (r) {
+        toast(L('已清除 ', 'Cleared ') + r.removed + L(' 个文件（', ' files (') + r.bytes + L(' 字节）', ' bytes)'));
+        if (ui.privacy.lastExport && (scope === 'exports' || scope === 'all')) ui.privacy.lastExport = null;
+        ui.privacy.fetchedAt = 0; ensurePrivacy(true); renderActive();
+      }).catch(fail);
+      return;
+    }
     if (act === 'queue-save') {
       var wIn = body.querySelector('#dd-queue-wait');
       var iIn = body.querySelector('#dd-queue-interval');

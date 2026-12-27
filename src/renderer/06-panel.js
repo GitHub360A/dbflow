@@ -528,8 +528,29 @@
     bindDelegates();
     if (ui.tab === 'enhance') { syncLocalDom(); renderLocalLogs(); }
     if (ui.tab === 'audit') ensureAudit();
+    if (ui.tab === 'privacy') ensurePrivacy();
     if (ui.tab === 'calibrate') ensureCalibrate();
     renderHead();
+  }
+
+  /** v2.0.0 隐私中心：读取本机保存内容清单（只含元信息，不含敏感正文） */
+  function ensurePrivacy(force) {
+    var p = ui.privacy;
+    if (p.loading) return;
+    if (!force && p.fetchedAt && Date.now() - p.fetchedAt < 3000) return;
+    p.loading = true;
+    p.error = '';
+    api('GET', '/api/privacy/inventory').then(function (r) {
+      p.loading = false;
+      p.data = r || null;
+      p.fetchedAt = Date.now();
+      if (ui.tab === 'privacy') renderActive();
+    }).catch(function (e) {
+      p.loading = false;
+      p.error = (e && e.message) ? e.message : String(e);
+      p.fetchedAt = Date.now();
+      if (ui.tab === 'privacy') renderActive();
+    });
   }
 
   /** 审计中心：按当前筛选读取最近事件（同一时间只发一个请求，短时间不重复拉取） */

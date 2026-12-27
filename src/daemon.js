@@ -23,6 +23,7 @@ const { Power, normalizePowerAction, powerActionLabel } = require('./power');
 const { buildThemeCss, wallpaperPayload } = require('./theme');
 const { DoubaoGuard } = require('./guard');
 const memoryLog = require('./memory-log');
+const privacy = require('./privacy');
 const { extractAccountUid, defaultAccountName } = require('./account-identity');
 
 const DATA_DIR = store.HOME;
@@ -1794,12 +1795,28 @@ class Daemon {
   audit(entry) {
     try {
       ensureDir(AUDIT_DIR);
+      // v2.0.0：审计达到 5MB 自动轮转，最多保留 .1/.2/.3 三份历史
+      privacy.rotateAuditIfNeeded(store.HOME);
       const file = path.join(AUDIT_DIR, 'no-disturb.jsonl');
       const line = JSON.stringify(Object.assign({ ts: new Date().toISOString() }, entry)) + '\n';
       fs.appendFileSync(file, line, 'utf8');
     } catch (e) {
       this.log('[审计] 写入失败：' + e.message);
     }
+  }
+
+  /** v2.0.0 令牌轮换后同步到守护与各已注入页面，面板无需重启即恢复鉴权 */
+  async onTokenRotated(newToken) {
+    this.token = String(newToken || '');
+    let synced = 0;
+    for (const conn of this.conns.values()) {
+      if (!conn.injected || !conn.cdp || conn.cdp.closed) continue;
+      try {
+        await conn.cdp.evaluate('!!(window.__DBFLOW__ && window.__DBFLOW__.setToken && window.__DBFLOW__.setToken(' + JSON.stringify(this.token) + '))');
+        synced++;
+      } catch (e) { /* 页面暂不可达，下次注入会取最新 token */ }
+    }
+    return synced;
   }
 
   /* =================== 启动/停止 =================== */

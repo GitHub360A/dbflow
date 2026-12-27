@@ -47,6 +47,8 @@
   window.__DBFLOW__ = {
     version: VERSION,
     ping: function () { return 'pong'; },
+    /** v2.0.0 令牌轮换后由守护通过 CDP 调用，立即同步面板请求头（不返回明文到页面外） */
+    setToken: function (t) { TOKEN = String(t || ''); return !!TOKEN; },
     teardown: function () {
       if (disposed) return true;
       disposed = true;

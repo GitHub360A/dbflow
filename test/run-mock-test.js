@@ -2725,6 +2725,54 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     ok('openPendingChat：无 <a> 时点击 data-conversation-id 容器，非法路径拒绝');
     await page('(function(){var d=document.getElementById("v1017-item");if(d)d.remove();return true;})()');
 
+    /* ---------- [28] v2.0.0 隐私与权限中心（清单 · 导出 · 清除 · 令牌轮换同步） ---------- */
+    console.log('\n[28] v2.0.0 隐私与权限中心');
+    const inv = await api('GET', '/api/privacy/inventory');
+    assert(Array.isArray(inv.categories) && inv.categories.length >= 6, '清单应覆盖多类本机数据');
+    assert(inv.categories.some(function (c) { return c.key === 'runtime' && c.protected === true; }), '运行态应标记受保护');
+    assert(!JSON.stringify(inv).includes(token), '清单不得泄露令牌明文');
+    ok('隐私清单：分类/敏感/受保护元信息齐全且零令牌明文');
+
+    const privExport = await api('POST', '/api/privacy/export', {});
+    assert(privExport.ok === true && /^privacy-export-\d{8}-\d{6}\.zip$/.test(privExport.file) && privExport.sha256.length === 64, '导出应返回 ZIP 元数据与 SHA');
+    assert(privExport.includeToken === false, '默认导出不含令牌');
+    const dlRes = await fetch('http://127.0.0.1:' + API_PORT + '/api/privacy/download?file=' + encodeURIComponent(privExport.file), { headers: { 'X-DD-Token': token } });
+    assert(dlRes.ok && Number(dlRes.headers.get('content-length')) === privExport.size, '导出包下载字节数应一致');
+    ok('一键导出与下载：ZIP 元数据、大小与 SHA 闭环');
+
+    await page('window.__DBFLOW__.openPanel(); window.__DBFLOW__.setTab("privacy"); true');
+    await waitFor(async function () {
+      return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector(\'[data-act="privacy-export"]\')');
+    }, 7000, '隐私标签渲染');
+    const panelTxt = await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-body").innerText');
+    assert(/本机数据清单/.test(panelTxt) && /一键清除/.test(panelTxt) && /轮换本地令牌/.test(panelTxt), '隐私标签应含清单/导出/清除/轮换入口');
+    ok('面板隐私标签：清单、导出、令牌轮换与二次确认清除入口齐全');
+
+    // E2E 直接实例化 Daemon（不经 cli.cmdServe），故先放运行态保护哨兵，验证清除不会误删
+    const lockSentinel = path.join(HOME_DIR, 'logs', 'daemon.lock');
+    const wdSentinel = path.join(HOME_DIR, 'logs', 'watchdog.json');
+    fs.writeFileSync(lockSentinel, JSON.stringify({ pid: process.pid, at: Date.now() }));
+    fs.writeFileSync(wdSentinel, JSON.stringify({ pid: process.pid, daemonPid: process.pid }));
+    const clr = await api('POST', '/api/privacy/clear', { scope: 'logs', confirm: 'CLEAR' });
+    assert(clr.ok === true && clr.removed > 0, '日志清除应成功');
+    assert(fs.existsSync(lockSentinel) && JSON.parse(fs.readFileSync(lockSentinel, 'utf8')).pid === process.pid, '清除日志不得删除单实例锁');
+    assert(fs.existsSync(wdSentinel), '清除日志不得删除看门狗心跳');
+    assert((await api('POST', '/api/privacy/clear', { scope: 'audit', confirm: 'no' })).ok === false, '未确认不得清除');
+    ok('分类清除：强制 CLEAR 确认且不触碰单实例锁');
+
+    const oldToken = token;
+    const rot = await api('POST', '/api/privacy/rotate-token', {});
+    assert(rot.ok === true && rot.syncedPages >= 1, '令牌轮换应同步至少一个已注入页面');
+    assert(!JSON.stringify(rot).includes(store.token()), '轮换响应不得含明文令牌');
+    const newToken = fs.readFileSync(path.join(HOME_DIR, 'token.txt'), 'utf8').trim();
+    assert(newToken !== oldToken && newToken.length === 64, 'token.txt 应写入新令牌');
+    const okNew = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', { headers: { 'X-DD-Token': newToken } });
+    const okOld = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', { headers: { 'X-DD-Token': oldToken } });
+    assert(okNew.ok && okOld.status === 401, '新令牌可用且旧令牌立即失效');
+    const pageNew = await page('fetch("http://127.0.0.1:' + API_PORT + '/api/state",{headers:{"X-DD-Token":' + JSON.stringify(newToken) + '}}).then(function(r){return r.status;})');
+    assert(pageNew === 200, '页面侧 setToken 同步后应能正常访问本地 API: ' + pageNew);
+    ok('令牌轮换：旧令牌失效、新令牌生效且页面侧同步成功');
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');

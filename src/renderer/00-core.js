@@ -1,5 +1,5 @@
   cfg = cfg || {};
-  var VERSION = '1.10.18';
+  var VERSION = '2.0.0';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -121,12 +121,12 @@
     { key: 'run', zh: '运行', en: 'Run', tabs: ['enhance', 'computer', 'audit'] },
     { key: 'assets', zh: '资产', en: 'Assets', tabs: ['accounts', 'sessions', 'models', 'theme'] },
     { key: 'automation', zh: '自动化', en: 'Automation', tabs: ['automations'] },
-    { key: 'system', zh: '系统', en: 'System', tabs: ['settings', 'calibrate', 'about'] }
+    { key: 'system', zh: '系统', en: 'System', tabs: ['settings', 'privacy', 'calibrate', 'about'] }
   ];
   var TAB_LABELS = {
     home: ['首页', 'Home'], enhance: ['授权', 'Auth'], computer: ['电脑', 'Power'], audit: ['审计', 'Audit'],
     accounts: ['账号', 'Accounts'], sessions: ['会话', 'Sessions'], models: ['模型', 'Models'], theme: ['主题', 'Theme'],
-    automations: ['自动化', 'Automation'], settings: ['设置', 'Settings'], calibrate: ['校准', 'Calibrate'], about: ['关于', 'About']
+    automations: ['自动化', 'Automation'], settings: ['设置', 'Settings'], privacy: ['隐私', 'Privacy'], calibrate: ['校准', 'Calibrate'], about: ['关于', 'About']
   };
   // 经典九标签（v1.7 及之前布局，设置里可一键切回）
   var CLASSIC_TABS = [
@@ -230,6 +230,7 @@
     tab: 'home', lang: 'zh', toastTimer: null, busy: false, updateInfo: null,
     classic: false, appearance: 'system', fontScale: 1, density: 'comfortable',
     audit: { items: [], type: '', loading: false, error: '', fetchedAt: 0 },
+    privacy: { data: null, loading: false, error: '', fetchedAt: 0, lastExport: null },
     calibrate: null, calibrating: false, calibrateError: '',
     sesSearch: { q: '', tag: '', favOnly: false, active: false, items: [], total: 0, error: '', loading: false },
     lastAllowSeen: 0, fabFlashTimer: null

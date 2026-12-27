@@ -15,6 +15,7 @@ const { MODES, WALLPAPER_PRESETS } = require('./theme');
 const { normalizePowerAction } = require('./power');
 const { extractZip } = require('./zip');
 const { migrateDefaultAccountNames } = require('./account-identity');
+const privacy = require('./privacy');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
@@ -680,6 +681,13 @@ class ApiServer {
         if (req.method === 'GET' && p === '/api/calibrate') {
           return send(200, await self.onCalibrate());
         }
+        if (req.method === 'GET' && p === '/api/privacy/inventory') {
+          return send(200, privacy.inventory(store.HOME, VERSION));
+        }
+        if (req.method === 'GET' && p === '/api/privacy/download') {
+          await self.onPrivacyDownload(url.searchParams.get('file'), res);
+          return;
+        }
         if (req.method !== 'POST') return send(405, { error: '方法不支持' });
         const body = await readBody(req);
 
@@ -710,6 +718,10 @@ class ApiServer {
           return send(200, self.onPower(body));
         }
         if (p === '/api/doubao') return send(200, await self.onDoubao(body));
+        if (p === '/api/privacy/export') return send(200, self.onPrivacyExport(body));
+        if (p === '/api/privacy/clear') return send(200, self.onPrivacyClear(body));
+        if (p === '/api/privacy/rotate-token') return send(200, await self.onPrivacyRotateToken());
+        if (p === '/api/privacy/rotate-audit') return send(200, self.onPrivacyRotateAudit(body));
         if (p === '/api/about') return send(200, await self.onAbout(body));
         if (p === '/api/uac') return send(200, await self.onUac(body));
         if (p === '/api/update') return send(200, await self.onUpdate(body));
@@ -1430,6 +1442,54 @@ class ApiServer {
       }
     } catch (e) { /* 尚无审计文件 */ }
     return out;
+  }
+
+  /* ============ v2.0.0 隐私与权限中心 ============ */
+
+  onPrivacyExport(body) {
+    const r = privacy.exportAll(store.HOME, { version: VERSION, includeToken: !!(body && body.includeToken) });
+    if (this.daemon && this.daemon.audit) this.daemon.audit({ type: 'privacy-export', file: r.file, entries: r.entries, includeToken: r.includeToken });
+    return r;
+  }
+
+  async onPrivacyDownload(file, res) {
+    const name = String(file || '');
+    let buf = null;
+    if (/^privacy-export-\d{8}-\d{6}\.zip$/.test(name)) {
+      try { buf = fs.readFileSync(path.join(store.EXPORT_DIR, name)); } catch (e) { /* ignore */ }
+    }
+    if (!buf) {
+      res.statusCode = 404;
+      res.end(JSON.stringify({ error: '导出文件不存在或文件名非法' }));
+      return null;
+    }
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', 'attachment; filename="' + name + '"');
+    res.setHeader('Content-Length', buf.length);
+    res.statusCode = 200;
+    res.end(buf);
+    return null;
+  }
+
+  onPrivacyClear(body) {
+    const r = privacy.clearScope(store.HOME, body && body.scope, body && body.confirm);
+    if (r.ok) {
+      if ((body.scope === 'settings' || body.scope === 'all') && store.reload) store.reload();
+      if (this.daemon && this.daemon.audit) this.daemon.audit({ type: 'privacy-cleared', scope: r.scope, removed: r.removed, bytes: r.bytes });
+    }
+    return r;
+  }
+
+  async onPrivacyRotateToken() {
+    const t = store.rotateToken();
+    const synced = this.daemon && this.daemon.onTokenRotated ? await this.daemon.onTokenRotated(t) : 0;
+    if (this.daemon && this.daemon.audit) this.daemon.audit({ type: 'token-rotated', syncedPages: synced });
+    return { ok: true, rotatedAt: new Date().toISOString(), syncedPages: synced, note: '令牌已轮换并同步到已注入页面；请重新打开导出文件以使用新令牌' };
+  }
+
+  onPrivacyRotateAudit() {
+    const r = privacy.rotateAuditIfNeeded(store.HOME);
+    return Object.assign({ ok: true }, r);
   }
 
   /** 读取最近审计事件（newest first；最多 500 条、最多读文件尾部 1MB） */

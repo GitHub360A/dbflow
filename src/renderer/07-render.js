@@ -838,6 +838,60 @@
     return h;
   };
 
+  RENDER.privacy = function () {
+    var p = ui.privacy || {};
+    var inv = p.data || {};
+    var cats = inv.categories || [];
+    function fbytes(n) {
+      n = Number(n) || 0;
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / 1024 / 1024).toFixed(2) + ' MB';
+    }
+    var h = '';
+    h += '<div class="dd-sec">' + L('本机数据清单', 'Local data inventory') + '</div>';
+    h += '<div class="dd-card"><div class="dd-desc">' +
+      L('以下数据全部保存在本机 <code>' + esc(String(inv.home || '')) + '</code>，不上传云端。账号快照、审计与运行日志可能包含敏感内容，请仅在本机保管。',
+        'Everything below stays on this machine at <code>' + esc(String(inv.home || '')) + '</code> and is never uploaded. Account snapshots, audit and runtime logs may contain sensitive data.') +
+      '</div><div class="dd-stats">' + L('合计 ', 'Total ') + fbytes(inv.totalBytes) + ' · ' + L('更新于 ', 'Updated ') + fmtDate(inv.generatedAt) + '</div>';
+    if (p.error) h += '<div class="dd-item" style="color:var(--dd-err-t)">' + esc(p.error) + '</div>';
+    if (!cats.length && !p.loading) h += '<div class="dd-empty">' + L('暂无清单数据，点「刷新清单」重试', 'No inventory yet; click Refresh') + '</div>';
+    cats.forEach(function (c) {
+      h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' +
+        L(c.zh, c.en) + (c.sensitive ? ' <span style="color:var(--dd-warn-t);font-size:.86em">' + L('· 敏感', '· sensitive') + '</span>' : '') +
+        (c.protected ? ' <span style="color:var(--dd-ok-t);font-size:.86em">' + L('· 受保护', '· protected') + '</span>' : '') +
+        '</div><div class="dd-desc">' + esc(c.path) + ' · ' + c.files + L(' 个文件', ' files') +
+        (c.modifiedAt ? ' · ' + fmtDate(c.modifiedAt) : '') + '</div></div><span class="dd-badge">' + fbytes(c.bytes) + '</span></div>';
+    });
+    h += '<div class="dd-btnrow"><button class="dd-btn dd-sm" data-act="privacy-reload">' + L('刷新清单', 'Refresh') + '</button>' +
+      '<button class="dd-btn dd-sm dd-primary" data-act="privacy-export">' + L('一键导出 ZIP', 'Export ZIP') + '</button></div>';
+    h += '<label class="dd-row" style="cursor:pointer"><input type="checkbox" id="dd-priv-token">' +
+      '<span class="dd-desc">' + L('导出时包含本地 API 令牌明文（默认关闭，含令牌的压缩包请勿外传）', 'Include local API token in export (off by default; never share such archives)') + '</span></label>';
+    var le = p.lastExport;
+    if (le && le.file) {
+      h += '<div class="dd-stats">' + L('最近导出：', 'Latest: ') + esc(le.file) + ' · ' + fbytes(le.size) +
+        ' · ' + le.entries + L(' 项', ' entries') + ' <button class="dd-btn dd-sm" data-act="privacy-download" data-file="' + esc(le.file) + '">' + L('下载', 'Download') + '</button></div>';
+    }
+    h += '</div>';
+    h += '<div class="dd-sec">' + L('令牌与审计维护', 'Token & audit maintenance') + '</div>';
+    h += '<div class="dd-card"><div class="dd-desc">' +
+      L('轮换令牌会立即作废旧令牌并同步到已注入面板；审计达到 5MB 时自动轮转，最多保留 3 份历史（.1/.2/.3）。',
+        'Rotating the token immediately revokes the old one and syncs open panels. Audit logs rotate automatically at 5MB, keeping up to 3 archives (.1/.2/.3).') +
+      '</div><div class="dd-btnrow"><button class="dd-btn dd-sm" data-act="privacy-rotate-token">' + L('轮换本地令牌', 'Rotate token') + '</button>' +
+      '<button class="dd-btn dd-sm" data-act="privacy-rotate-audit">' + L('立即轮转审计', 'Rotate audit now') + '</button></div></div>';
+    h += '<div class="dd-sec">' + L('一键清除', 'Clear local data') + '</div>';
+    h += '<div class="dd-card"><div class="dd-desc" style="color:var(--dd-warn-t)">' +
+      L('危险操作：按范围删除本机数据，不可恢复。单实例锁、守护/伴随心跳与本地令牌文件受保护，不会被清除；不会停止守护或关闭豆包。',
+        'Danger: deletes local data irreversibly. The instance lock, daemon/companion heartbeats and token file are protected; the daemon and Doubao are never stopped.') +
+      '</div><div class="dd-inline" style="margin-top:6px"><select class="dd-inp" id="dd-priv-scope" style="margin-top:0">' +
+      [['audit', L('审计日志', 'Audit logs')], ['logs', L('运行日志', 'Runtime logs')], ['accounts', L('账号快照', 'Account snapshots')],
+        ['settings', L('设置与增强', 'Settings')], ['exports', L('导出文件', 'Exports')], ['all', L('全部可清除数据', 'All clearable data')]]
+        .map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') +
+      '</select><button class="dd-btn dd-sm" data-act="privacy-clear">' + L('清除', 'Clear') + '</button></div>' +
+      '<input class="dd-inp" id="dd-priv-confirm" placeholder="' + L('输入 CLEAR 以确认', 'Type CLEAR to confirm') + '" style="margin-top:6px"></div>';
+    return h;
+  };
+
   RENDER.settings = function () {
     var c = remote.config || {};
     var h = '';

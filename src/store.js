@@ -269,6 +269,16 @@ function token() {
   return t;
 }
 
+/** v2.0.0 令牌轮换：写新令牌（0600）并刷新本进程缓存，返回新令牌（不得记入日志/审计明文） */
+function rotateToken() {
+  ensure(HOME);
+  const t = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(TOKEN_FILE, t + '\n', { mode: 0o600 });
+  try { fs.chmodSync(TOKEN_FILE, 0o600); } catch (e) { /* ignore */ }
+  tokenCache = t;
+  return t;
+}
+
 function bumpUsage(field, n) {
   return update(function (db) {
     if (db.usage.day !== today()) {
@@ -332,6 +342,7 @@ module.exports = {
   update: update,
   reload: reload,
   token: token,
+  rotateToken: rotateToken,
   bumpUsage: bumpUsage,
   daemonInfo: daemonInfo,
   writeDaemonInfo: writeDaemonInfo,

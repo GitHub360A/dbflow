@@ -22,7 +22,8 @@ function runVbs(file, args) {
 
 (function () {
   console.log('\n[A] 版本单一来源');
-  assert(/^1\.10\.(?:7|[89]|\d{2,})$/.test(pkg.version), '版本不低于 1.10.7：' + pkg.version);
+  const vm = pkg.version.split('.').map(Number);
+  assert(/^\d+\.\d+\.\d+$/.test(pkg.version) && (vm[0] > 1 || (vm[0] === 1 && vm[1] === 10 && vm[2] >= 7)), '版本不低于 1.10.7：' + pkg.version);
   const rows = versionTool.checkCode();
   assert.strictEqual(rows.filter(function (r) { return !r.ok; }).length, 0);
   assert.strictEqual(rows.length, 7);

@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.0.0 · 2026-12-27 · DBFlow / 豆Flow / dbflow
+
+- **v2.0 起手：隐私与权限中心**：新增 `src/privacy.js`（纯本机、零第三方依赖），面板「系统 → 隐私」与六个 `/api/privacy/*` 接口：本机数据清单（7 类元信息、零敏感正文）、一键导出 ZIP（含逐项清单与 SHA-256，默认不含令牌明文）、分类清除（`CLEAR` 二次确认，保护单实例锁/心跳/令牌）、令牌轮换与 CDP 页面 `setToken` 同步（旧令牌立即失效、响应与审计零明文）、审计轮转 5MB×3（保留 `.1/.2/.3`）。
+- **安全边界**：下载接口白名单防路径穿越；清除绝不停止守护或关闭豆包；旧 1.x 版本正则测试放宽为语义化比较以兼容 2.x。
+- **测试**：新增 `test/test-v200.js` 7 项行为级测试与 E2E `[28]` 组；分版本 28 组全过、全量 mock E2E 全过。
+- **包**：`DBFlow-Portable-2.0.0.zip`（35711184 字节，SHA-256 `35e1fd5ea4bf1e10c03da88c512d375926c0d05c078d3c04b3d2d6e906ee192b`）。
+
 ## v1.10.18 · 2026-12-25 · DBFlow / 豆Flow / dbflow
 
 - **自动放行真空根治**：`autoEnhanceTick()` 结束判定加 3 轮滞回（约 1.2~1.5s），修复真机长任务工具等待段 2 秒级运行信号抖动立刻关断 `master` 导致后续授权卡片被静默漏放；返回前实时刷新 `master`/`autoArmed`/`autoPaused`，审计与队列策略不再滞后一轮。
