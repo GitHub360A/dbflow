@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v2.1.0 | 2026-12-27 | `DBFlow-Portable-2.1.0.zip` | 35722332 | `dd1b15225b7eb4bfebde597a781da069efc2bf2b29a6b9b2c27c9e1380433650` | 本地 API v2（统一错误码/限流/OpenAPI/SSE/只读回环 Webhook）· Ed25519 发布物签名与离线验签（[说明](releases/v2.1.0.md) · [验签指南](RELEASE-SIGNING.md)） |
 | v2.0.0 | 2026-12-27 | `DBFlow-Portable-2.0.0.zip` | 35711184 | `35e1fd5ea4bf1e10c03da88c512d375926c0d05c078d3c04b3d2d6e906ee192b` | v2.0 起手：隐私与权限中心 · 本机数据清单 · 一键导出 ZIP · 分类清除（受保护运行态） · 令牌轮换与页面同步 · 审计轮转 5MB×3（[说明](releases/v2.0.0.md)） |
 | v1.10.18 | 2026-12-25 | `DBFlow-Portable-1.10.18.zip` | 35,703,077 | `fca18161aa3d53518abd663954f48774aecfea4bc10863ef894df0b1818a493d` | 自动放行真空根治：结束滞回 + 自动还原观察窗救援 + 长卡片识别 + 漏检去静默 + 跨会话巡检提速（[说明](releases/v1.10.18.md)） |
 | v1.10.17 | 2026-12-25 | `DBFlow-Portable-1.10.17.zip` | 35,701,752 | `f8dec4ac788323bc5cca050b5b5c3528e91f8b255240d4f4c43aa967d495763c` | v1.10 阶段收口：待确认会话无 `<a href>` 按 data-conversation-id 兜底 · 外层启动器回退内层时写日志与审计（[说明](releases/v1.10.17.md)） |

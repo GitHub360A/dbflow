@@ -16,6 +16,7 @@ const { normalizePowerAction } = require('./power');
 const { extractZip } = require('./zip');
 const { migrateDefaultAccountNames } = require('./account-identity');
 const privacy = require('./privacy');
+const apiV2 = require('./api-v2');
 const pkg = require('../package.json');
 
 const VERSION = pkg.version;
@@ -546,6 +547,13 @@ class ApiServer {
     this.host = opts.host || '127.0.0.1';
     this.logger = opts.logger || function () {};
     this.server = null;
+    // v2.1.0 API v2：限流、SSE 订阅与只读回环 Webhook 统计
+    this.rateLimiter = new apiV2.RateLimiter(opts.rateLimit || store.load().config.apiV2.rateLimit);
+    this.sseClients = new Set();
+    this.sseTimer = null;
+    this.sseSeq = 0;
+    this.requestSeq = 0;
+    this.webhookStats = { sent: 0, failed: 0, lastStatus: 0, lastAt: 0, lastFailLogAt: 0 };
   }
 
   state() {
@@ -603,6 +611,23 @@ class ApiServer {
         version: VERSION, home: store.HOME, auditDir: store.AUDIT_DIR,
         node: process.version, platform: process.platform,
         update: this.updateStatus()
+      },
+      // v2.1.0 本地 API v2 元信息（不含令牌与敏感正文）
+      apiV2: {
+        level: 'v2',
+        openapi: '/api/v2/openapi.json',
+        stream: '/api/v2/stream',
+        rateLimit: {
+          windowMs: this.rateLimiter.windowMs,
+          max: this.rateLimiter.max
+        },
+        webhook: {
+          enabled: !!db.config.apiV2.webhook.enabled,
+          url: db.config.apiV2.webhook.url,
+          events: db.config.apiV2.webhook.events.slice(),
+          ...this.webhookStats
+        },
+        sseClients: this.sseClients.size
       }
     };
   }
@@ -635,9 +660,21 @@ class ApiServer {
 
     if (req.method === 'OPTIONS') { res.statusCode = 204; res.end(); return; }
 
-    const send = function (code, obj) {
+    // v2.1.0 统一错误信封：保留旧 error 字符串，附稳定 code 与 requestId
+    const reqId = 'r' + (++self.requestSeq).toString(36) + '-' + Date.now().toString(36);
+    res.setHeader('X-DBFlow-Request-Id', reqId);
+    const STATUS_CODES = {
+      400: 'BAD_REQUEST', 401: 'UNAUTHORIZED', 403: 'FORBIDDEN', 404: 'NOT_FOUND',
+      405: 'METHOD_NOT_ALLOWED', 413: 'PAYLOAD_TOO_LARGE', 429: 'RATE_LIMITED', 500: 'INTERNAL_ERROR'
+    };
+    const send = function (code, obj, headers) {
+      if (headers) for (const k of Object.keys(headers)) res.setHeader(k, headers[k]);
+      let body = obj;
+      if (code >= 400 && obj && typeof obj === 'object') {
+        body = Object.assign({ code: STATUS_CODES[code] || 'ERROR', requestId: reqId }, obj);
+      }
       res.statusCode = code;
-      res.end(JSON.stringify(obj));
+      res.end(JSON.stringify(body));
     };
 
     if (p === '/api/health') {
@@ -651,7 +688,15 @@ class ApiServer {
     }
 
     if (!tokenEquals(req.headers['x-dd-token'], store.token())) {
-      return send(401, { error: '未授权：缺少或错误的 X-DD-Token' });
+      return send(401, apiV2.apiError('UNAUTHORIZED', undefined, undefined, reqId).body);
+    }
+
+    // v2.1.0 SSE 事件流（鉴权走 X-DD-Token 头，避免令牌进入 URL 与日志）
+    if (p === '/api/v2/stream' && req.method === 'GET') {
+      return self.handleStream(req, res);
+    }
+    if (p === '/api/v2/openapi.json' && req.method === 'GET') {
+      return send(200, apiV2.openapiSpec(VERSION));
     }
 
     // 供 stop 命令 / 绿色版启动器优雅退出守护进程（豆包客户端保持运行）
@@ -664,6 +709,20 @@ class ApiServer {
           .finally(function () { process.exit(0); });
       }, 30);
       return;
+    }
+
+    // v2.1.0 写接口限流（滑动窗口，按回环来源计数；/api/health 与 /api/shutdown 豁免）
+    if (req.method === 'POST') {
+      const cfgLimit = apiV2.normalizeRateLimit(store.load().config.apiV2 && store.load().config.apiV2.rateLimit);
+      if (cfgLimit.windowMs !== self.rateLimiter.windowMs || cfgLimit.max !== self.rateLimiter.max) {
+        self.rateLimiter.windowMs = cfgLimit.windowMs;
+        self.rateLimiter.max = cfgLimit.max;
+      }
+      const rl = self.rateLimiter.check(req.socket && req.socket.remoteAddress || 'loopback');
+      if (!rl.allowed) {
+        return send(429, apiV2.apiError('RATE_LIMITED', undefined, { retryAfterMs: rl.retryAfterMs, limit: rl.limit }, reqId).body,
+          { 'Retry-After': String(Math.ceil(rl.retryAfterMs / 1000)) });
+      }
     }
 
     const run = async function () {
@@ -688,7 +747,11 @@ class ApiServer {
           await self.onPrivacyDownload(url.searchParams.get('file'), res);
           return;
         }
-        if (req.method !== 'POST') return send(405, { error: '方法不支持' });
+        // 未知路径先返回 404，已注册路径的方法不匹配才返回 405
+        if (!apiV2.ROUTES.some(function (r) { return r.path === p; })) {
+          return send(404, apiV2.apiError('NOT_FOUND', '接口不存在: ' + p, undefined, reqId).body);
+        }
+        if (req.method !== 'POST') return send(405, apiV2.apiError('METHOD_NOT_ALLOWED', undefined, undefined, reqId).body);
         const body = await readBody(req);
 
         if (p === '/api/config') return send(200, self.onConfig(body));
@@ -729,12 +792,126 @@ class ApiServer {
           const n = self.daemon ? await self.daemon.engine.emitEvent(String(body.name || '')) : 0;
           return send(200, { triggered: n });
         }
-        return send(404, { error: '接口不存在: ' + p });
+        return send(404, apiV2.apiError('NOT_FOUND', '接口不存在: ' + p, undefined, reqId).body);
       } catch (e) {
-        send(400, { error: e.message || String(e) });
+        const big = /请求体过大/.test(String(e && e.message));
+        send(big ? 413 : 400, apiV2.apiError(big ? 'PAYLOAD_TOO_LARGE' : 'BAD_REQUEST', e.message || String(e), undefined, reqId).body);
       }
     };
     run();
+  }
+
+  /** v2.1.0 SSE：hello + 状态摘要变化推送 + 15 秒心跳；最多 4 个订阅，关闭即清理 */
+  handleStream(req, res) {
+    if (this.sseClients.size >= 4) {
+      res.statusCode = 429;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify(apiV2.apiError('RATE_LIMITED', 'SSE 订阅已达上限（4）', { limit: 4 }).body));
+      return;
+    }
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (res.flushHeaders) res.flushHeaders();
+    const client = { res: res, lastSig: '', lastBeat: Date.now() };
+    this.sseClients.add(client);
+    const sendFrame = (event, data) => {
+      try { res.write(apiV2.sseFrame(event, data, ++this.sseSeq)); } catch (e) { this.sseClients.delete(client); }
+    };
+    sendFrame('hello', { api: 'v2', version: VERSION, at: new Date().toISOString(), events: ['snapshot', 'heartbeat'] });
+    req.on('close', () => {
+      this.sseClients.delete(client);
+      if (!this.sseClients.size && this.sseTimer) { clearInterval(this.sseTimer); this.sseTimer = null; }
+    });
+    if (this.sseTimer) return;
+    this.sseTimer = setInterval(() => {
+      if (!this.sseClients.size) { clearInterval(this.sseTimer); this.sseTimer = null; return; }
+      let sig = '', snap = null;
+      try {
+        const st = this.state();
+        snap = {
+          version: st.version, runtime: st.runtime, audit: st.audit,
+          unread: st.notifications && st.notifications.unread,
+          pendingQueue: st.pendingQueue && st.pendingQueue.items.length,
+          accountHealth: st.accountHealth && st.accountHealth.status,
+          doubao: st.doubao, sseClients: this.sseClients.size
+        };
+        sig = JSON.stringify(snap);
+      } catch (e) { return; }
+      const now = Date.now();
+      for (const c of Array.from(this.sseClients)) {
+        if (c.lastSig !== sig) {
+          try { c.res.write(apiV2.sseFrame('snapshot', snap, ++this.sseSeq)); c.lastSig = sig; c.lastBeat = now; }
+          catch (e) { this.sseClients.delete(c); }
+        } else if (now - c.lastBeat >= 15000) {
+          try { c.res.write(': heartbeat ' + now + '\n\n'); c.lastBeat = now; }
+          catch (e) { this.sseClients.delete(c); }
+        }
+      }
+    }, 2000);
+    if (this.sseTimer.unref) this.sseTimer.unref();
+  }
+
+  /** v2.1.0 只读回环 Webhook：仅在显式启用且 URL 为 127.0.0.1/localhost/[::1] 时投递，失败静默 */
+  emitWebhook(event, data) {
+    const cfg = store.load().config.apiV2 && store.load().config.apiV2.webhook;
+    if (!cfg || !cfg.enabled || !apiV2.isLoopbackHttpUrl(cfg.url) || cfg.events.indexOf(event) < 0) {
+      return Promise.resolve({ sent: false, reason: 'disabled' });
+    }
+    const payload = Buffer.from(JSON.stringify(apiV2.webhookPayload(event, data, VERSION)), 'utf8');
+    let u;
+    try { u = new URL(cfg.url); } catch (e) { return Promise.resolve({ sent: false, reason: 'bad-url' }); }
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (r) => {
+        if (done) return;
+        done = true;
+        if (!r.ok) {
+          this.webhookStats.failed++;
+          const now = Date.now();
+          if (now - this.webhookStats.lastFailLogAt > 60000) {
+            this.webhookStats.lastFailLogAt = now;
+            this.logger('[API v2] 回环 Webhook 投递失败：' + r.reason);
+          }
+        } else {
+          this.webhookStats.sent++;
+          this.webhookStats.lastStatus = r.status;
+          this.webhookStats.lastAt = Date.now();
+        }
+        resolve(r);
+      };
+      try {
+        const req = http.request({
+          hostname: u.hostname === '[::1]' ? '::1' : u.hostname,
+          port: u.port || 80,
+          path: (u.pathname || '/') + u.search,
+          method: 'POST',
+          timeout: 1500,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': String(payload.length),
+            'X-DBFlow-Event': String(event || '').slice(0, 80),
+            'X-DBFlow-Schema': 'dbflow-webhook/v1'
+          }
+        }, (resp) => {
+          resp.resume();
+          finish({ ok: resp.statusCode >= 200 && resp.statusCode < 300, status: resp.statusCode || 0 });
+        });
+        req.on('timeout', () => { req.destroy(); finish({ ok: false, reason: 'timeout' }); });
+        req.on('error', (e) => finish({ ok: false, reason: e.message || String(e) }));
+        req.end(payload);
+      } catch (e) { finish({ ok: false, reason: e.message || String(e) }); }
+    });
+  }
+
+  /** 优雅关闭 SSE 连接（守护停止时避免悬挂定时器） */
+  closeStreams() {
+    for (const c of Array.from(this.sseClients)) {
+      this.sseClients.delete(c);
+      try { c.res.end(); } catch (e) { /* ignore */ }
+    }
+    if (this.sseTimer) { clearInterval(this.sseTimer); this.sseTimer = null; }
   }
 
   onConfig(body) {
@@ -742,6 +919,24 @@ class ApiServer {
       if (body.lang === 'zh' || body.lang === 'en') db.config.lang = body.lang;
       if (typeof body.diagnostics === 'boolean') db.config.diagnostics = body.diagnostics;
       if (typeof body.autoRestartDoubao === 'boolean') db.config.autoRestartDoubao = body.autoRestartDoubao;
+      // v2.1.0 API v2：限流阈值与仅回环 Webhook 配置（非回环地址一律拒绝启用）
+      if (body.apiV2 && typeof body.apiV2 === 'object') {
+        const a = body.apiV2;
+        const cur = db.config.apiV2 || { rateLimit: { windowMs: 60000, max: 240 }, webhook: { enabled: false, url: '', events: [] } };
+        if (a.rateLimit && typeof a.rateLimit === 'object') {
+          cur.rateLimit = apiV2.normalizeRateLimit(Object.assign({}, cur.rateLimit, a.rateLimit));
+        }
+        if (a.webhook && typeof a.webhook === 'object') {
+          const merged = Object.assign({}, cur.webhook, a.webhook);
+          merged.enabled = typeof a.webhook.enabled === 'boolean' ? a.webhook.enabled : !!cur.webhook.enabled;
+          const wc = apiV2.normalizeWebhookConfig(merged);
+          if (wc.enabled && !wc.validUrl) {
+            throw new Error('回环 Webhook 仅允许启用 http://127.0.0.1、http://localhost 或 http://[::1]');
+          }
+          cur.webhook = wc;
+        }
+        db.config.apiV2 = cur;
+      }
       return db.config;
     });
   }
@@ -1727,6 +1922,7 @@ class ApiServer {
   }
 
   stop() {
+    this.closeStreams();
     if (this.server) {
       try { this.server.close(); } catch (e) { /* ignore */ }
       this.server = null;

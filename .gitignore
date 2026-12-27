@@ -1,6 +1,9 @@
 # 依赖与缓存
 node_modules/
 release/.cache/
+# 发布签名私钥（绝不入库；默认在本机 APPDATA，此处仅防误放到仓库内）
+*.pem.key
+release-signing-key.pem
 
 # 测试临时数据
 test/.tmp/

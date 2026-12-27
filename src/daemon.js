@@ -1800,6 +1800,10 @@ class Daemon {
       const file = path.join(AUDIT_DIR, 'no-disturb.jsonl');
       const line = JSON.stringify(Object.assign({ ts: new Date().toISOString() }, entry)) + '\n';
       fs.appendFileSync(file, line, 'utf8');
+      // v2.1.0：可选只读回环 Webhook（默认关闭；失败静默、绝不递归写审计）
+      if (this.server && typeof this.server.emitWebhook === 'function' && entry && entry.type) {
+        Promise.resolve(this.server.emitWebhook(entry.type, entry)).catch(function () { /* ignore */ });
+      }
     } catch (e) {
       this.log('[审计] 写入失败：' + e.message);
     }

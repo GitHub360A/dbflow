@@ -86,4 +86,21 @@ jobs:
             else
               echo "[$tag] zip 资产已存在，跳过"
             fi
+
+            # v2.1.0：附带 detached 签名与公钥，便于下载者离线验签
+            for extra in "DBFlow-Portable-${ver}.zip.sig" "DBFLOW-RELEASE-PUBKEY.pem"; do
+              [ -f "release/$extra" ] || continue
+              has_extra=$(printf '%s' "$rel" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).assets||[]).some(a=>a.name===process.argv[1])?"yes":"no"))' "$extra")
+              if [ "$has_extra" != "yes" ]; then
+                resp=$(curl -sS -X POST -H "$AUTH" -H "$ACC" -H "Content-Type: application/octet-stream" \
+                  --data-binary @"release/$extra" -w '\n__HTTP__%{http_code}' \
+                  "$UPL/releases/${rel_id}/assets?name=$extra")
+                code=$(printf '%s' "$resp" | tail -n 1 | sed 's/__HTTP__//')
+                if [ "$code" != "201" ]; then
+                  echo "::error::[$tag] 上传 $extra 失败 HTTP=$code"
+                  exit 1
+                fi
+                echo "[$tag] $extra 资产已上传"
+              fi
+            done
           done

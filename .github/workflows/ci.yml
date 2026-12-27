@@ -29,6 +29,10 @@ jobs:
           node scripts/version.js check --release
           node scripts/build-inject.js --check
 
+      - name: 发布物签名与 SHA256SUMS 校验
+        shell: bash
+        run: node scripts/verify-release.js
+
       - name: 分版本测试（全量）
         shell: bash
         env:

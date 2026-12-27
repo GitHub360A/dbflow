@@ -172,7 +172,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
   }
   process.on('exit', cleanup);
 
-  const token = store.token();
+  let token = store.token();
   async function api(method, p, body) {
     const res = await fetch('http://127.0.0.1:' + API_PORT + p, {
       method: method,
@@ -2766,12 +2766,79 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(!JSON.stringify(rot).includes(store.token()), '轮换响应不得含明文令牌');
     const newToken = fs.readFileSync(path.join(HOME_DIR, 'token.txt'), 'utf8').trim();
     assert(newToken !== oldToken && newToken.length === 64, 'token.txt 应写入新令牌');
+    token = newToken; // 后续 [29] 组走 api() 辅助函数需使用轮换后的新令牌
     const okNew = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', { headers: { 'X-DD-Token': newToken } });
     const okOld = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', { headers: { 'X-DD-Token': oldToken } });
     assert(okNew.ok && okOld.status === 401, '新令牌可用且旧令牌立即失效');
     const pageNew = await page('fetch("http://127.0.0.1:' + API_PORT + '/api/state",{headers:{"X-DD-Token":' + JSON.stringify(newToken) + '}}).then(function(r){return r.status;})');
     assert(pageNew === 200, '页面侧 setToken 同步后应能正常访问本地 API: ' + pageNew);
     ok('令牌轮换：旧令牌失效、新令牌生效且页面侧同步成功');
+
+    /* ---------- [29] v2.1.0 本地 API v2（错误码 · 限流 · OpenAPI · SSE · 回环 Webhook） ---------- */
+    console.log('\n[29] v2.1.0 本地 API v2 契约与回环 Webhook');
+    const oa = await api('GET', '/api/v2/openapi.json');
+    assert(oa.openapi === '3.0.3' && oa.paths['/api/v2/stream'] && oa.components.schemas.Error.properties.code, 'OpenAPI 描述应完整');
+    ok('GET /api/v2/openapi.json：OpenAPI 3.0.3 与统一错误模型齐全');
+
+    const unauth = await fetch('http://127.0.0.1:' + API_PORT + '/api/state', { headers: { 'X-DD-Token': 'wrong-token' } });
+    const unauthBody = await unauth.json();
+    assert(unauth.status === 401 && unauthBody.code === 'UNAUTHORIZED' && unauthBody.requestId && typeof unauthBody.error === 'string', '401 应含统一错误码与兼容文案');
+    const noRoute = await fetch('http://127.0.0.1:' + API_PORT + '/api/does-not-exist', { headers: { 'X-DD-Token': token } });
+    const noRouteBody = await noRoute.json();
+    assert(noRoute.status === 404 && noRouteBody.code === 'NOT_FOUND', '404 应含 NOT_FOUND 错误码');
+    const badJson = await fetch('http://127.0.0.1:' + API_PORT + '/api/config', { method: 'POST', headers: { 'X-DD-Token': token, 'Content-Type': 'application/json' }, body: '{bad' });
+    const badJsonBody = await badJson.json();
+    assert(badJson.status === 400 && badJsonBody.code === 'BAD_REQUEST', '非法 JSON 应返回 BAD_REQUEST');
+    ok('统一错误码：401/404/400 均含 code/requestId 且保留中文 error');
+
+    const sseCtrl = new AbortController();
+    try {
+      const sseRes = await fetch('http://127.0.0.1:' + API_PORT + '/api/v2/stream', { headers: { 'X-DD-Token': token }, signal: sseCtrl.signal });
+      assert(sseRes.ok && /text\/event-stream/.test(sseRes.headers.get('content-type') || ''), 'SSE 应返回 text/event-stream');
+      const first = await sseRes.body.getReader().read();
+      const hello = Buffer.from(first.value || Buffer.alloc(0)).toString('utf8');
+      assert(/event: hello/.test(hello) && /"api":"v2"/.test(hello), 'SSE 首帧应为 hello: ' + hello.slice(0, 200));
+    } finally { sseCtrl.abort(); }
+    ok('GET /api/v2/stream：令牌鉴权与 hello 事件帧正常');
+
+    await api('POST', '/api/config', { apiV2: { rateLimit: { windowMs: 60000, max: 4 } } });
+    let limited = null;
+    for (let i = 0; i < 6; i++) {
+      const r = await fetch('http://127.0.0.1:' + API_PORT + '/api/config', {
+        method: 'POST', headers: { 'X-DD-Token': token, 'Content-Type': 'application/json' }, body: '{"diagnostics":true}'
+      });
+      if (r.status === 429) { limited = { status: r.status, body: await r.json(), retryAfter: r.headers.get('retry-after') }; break; }
+    }
+    assert(limited && limited.body.code === 'RATE_LIMITED' && Number(limited.retryAfter) >= 1, '高频 POST 应触发 429 与 Retry-After: ' + JSON.stringify(limited));
+    daemon.server.rateLimiter.clear();
+    await api('POST', '/api/config', { apiV2: { rateLimit: { windowMs: 60000, max: 240 } } });
+    ok('写接口限流：超限返回 429/RATE_LIMITED/Retry-After，恢复配置后正常');
+
+    const nonLoop = await api('POST', '/api/config', { apiV2: { webhook: { enabled: true, url: 'http://example.com/hook' } } }).then(function () { return null; }, function (e) { return e; });
+    assert(nonLoop && /回环/.test(nonLoop.message), '非回环 Webhook 必须被拒绝');
+    let hookGot = null;
+    const hookServer = http.createServer(function (req, res) {
+      let raw = '';
+      req.on('data', function (c) { raw += c; });
+      req.on('end', function () { try { hookGot = JSON.parse(raw); } catch (e) { /* ignore */ } res.end('ok'); });
+    });
+    await new Promise(function (r) { hookServer.listen(0, '127.0.0.1', r); });
+    try {
+      const hookUrl = 'http://127.0.0.1:' + hookServer.address().port + '/hook';
+      await api('POST', '/api/config', { apiV2: { webhook: { enabled: true, url: hookUrl, events: ['auto-allow'] } } });
+      const wr = await daemon.server.emitWebhook('auto-allow', { label: '允许一次', token: 'SHOULD_NOT_LEAK' });
+      assert(wr.ok === true && wr.status === 200, '本机回环 Webhook 应投递成功: ' + JSON.stringify(wr));
+      await waitFor(function () { return !!hookGot; }, 3000, '回环 Webhook 收到载荷');
+      assert(hookGot.schema === 'dbflow-webhook/v1' && hookGot.event === 'auto-allow' && hookGot.data.label === '允许一次', '载荷格式应正确');
+      assert(!JSON.stringify(hookGot).includes('SHOULD_NOT_LEAK'), 'Webhook 载荷不得包含令牌等敏感字段');
+      ok('回环只读 Webhook：拒绝非本机地址、本机投递成功且载荷脱敏');
+    } finally {
+      hookServer.close();
+      await api('POST', '/api/config', { apiV2: { webhook: { enabled: false, url: '', events: ['auto-allow', 'auto-allow-missed', 'auto-allow-failed'] } } });
+    }
+    const stV2 = await api('GET', '/api/state');
+    assert(stV2.apiV2 && stV2.apiV2.level === 'v2' && stV2.apiV2.webhook.enabled === false, 'state.apiV2 应暴露 v2 元信息');
+    ok('state.apiV2：限流/Webhook/SSE 元信息可观测且默认关闭');
 
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');

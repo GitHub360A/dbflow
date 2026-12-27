@@ -242,7 +242,7 @@ function makeHome() {
     assert(apiJs.includes('setToken: function (t)'));
     assert(inject.includes('RENDER.privacy') === false || inject.includes('__DBFLOW__'));
     assert(inject.includes('setToken: function (t)'));
-    assert(inject.includes("'2.0.0'"));
+    assert(inject.includes("'" + require('../package.json').version + "'"));
     ok('系统组隐私标签、清单/导出/清除/轮转与 setToken 全部接线');
   }
 

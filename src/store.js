@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const apiV2 = require('./api-v2');
 
 function defaultHome() {
   if (process.platform === 'win32') {
@@ -98,7 +99,14 @@ function today() {
 
 function defaults() {
   return {
-    config: { lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false },
+    config: {
+      lang: 'zh', diagnostics: true, apiPort: 47832, autoRestartDoubao: false,
+      // v2.1.0 本地 API v2：写接口限流与仅回环只读 Webhook（默认关闭，绝不外发）
+      apiV2: {
+        rateLimit: { windowMs: 60000, max: 240 },
+        webhook: { enabled: false, url: '', events: ['auto-allow', 'auto-allow-missed', 'auto-allow-failed'], validUrl: false }
+      }
+    },
     enhance: {
       autoContinue: false,
       autoResume: true,
@@ -176,6 +184,15 @@ function mergeDefaults(db) {
   });
   // v1.8.2 起移除「紧急暂停」功能：清理旧版本残留的持久化字段
   if (out.config && 'emergencyPaused' in out.config) delete out.config.emergencyPaused;
+  // v2.1.0 API v2 配置边界与 Webhook 回环白名单（旧数据缺字段时取默认）
+  if (out.config) {
+    const rawV2 = (db && db.config && db.config.apiV2 && typeof db.config.apiV2 === 'object') ? db.config.apiV2 : d.config.apiV2;
+    const wc = apiV2.normalizeWebhookConfig(rawV2.webhook);
+    out.config.apiV2 = {
+      rateLimit: apiV2.normalizeRateLimit(rawV2.rateLimit),
+      webhook: wc.enabled && wc.validUrl ? wc : Object.assign({}, wc, { enabled: false })
+    };
+  }
   out.usage.day = out.usage.day || today();
   if (out.usage.day !== today()) {
     out.usage = { day: today(), messages: 0, autoAllows: 0, autoContinues: 0, autoResumes: 0 };

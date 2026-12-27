@@ -1,11 +1,12 @@
-# DBFlow v2.0.0 · 豆Flow
+# DBFlow v2.1.0 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v2.0.0-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-211%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v2.1.0-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-217%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v2.1.0 本地 API v2 与发布物签名**：统一错误码（兼容旧 `error` 文案）、写接口限流、`GET /api/v2/openapi.json`、SSE `/api/v2/stream` 与默认关闭的只读回环 Webhook；发布包附 Ed25519 detached 签名，可用 `node scripts/verify-release.js` 离线验签。详见 [docs/releases/v2.1.0.md](docs/releases/v2.1.0.md) 与 [docs/RELEASE-SIGNING.md](docs/RELEASE-SIGNING.md)。
 > **v2.0.0 隐私与权限中心**：面板「系统 → 隐私」展示本机保存内容清单（7 类元信息、零敏感正文），支持一键导出 ZIP（默认不含令牌明文）、分类清除（`CLEAR` 二次确认、保护单实例锁与心跳）、令牌轮换与已注入页面同步、审计轮转 5MB×3。详见 [docs/releases/v2.0.0.md](docs/releases/v2.0.0.md)。
 > **v1.10.17 v1.10 阶段收口**：待确认会话列表无 `<a href>` 时按 `data-conversation-id` / `data-chat-id` 兜底识别与打开；外层官方启动器缺失退回内层时写明确日志与 `fallbackToInner` 审计字段。详见 [docs/releases/v1.10.17.md](docs/releases/v1.10.17.md)。
 > **v1.10.16 账号身份可读化**：账号备份不再只显示「账号 1 / 账号 2」，默认按本机豆包用户 ID 命名（可手填备注覆盖），历史默认名启动后一次性幂等补全并回填 `uid`，面板醒目显示用户 ID。详见 [docs/releases/v1.10.16.md](docs/releases/v1.10.16.md)。
@@ -91,12 +92,12 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v2.0.0（`release/DBFlow-Portable-2.0.0.zip`）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v2.0.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v2.1.0（`release/DBFlow-Portable-2.1.0.zip`，附 `.sig` 签名）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v2.1.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
-- **校验**：`release/SHA256SUMS`
+- **校验**：`release/SHA256SUMS` 与 Ed25519 签名（[`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md)，离线执行 `node scripts/verify-release.js`）
 - **开源许可**：[MIT License](LICENSE)
 
 ## 环境要求
@@ -131,10 +132,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-2.0.0.zip`（约 35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-2.1.0.zip`（约 35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-2.0.0.zip 解压后：
+DBFlow-Portable-2.1.0.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -262,6 +263,7 @@ node test/run-mock-test.js
 ### 1b) 分版本针对性测试（发布前逐项跑）
 
 ```bash
+node test/test-v210.js              # v2.1.0 API v2 错误码/限流/OpenAPI/SSE/回环 Webhook + Ed25519 签名验签（7 项行为级）
 node test/test-v200.js              # v2.0.0 隐私清单 / 导出 ZIP / 二次确认清除 / 令牌轮换 / 审计 5MB×3（7 项行为级）
 node test/test-v11018.js            # v1.10.18 结束滞回 / 观察窗救回放行 / 长卡片识别 / 漏检去静默（7 项行为级）
 node test/test-v11017.js            # v1.10.17 无 <a> 会话容器兜底接线 / 外层启动器回退日志与审计（5 项）
@@ -405,6 +407,9 @@ dbflow/
 │   │   ├── 00-core.js / 01-dom.js / 02-auth.js / 03-auto.js / 04-resume.js
 │   │   └── 05-enhance.js / 06-panel.js / 07-render.js / 08-events.js / 09-api.js
 │   ├── server.js               本地 HTTP API（127.0.0.1:47832，X-DD-Token）
+│   ├── api-v2.js               本地 API v2 纯逻辑（统一错误码 / 限流 / OpenAPI / SSE 帧 / 回环 Webhook）
+│   ├── privacy.js              隐私与权限中心（清单 / ZIP 导出 / 分类清除 / 令牌轮换 / 审计轮转）
+│   ├── release-verify.js       发布物 SHA256SUMS + Ed25519 验签
 │   ├── automation.js           自动化引擎（触发 / 步骤 / 日志 / 发现 / 导入导出）
 │   ├── theme.js                主题 CSS 生成（6 外观 + 壁纸）
 │   ├── power.js                休眠控制 + 关机增强版动作命令（Win / macOS / Linux）
@@ -415,7 +420,7 @@ dbflow/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（204 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、退出清理、自动化 2.0 与安全回归）
+│   ├── run-mock-test.js        本机全功能端到端（217 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、隐私中心、API v2、退出清理、自动化 2.0 与安全回归）
 │   ├── test-v11011.js          豆包升级自动适配自检 / 掉线重连复检 / 空对话不误判 / 进展指纹剔除分叉按钮
 │   ├── test-v11010.js          外层启动器优先 / 适配自检空白页降噪
 │   ├── test-v1106.js          启动项 VBS 语法与编译校验
@@ -443,16 +448,20 @@ dbflow/
 │   ├── Stop-DBFlow.cmd    绿色版停止入口
 │   ├── windows-native/main.go  Go 原生启动器（单实例 / 拉起内置 Node / 健康探测 / 失败弹窗）
 │   ├── build-win-portable.sh   绿色版构建脚本（下载校验 Node + 编译启动器 + 打包 ZIP）
-│   ├── release-build.sh    一条命令发版构建（版本校验 → 打包 → 包内版本核对 → SHA-256 → 追加 SHA256SUMS）
+│   ├── release-build.sh    一条命令发版构建（版本校验 → 打包 → 包内版本核对 → SHA-256 → 追加 SHA256SUMS → Ed25519 签名与验签）
+│   ├── sign-release.js     发布包 Ed25519 签名（私钥仅本机 APPDATA，公钥入库）
+│   ├── verify-release.js   离线校验发布包 SHA256SUMS + Ed25519 签名
 │   ├── version.js          版本单一来源工具（check [--release] / sync / set；校验模板+分片+构建同步）
 │   ├── build-inject.js     inject 构建脚本（拼接 src/renderer/*.js → src/inject.js；--check / --list）
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-2.0.0.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-2.1.0.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-2.1.0.zip.sig / DBFLOW-RELEASE-PUBKEY.pem   Ed25519 签名与公钥
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）
+│   ├── RELEASE-SIGNING.md      发布物签名构建与离线验签说明
 │   ├── WORKDADDY-COMPARISON.md WorkDaddy 功能逐项对照（对应实现 / 等价替代 / 不适用）
 │   ├── releases/vX.Y.Z.md      单版本 Release Notes
 │   └── GITHUB_PUBLISH.md       发布到 GitHub 的步骤与检查清单

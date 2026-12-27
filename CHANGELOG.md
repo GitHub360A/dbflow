@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.1.0 · 2026-12-27 · DBFlow / 豆Flow / dbflow
+
+- **本地 API v2 契约**：新增 `src/api-v2.js` 与服务端接线——统一错误码（兼容旧 `error` 文案，附 `code`/`X-DBFlow-Request-Id`）、写接口滑动窗口限流（默认 60s/240 次，超限 429 + `Retry-After`）、`GET /api/v2/openapi.json`（OpenAPI 3.0.3，33 条路径）、`GET /api/v2/stream`（SSE：`hello`/`snapshot`/心跳，令牌走请求头），以及默认关闭的**只读回环 Webhook**（仅 `http://127.0.0.1|localhost|[::1]`，载荷脱敏、超时 1.5s、失败静默）。
+- **发布物 Ed25519 签名校验**：新增 `src/release-verify.js`、`scripts/sign-release.js`、`scripts/verify-release.js` 与 `docs/RELEASE-SIGNING.md`；私钥只存本机 `%APPDATA%\DBFlow\release-signing-key.pem`（0600，绝不入库），公钥与历史公钥入库、Release 同步附带 `.sig`、CI 自动验签，下载者可离线执行 `node scripts/verify-release.js` 校验 SHA256SUMS 与签名。
+- **测试**：新增 `test/test-v210.js` 7 项与 E2E `[29]` 组；分版本 29 组 199 项、全量 mock E2E 217 项、`version.js check --release` 13 项全过；`test-v200.js` 版本断言改为读取 `package.json` 以兼容 2.x。
+- **包与签名**：`DBFlow-Portable-2.1.0.zip`（35,722,332 字节，SHA-256 `dd1b15225b7eb4bfebde597a781da069efc2bf2b29a6b9b2c27c9e1380433650`），附 `DBFlow-Portable-2.1.0.zip.sig`（Ed25519，公钥指纹 `f79303c442778781`）。
+
 ## v2.0.0 · 2026-12-27 · DBFlow / 豆Flow / dbflow
 
 - **v2.0 起手：隐私与权限中心**：新增 `src/privacy.js`（纯本机、零第三方依赖），面板「系统 → 隐私」与六个 `/api/privacy/*` 接口：本机数据清单（7 类元信息、零敏感正文）、一键导出 ZIP（含逐项清单与 SHA-256，默认不含令牌明文）、分类清除（`CLEAR` 二次确认，保护单实例锁/心跳/令牌）、令牌轮换与 CDP 页面 `setToken` 同步（旧令牌立即失效、响应与审计零明文）、审计轮转 5MB×3（保留 `.1/.2/.3`）。

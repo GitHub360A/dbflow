@@ -139,7 +139,7 @@
 - **CI/CD**：GitHub Actions `windows-latest` 跑语法检查 + 98→140 项测试（Edge headless）；tag 构建便携包并上传 Release；站点部署保留人工确认。
 - **测试分层**：安全校验/调度/zip 单测；mock CDP e2e；脱敏真机 DOM 夹具回放；发布 ZIP 冒烟（解压→启动→API→停止→零残留）。
 - **隐私与权限中心（v2.0）**：展示本机保存了什么（账号快照/审计/日志/设置）、一键导出、一键清除、令牌轮换、审计轮转（5MB×3）。
-- **发布物签名**：SHA256SUMS 已有，再加 minisign/GPG 签名与构建说明；发布说明自动生成。
+- **发布物签名**：SHA256SUMS 已有，再加 Ed25519 detached 签名（minisign 同源算法，纯 Node 内置实现）与构建/离线验签说明；发布说明自动生成。
 - **本地 API v2**：统一错误码、请求限流、OpenAPI 描述、SSE 事件流（已有 `/api/events` 雏形）、只读 Webhook 回调（仅回环）。
 - **主题增强**：本地壁纸文件（压缩后存 IndexedDB，避免 localStorage 配额）、自定义强调色、面板与页面主题分离、视频壁纸隐藏时暂停。
 - **可选开机自启**：当前用户启动文件夹快捷方式（普通权限、默认关、卸载即删）。
@@ -172,7 +172,7 @@
 
 - 范围：隐私/权限中心、API v2、签名、完整双语与无障碍、主题与自启增强、macOS 预研结论。
 - 验收：复审无未关闭 P0/P1；MIT 许可与 LICENSE 随包；文档/README/站点与新功能同步；每版本 CHANGELOG + Release 附件 SHA 一致。
-- 交付进展：v2.0.0（2026-12-27）隐私与权限中心：新增 `src/privacy.js` 与面板「系统 → 隐私」页；`GET /api/privacy/inventory` 展示 7 类本机数据元信息（零 cookie/令牌/正文泄露），`POST /api/privacy/export` + `GET /api/privacy/download` 一键导出 ZIP（默认不含令牌明文、逐项与整包 SHA 闭环），`POST /api/privacy/clear` 分类清除（`CLEAR` 二次确认、保护 `daemon.lock`/心跳/令牌、绝不停止守护或豆包），`POST /api/privacy/rotate-token` 令牌轮换并经 CDP `window.__DBFLOW__.setToken()` 同步已注入页面（旧令牌立即失效、响应与审计零明文），审计写入达 5MB 自动轮转 `.1/.2/.3`（保留 3 份）。旧 1.x 版本正则测试放宽兼容 2.x。新增 `test-v200.js` 7 项与 E2E `[28]` 组。**剩余**：发布物签名校验、API v2 文档/OpenAPI、完整无障碍复审、macOS 预研结论。
+- 交付进展：v2.0.0（2026-12-27）隐私与权限中心：新增 `src/privacy.js` 与面板「系统 → 隐私」页；`GET /api/privacy/inventory` 展示 7 类本机数据元信息（零 cookie/令牌/正文泄露），`POST /api/privacy/export` + `GET /api/privacy/download` 一键导出 ZIP（默认不含令牌明文、逐项与整包 SHA 闭环），`POST /api/privacy/clear` 分类清除（`CLEAR` 二次确认、保护 `daemon.lock`/心跳/令牌、绝不停止守护或豆包），`POST /api/privacy/rotate-token` 令牌轮换并经 CDP `window.__DBFLOW__.setToken()` 同步已注入页面（旧令牌立即失效、响应与审计零明文），审计写入达 5MB 自动轮转 `.1/.2/.3`（保留 3 份）。旧 1.x 版本正则测试放宽兼容 2.x。新增 `test-v200.js` 7 项与 E2E `[28]` 组。v2.1.0（2026-12-27）本地 API v2 契约与发布物签名校验：新增 `src/api-v2.js`（统一错误码兼容旧 `error` 字符串 + `code`/requestId、写接口滑动窗口限流默认 60s/240 次与 429 `Retry-After`、33 条路径的 OpenAPI 3.0.3 描述、SSE `/api/v2/stream` 的 `hello`/`snapshot`/心跳、仅允许 `127.0.0.1|localhost|[::1]` 的只读 Webhook 与载荷脱敏，默认关闭）；`server.js`/`daemon.js`/`store.js` 接线并暴露 `state.apiV2` 元信息。发布物签名新增 `src/release-verify.js` + `scripts/sign-release.js` / `verify-release.js` + `docs/RELEASE-SIGNING.md`：纯 Node Ed25519 detached `.sig`、公钥与历史公钥入库、私钥仅本机 APPDATA（0600 绝不入库）、release-build.sh 自动签名与三合一验签、CI 验签与 Release Sync 附带 `.sig`/公钥。新增 `test-v210.js` 7 项与 E2E `[29]` 组。**剩余**：完整双语与无障碍复审、主题增强（壁纸压缩存 IndexedDB/自定义强调色）、任务模板库、macOS 预研结论。
 
 ---
 

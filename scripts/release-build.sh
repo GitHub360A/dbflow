@@ -48,4 +48,7 @@ else
   printf '%s  DBFlow-Portable-%s.zip\n' "$SHA" "$VERSION" >> "$SUMS"
   echo "==> 已追加到 $SUMS"
 fi
+# v2.1.0：Ed25519 detached 签名 + 三合一校验（SHA256SUMS / 签名 / 文件摘要）
+node scripts/sign-release.js "$VERSION" || exit 1
+node scripts/verify-release.js "$VERSION" || exit 1
 echo "==> 完成。下一步：文档 / 站点本机 / 提交 / tag / GitHub Release"
