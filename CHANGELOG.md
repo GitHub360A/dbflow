@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.4.0 · 2026-12-29 · DBFlow / 豆Flow / dbflow
+
+- **官方任务模板库校验清单**：`src/template-registry.js` 单一来源 + `docs/templates/official-templates.json`（`dbflow.template-catalog/v1`，10 个模板补齐中英元数据，规范 SHA-256 `284c8dbecc26db5ece35911c12edee2f5c4f2793d6e21f03e51d5ae7a2f2fea0`）；12 项机读/离线可验清单（[docs/TEMPLATE-CHECKLIST.md](docs/TEMPLATE-CHECKLIST.md)），声明式 10 类安全步骤白名单，禁用 `power`/`switchAccount`/`webhook` 与任意远程代码执行类步骤、23 个可执行字段、19 类危险代码片段、变量与规模上限；`normalizeTask` 往返一致与默认停用二次校验。
+- **面板与 API**：模板库展示清单摘要/「已校验」标记/双语名与描述，新增「预览」展示归一化步骤后再「使用」；`POST /api/automations` 新增只读 `template-preview` / `template-check`；`scripts/check-templates.js` 接入 CI 与发版构建。
+- **测试**：新增 `test/test-v240.js` 12 项行为级与 E2E `[32]` 组 4 项；分版本 32 组 226 项、全量 mock E2E 230 项、零旧称 5 项全过。
+- **包**：`DBFlow-Portable-2.4.0.zip`（35738396 字节，SHA-256 `cb9a32ec4f3ae2b1d0bd33e246f15fe972afb7d0e115913d5c895cde63345d05`），附 `.sig` 签名。
+
 ## v2.3.0 · 2026-12-29 · DBFlow / 豆Flow / dbflow
 
 - **完整双语与无障碍复审**：交互提示/确认与输入框/页面增强按钮/悬浮球状态/离线加载态/关机倒计时/主题壁纸预设全部中英对应；`loadRemote()` 检测 `config.lang` 变化自动重绘，外部改语言即时生效。

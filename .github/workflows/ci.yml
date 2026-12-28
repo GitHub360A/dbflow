@@ -29,6 +29,10 @@ jobs:
           node scripts/version.js check --release
           node scripts/build-inject.js --check
 
+      - name: 官方任务模板库校验清单
+        shell: bash
+        run: node scripts/check-templates.js --print
+
       - name: 发布物签名与 SHA256SUMS 校验
         shell: bash
         run: node scripts/verify-release.js

@@ -1,0 +1,213 @@
+{
+  "version": "1.0.0",
+  "schema": "dbflow.template-catalog/v1",
+  "templates": [
+    {
+      "id": "tpl-account-snapshot",
+      "name": "手动账号快照",
+      "nameEn": "Manual account snapshot",
+      "desc": "手动运行：备份当前登录态快照（名称带日期时间）",
+      "descEn": "Manual: back up the current sign-in state with date/time in the label",
+      "category": "backup",
+      "trigger": {
+        "type": "manual"
+      },
+      "steps": [
+        {
+          "type": "captureAccount",
+          "name": "快照-{{date}}-{{time}}"
+        },
+        {
+          "type": "notify",
+          "text": "账号快照已保存"
+        }
+      ]
+    },
+    {
+      "id": "tpl-daily-backup",
+      "name": "每日会话备份",
+      "nameEn": "Daily chat backup",
+      "desc": "每天 22:30 同步保存当前会话列表并通知",
+      "descEn": "At 22:30 daily, sync/save the current chat list and notify",
+      "category": "backup",
+      "trigger": {
+        "type": "daily",
+        "time": "22:30"
+      },
+      "steps": [
+        {
+          "type": "syncSessions"
+        },
+        {
+          "type": "notify",
+          "text": "会话已同步备份（{{date}} {{time}}）"
+        }
+      ]
+    },
+    {
+      "id": "tpl-daily-brief",
+      "name": "每日简报",
+      "nameEn": "Daily brief",
+      "desc": "每天 08:30 给豆包发一条简报请求（可自行改写内容）",
+      "descEn": "At 08:30 daily, send a short brief request to Doubao (edit the text as you like)",
+      "category": "daily",
+      "trigger": {
+        "type": "daily",
+        "time": "08:30"
+      },
+      "steps": [
+        {
+          "type": "sendMessage",
+          "text": "早上好，今天是 {{date}} {{weekday}}，请给我一份简短的今日要点提醒。"
+        },
+        {
+          "type": "notify",
+          "text": "每日简报已发送（{{time}}）"
+        }
+      ]
+    },
+    {
+      "id": "tpl-hourly-break",
+      "name": "每小时活动提醒",
+      "nameEn": "Hourly stretch reminder",
+      "desc": "每小时提醒起来活动一下（本地通知）",
+      "descEn": "Hourly local reminder to take a break and move around",
+      "category": "reminder",
+      "trigger": {
+        "type": "interval",
+        "minutes": 60
+      },
+      "steps": [
+        {
+          "type": "notify",
+          "text": "已连续工作一小时，起来活动一下（{{time}}）"
+        }
+      ]
+    },
+    {
+      "id": "tpl-morning-theme",
+      "name": "早晨浅色主题",
+      "nameEn": "Morning light theme",
+      "desc": "每天 08:00 自动切换到浅色主题",
+      "descEn": "At 08:00 daily, switch to the light theme",
+      "category": "theme",
+      "trigger": {
+        "type": "daily",
+        "time": "08:00"
+      },
+      "steps": [
+        {
+          "type": "applyTheme",
+          "mode": "light"
+        }
+      ]
+    },
+    {
+      "id": "tpl-night-dnd",
+      "name": "每日免打扰保护",
+      "nameEn": "Daily auto-approve protection",
+      "desc": "每天 09:00 打开自动授权免打扰并启用常用规则",
+      "descEn": "At 09:00 daily, enable auto-approve with the standard rule",
+      "category": "safety",
+      "trigger": {
+        "type": "daily",
+        "time": "09:00"
+      },
+      "steps": [
+        {
+          "type": "noDisturb",
+          "master": true,
+          "rule": "autoApprove"
+        }
+      ]
+    },
+    {
+      "id": "tpl-night-theme",
+      "name": "夜间深色主题",
+      "nameEn": "Night dark theme",
+      "desc": "每天 21:00 自动切换到深色主题",
+      "descEn": "At 21:00 daily, switch to the dark theme",
+      "category": "theme",
+      "trigger": {
+        "type": "daily",
+        "time": "21:00"
+      },
+      "steps": [
+        {
+          "type": "applyTheme",
+          "mode": "dark"
+        }
+      ]
+    },
+    {
+      "id": "tpl-ready-wait",
+      "name": "页面就绪检测",
+      "nameEn": "Page-ready check",
+      "desc": "页面注入完成后等待「发送」按钮出现（超时 15 秒，不阻断任务）",
+      "descEn": "After injection, wait up to 15s for the Send button without blocking the task",
+      "category": "event",
+      "trigger": {
+        "type": "event",
+        "event": "page-ready"
+      },
+      "steps": [
+        {
+          "type": "waitFor",
+          "match": {
+            "text": "发送"
+          },
+          "state": "appear",
+          "timeoutMs": 15000,
+          "continueOnError": true
+        },
+        {
+          "type": "notify",
+          "text": "豆包页面已就绪（{{time}}）"
+        }
+      ]
+    },
+    {
+      "id": "tpl-switch-snapshot",
+      "name": "切换账号后自动快照",
+      "nameEn": "Snapshot after account switch",
+      "desc": "事件触发：账号切换完成后自动留一份快照（便于回溯）",
+      "descEn": "Event-driven: save a snapshot after an account switch completes",
+      "category": "event",
+      "trigger": {
+        "type": "event",
+        "event": "account-switch"
+      },
+      "steps": [
+        {
+          "type": "captureAccount",
+          "name": "切换后-{{date}}-{{time}}"
+        }
+      ]
+    },
+    {
+      "id": "tpl-weekly-sync",
+      "name": "每周会话归档",
+      "nameEn": "Weekly chat archive",
+      "desc": "每周五 18:00 同步会话并通知",
+      "descEn": "Every Friday at 18:00, sync chats and notify",
+      "category": "backup",
+      "trigger": {
+        "type": "weekly",
+        "days": [
+          5
+        ],
+        "time": "18:00"
+      },
+      "steps": [
+        {
+          "type": "syncSessions"
+        },
+        {
+          "type": "notify",
+          "text": "本周会话已归档（{{date}}）"
+        }
+      ]
+    }
+  ],
+  "checksum": "284c8dbecc26db5ece35911c12edee2f5c4f2793d6e21f03e51d5ae7a2f2fea0"
+}

@@ -9,6 +9,7 @@ DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
 node scripts/version.js check || exit 1
+node scripts/check-templates.js || exit 1
 VERSION="$(node -e "process.stdout.write(require('./package.json').version)")"
 OUT="release/DBFlow-Portable-${VERSION}.zip"
 

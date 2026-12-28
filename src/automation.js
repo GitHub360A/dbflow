@@ -417,82 +417,13 @@ function renderStep(step, vars) {
   return s;
 }
 
-/* ---------- 模板库（内置，默认停用；导入/启用前可预览） ---------- */
+/* ---------- 模板库（官方精选 JSON + 校验清单，单一来源；默认停用） ---------- */
 
-const TEMPLATES = [
-  {
-    id: 'tpl-daily-brief', name: '每日简报', desc: '每天 08:30 给豆包发一条简报请求（可自行改写内容）',
-    trigger: { type: 'daily', time: '08:30' },
-    steps: [
-      { type: 'sendMessage', text: '早上好，今天是 {{date}} {{weekday}}，请给我一份简短的今日要点提醒。' },
-      { type: 'notify', text: '每日简报已发送（{{time}}）' }
-    ]
-  },
-  {
-    id: 'tpl-daily-backup', name: '每日会话备份', desc: '每天 22:30 同步保存当前会话列表并通知',
-    trigger: { type: 'daily', time: '22:30' },
-    steps: [
-      { type: 'syncSessions' },
-      { type: 'notify', text: '会话已同步备份（{{date}} {{time}}）' }
-    ]
-  },
-  {
-    id: 'tpl-account-snapshot', name: '手动账号快照', desc: '手动运行：备份当前登录态快照（名称带日期时间）',
-    trigger: { type: 'manual' },
-    steps: [
-      { type: 'captureAccount', name: '快照-{{date}}-{{time}}' },
-      { type: 'notify', text: '账号快照已保存' }
-    ]
-  },
-  {
-    id: 'tpl-switch-snapshot', name: '切换账号后自动快照', desc: '事件触发：账号切换完成后自动留一份快照（便于回溯）',
-    trigger: { type: 'event', event: 'account-switch' },
-    steps: [
-      { type: 'captureAccount', name: '切换后-{{date}}-{{time}}' }
-    ]
-  },
-  {
-    id: 'tpl-night-theme', name: '夜间深色主题', desc: '每天 21:00 自动切换到深色主题',
-    trigger: { type: 'daily', time: '21:00' },
-    steps: [{ type: 'applyTheme', mode: 'dark' }]
-  },
-  {
-    id: 'tpl-morning-theme', name: '早晨浅色主题', desc: '每天 08:00 自动切换到浅色主题',
-    trigger: { type: 'daily', time: '08:00' },
-    steps: [{ type: 'applyTheme', mode: 'light' }]
-  },
-  {
-    id: 'tpl-hourly-break', name: '每小时活动提醒', desc: '每小时提醒起来活动一下（本地通知）',
-    trigger: { type: 'interval', minutes: 60 },
-    steps: [{ type: 'notify', text: '已连续工作一小时，起来活动一下（{{time}}）' }]
-  },
-  {
-    id: 'tpl-night-dnd', name: '每日免打扰保护', desc: '每天 09:00 打开自动授权免打扰并启用常用规则',
-    trigger: { type: 'daily', time: '09:00' },
-    steps: [{ type: 'noDisturb', master: true, rule: 'autoApprove' }]
-  },
-  {
-    id: 'tpl-ready-wait', name: '页面就绪检测', desc: '页面注入完成后等待「发送」按钮出现（超时 15 秒，不阻断任务）',
-    trigger: { type: 'event', event: 'page-ready' },
-    steps: [
-      { type: 'waitFor', match: { text: '发送' }, state: 'appear', timeoutMs: 15000, continueOnError: true },
-      { type: 'notify', text: '豆包页面已就绪（{{time}}）' }
-    ]
-  },
-  {
-    id: 'tpl-weekly-sync', name: '每周会话归档', desc: '每周五 18:00 同步会话并通知',
-    trigger: { type: 'weekly', days: [5], time: '18:00' },
-    steps: [
-      { type: 'syncSessions' },
-      { type: 'notify', text: '本周会话已归档（{{date}}）' }
-    ]
-  }
-];
+const TEMPLATE_REGISTRY = require('./template-registry');
+const TEMPLATES = TEMPLATE_REGISTRY.OFFICIAL_CATALOG;
 
 function listTemplates() {
-  return TEMPLATES.map(function (t) {
-    return { id: t.id, name: t.name, desc: t.desc, trigger: Object.assign({}, t.trigger), steps: JSON.parse(JSON.stringify(t.steps)) };
-  });
+  return TEMPLATE_REGISTRY.listOfficialTemplates();
 }
 
 /* ---------- 页面匹配表达式（文本/选择器，供 waitFor 与 condition 复用） ---------- */
@@ -548,6 +479,8 @@ class AutomationEngine {
   saveFromTemplate(tplId) {
     const tpl = TEMPLATES.find(function (t) { return t.id === tplId; });
     if (!tpl) throw new Error('模板不存在: ' + tplId);
+    const check = TEMPLATE_REGISTRY.checkTemplate(tpl, { official: true });
+    if (!check.ok) throw new Error('模板校验未通过：' + check.errors.join('；'));
     return this.save({
       name: tpl.name, desc: tpl.desc, trigger: tpl.trigger,
       steps: JSON.parse(JSON.stringify(tpl.steps)), enabled: false

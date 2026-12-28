@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v2.4.0 | 2026-12-29 | `DBFlow-Portable-2.4.0.zip` | 35738396 | `cb9a32ec4f3ae2b1d0bd33e246f15fe972afb7d0e115913d5c895cde63345d05` | 官方任务模板库校验清单：精选 JSON + 12 项清单 · 安全步骤白名单 · 拒绝远程代码步骤 · 模板预览与默认停用（[说明](releases/v2.4.0.md) · [校验清单](TEMPLATE-CHECKLIST.md)） |
 | v2.3.0 | 2026-12-29 | `DBFlow-Portable-2.3.0.zip` | 35732615 | `6f05344a820b77299d303c35e5b87cd261dc6070051f077756f0530e9ceb3c7a` | 完整双语与无障碍复审：交互文案 100% 中英对应 + 语言热同步 · AA 对比度 · ARIA 自动命名 · 键盘焦点 · 可叠加读屏播报 toast（[说明](releases/v2.3.0.md)） |
 | v2.2.0 | 2026-12-27 | `DBFlow-Portable-2.2.0.zip` | 35729765 | `c128e2a4ad347410958b4f8c74d53d77a9a4642713cf3995cf157bee993e0c1e` | 主题增强：自定义强调色（自动对比前景）· 本地壁纸压缩存 IndexedDB（元信息落库）· 面板/页面主题分离 · 视频壁纸隐藏暂停（[说明](releases/v2.2.0.md)） |
 | v2.1.0 | 2026-12-27 | `DBFlow-Portable-2.1.0.zip` | 35722332 | `dd1b15225b7eb4bfebde597a781da069efc2bf2b29a6b9b2c27c9e1380433650` | 本地 API v2（统一错误码/限流/OpenAPI/SSE/只读回环 Webhook）· Ed25519 发布物签名与离线验签（[说明](releases/v2.1.0.md) · [验签指南](RELEASE-SIGNING.md)） |

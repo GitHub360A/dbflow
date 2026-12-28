@@ -681,12 +681,22 @@
 
     if (ui.autoTpl) {
       var tpls = ui.templates || [];
-      h += '<div class="dd-card" data-el="auto-templates"><div class="dd-label">' + L('任务模板库（使用后默认停用，可先预览再启用）', 'Task templates (created disabled)') + '</div>';
+      var cl = ui.templateChecklist || null;
+      h += '<div class="dd-card" data-el="auto-templates"><div class="dd-label">' + L('任务模板库（官方精选校验 · 默认停用）', 'Task templates (official verified · created disabled)') + '</div>';
+      if (cl) h += '<div class="dd-desc">' + L('校验清单', 'Checklist') + ' v' + esc(cl.version) + ' · ' + cl.count + L(' 个模板', ' templates') +
+        ' · ' + L('仅白名单安全步骤', 'allowlisted safe steps only') + ' · SHA ' + esc(String(cl.sha256 || '').slice(0, 12)) + '</div>';
       if (!tpls.length) h += '<div class="dd-desc">' + L('正在加载模板…', 'Loading templates…') + '</div>';
       tpls.forEach(function (tp) {
-        h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + esc(tp.name) + '</div><div class="dd-desc">' + esc(tp.desc) + '</div></div>' +
-          '<button class="dd-btn dd-sm" data-act="auto-tpl-use" data-id="' + esc(tp.id) + '">' + L('使用', 'Use') + '</button></div>';
+        var name = ui.lang === 'en' && tp.nameEn ? tp.nameEn : tp.name;
+        var desc = ui.lang === 'en' && tp.descEn ? tp.descEn : tp.desc;
+        h += '<div class="dd-row"><div class="dd-col"><div class="dd-label">' + esc(name) +
+          (tp.verified ? ' <span class="dd-tag on">' + L('已校验', 'Verified') + '</span>' : '') + '</div>' +
+          '<div class="dd-desc">' + esc(desc) + '</div></div>' +
+          '<div class="dd-item-acts"><button class="dd-btn dd-sm" data-act="auto-tpl-preview" data-id="' + esc(tp.id) + '">' + L('预览', 'Preview') + '</button>' +
+          '<button class="dd-btn dd-sm dd-primary" data-act="auto-tpl-use" data-id="' + esc(tp.id) + '">' + L('使用', 'Use') + '</button></div></div>' +
+          '<div class="dd-pre" data-tpl-preview="' + esc(tp.id) + '" style="display:none"></div>';
       });
+      h += '<div class="dd-note">' + L('官方模板不含远程代码、系统电源、硬编码账号切换或外部 webhook 步骤；导入仍预览且默认停用。', 'Official templates contain no remote code, power control, hardcoded account switch, or external webhook steps; imports still require preview and stay disabled by default.') + '</div>';
       h += '</div>';
     }
 

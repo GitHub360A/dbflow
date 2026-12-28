@@ -1516,7 +1516,19 @@ class ApiServer {
       return { preview: engine.previewImport(tasks) };
     }
     if (act === 'templates') {
-      return { templates: require('./automation').listTemplates() };
+      const reg = require('./template-registry');
+      return { templates: require('./automation').listTemplates(), checklist: reg.checklistSummary() };
+    }
+    if (act === 'template-preview' || act === 'template-check') {
+      const reg = require('./template-registry');
+      let tpl = body.template;
+      if (typeof tpl === 'string') { try { tpl = JSON.parse(tpl); } catch (e) { throw new Error('模板不是合法 JSON'); } }
+      const input = (tpl !== undefined && tpl !== null) ? tpl : body.templateId;
+      if (input === undefined || input === null) throw new Error('需要 templateId 或 template');
+      const res = reg.previewTemplate(input);
+      return act === 'template-check'
+        ? { ok: res.ok, errors: res.errors, warnings: res.warnings }
+        : { preview: res, checklist: reg.checklistSummary() };
     }
     if (act === 'template-save') {
       return { task: engine.saveFromTemplate(body.templateId), tasks: engine.list() };

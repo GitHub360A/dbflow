@@ -2938,6 +2938,42 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(!escState.open && escState.exp === 'false', '再次 Esc 应收起面板并同步 aria-expanded: ' + JSON.stringify(escState));
     ok('键盘可达：Esc 分层关闭对话框/面板，焦点归还悬浮球，aria-expanded 同步');
 
+    /* ---------- [32] v2.4.0 官方任务模板库校验清单 ---------- */
+    console.log('\n[32] v2.4.0 官方任务模板库校验清单');
+    const tplApi = (await api('POST', '/api/automations', { action: 'templates' }));
+    assert(tplApi.templates && tplApi.templates.length === 10, '官方模板目录应含 10 项');
+    assert(tplApi.templates.every(t => t.nameEn && t.descEn && t.verified === true), '模板应带双语元数据与校验标记');
+    assert(tplApi.checklist && /^[0-9a-f]{64}$/.test(tplApi.checklist.sha256) && tplApi.checklist.defaultDisabled === true, '清单应提供 SHA-256 与默认停用声明: ' + JSON.stringify(tplApi.checklist));
+    ok('模板目录 API：10 项官方精选 + 双语元数据 + 校验清单 SHA-256');
+
+    const tplPv = (await api('POST', '/api/automations', { action: 'template-preview', templateId: 'tpl-daily-brief' }));
+    assert(tplPv.preview.ok === true && tplPv.preview.enabled === false && tplPv.preview.task.enabled === false, '预览应返回默认停用的归一化任务');
+    assert(tplPv.preview.steps.length === 2 && tplPv.preview.errors.length === 0, '预览应列出步骤: ' + JSON.stringify(tplPv.preview));
+    const checkEvil = (await api('POST', '/api/automations', { action: 'template-check', template: { name: 'Evil', trigger: { type: 'manual' }, steps: [{ type: 'exec', code: 'calc.exe' }] } }));
+    assert(checkEvil.ok === false && checkEvil.errors.some(e => /白名单|高风险/.test(e)), '远程代码类模板必须被只读校验拒绝: ' + JSON.stringify(checkEvil));
+    const checkVar = (await api('POST', '/api/automations', { action: 'template-check', template: { name: 'BadVar', trigger: { type: 'manual' }, steps: [{ type: 'notify', text: '{{evil}}' }] } }));
+    assert(checkVar.ok === false && checkVar.errors.some(e => /未授权变量/.test(e)), '未授权变量必须被拒绝: ' + JSON.stringify(checkVar));
+    ok('只读校验与预览：默认停用归一化任务、远程代码步骤与未授权变量拒绝');
+
+    await page('window.__DBFLOW__.setTab("automations")');
+    await waitFor(async function () { return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"auto-tpl\\"]")'); }, 4000, '自动化页渲染');
+    await page('(function(){document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"auto-tpl\\"]").click();return true;})()');
+    await waitFor(async function () { return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-el=\\"auto-templates\\"] [data-act=\\"auto-tpl-use\\"]")'); }, 4000, '模板库展开');
+    const tplUi = JSON.parse(await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot,c=r.querySelector("[data-el=\\"auto-templates\\"]");return JSON.stringify({cards:c.querySelectorAll("[data-act=\\"auto-tpl-use\\"]").length,previewBtns:c.querySelectorAll("[data-act=\\"auto-tpl-preview\\"]").length,verified:c.querySelectorAll(".dd-tag.on").length,sha:/SHA [0-9a-f]{12}/.test(c.textContent),note:/远程代码/.test(c.textContent)});})()'));
+    assert(tplUi.cards === 10 && tplUi.previewBtns === 10 && tplUi.verified === 10 && tplUi.sha && tplUi.note, '模板库面板应显示校验标记/预览按钮/清单摘要: ' + JSON.stringify(tplUi));
+    await page('(function(){document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"auto-tpl-preview\\"]").click();return true;})()');
+    await waitFor(async function () { return await page('document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-tpl-preview]").style.display === "block"'); }, 4000, '模板预览展开');
+    const pvText = await page('document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-tpl-preview]").textContent');
+    assert(/✓/.test(pvText) && /sendMessage/.test(pvText) && /notify/.test(pvText), '模板预览应列出归一化步骤: ' + pvText);
+    ok('面板模板库：10 项已校验卡片、清单摘要、预览展开归一化步骤');
+
+    await page('(function(){document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"auto-tpl-use\\"]").click();return true;})()');
+    await sleep(400);
+    const stateTpl = (await api('GET', '/api/state'));
+    const created = (stateTpl.automations || []).filter(t => t.id && t.name === '每日简报');
+    assert(created.length >= 1 && created[created.length - 1].enabled === false, '从模板创建的任务必须默认停用: ' + JSON.stringify(created.slice(-1)));
+    ok('使用模板：创建任务成功且 enabled=false（默认停用维持）');
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');
