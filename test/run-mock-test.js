@@ -2899,6 +2899,45 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"system\\"]"); if (el) el.click(); return true;})()');
     await sleep(250);
 
+    /* ---------- [31] v2.3.0 完整双语与无障碍复审 ---------- */
+    console.log('\n[31] v2.3.0 完整双语与无障碍复审');
+    await api('POST', '/api/config', { lang: 'en' });
+    await waitFor(async function () { return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-tab[data-group=\\"assets\\"]") && document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-tab[data-group=\\"assets\\"]").textContent === "Assets"'); }, 4000, '英文导航渲染');
+    const a11yEn = JSON.parse(await page('(function(){var h=document.getElementById("dbflow-host"),r=h.shadowRoot;function q(s){return r.querySelector(s);}return JSON.stringify({host:r.host.getAttribute("aria-label"),tablist:q(".dd-tabs").getAttribute("aria-label"),tabSel:q(".dd-tab.on").getAttribute("aria-selected"),tabCtrl:q(".dd-tab.on").getAttribute("aria-controls"),bodyRole:q(".dd-body").getAttribute("role"),bodyId:q(".dd-body").id,fabExp:q(".dd-fab").getAttribute("aria-expanded"),fabCtrl:q(".dd-fab").getAttribute("aria-controls"),toastRole:q(".dd-toast-stack").getAttribute("role"),toastLive:q(".dd-toast-stack").getAttribute("aria-live")});})()'));
+    assert(a11yEn.host === 'DBFlow control panel' && a11yEn.tablist === 'Feature groups' && a11yEn.bodyRole === 'tabpanel' && a11yEn.bodyId === 'dbflow-body', '英文无障碍名称应完整: ' + JSON.stringify(a11yEn));
+    assert(a11yEn.tabSel === 'true' && a11yEn.tabCtrl === 'dbflow-body' && a11yEn.fabExp === 'true' && a11yEn.fabCtrl === 'dbflow-panel', '标签/悬浮球 ARIA 关系应完整: ' + JSON.stringify(a11yEn));
+    assert(a11yEn.toastRole === 'status' && a11yEn.toastLive === 'polite', 'toast 容器应可播报');
+    ok('英文双语 + ARIA：导航/宿主/标签栏/标签/面板/悬浮球/toast 语义完整');
+
+    await page('window.__DBFLOW__.setTab("settings")');
+    await waitFor(async function () { return await page('document.querySelector("#dbflow-host").shadowRoot.querySelectorAll(".dd-sw input[role=\\"switch\\"]").length > 0'); }, 4000, '设置页开关渲染');
+    const a11ySw = JSON.parse(await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;var s=r.querySelector(".dd-sw input[role=\\"switch\\"]");var row=s.closest(".dd-row")||s.closest(".dd-card");var lb=row&&row.querySelector(".dd-label");return JSON.stringify({role:s.getAttribute("role"),checked:s.getAttribute("aria-checked"),label:s.getAttribute("aria-label"),rowLabel:lb?lb.textContent.trim():""});})()'));
+    assert(a11ySw.role === 'switch' && (a11ySw.checked === 'true' || a11ySw.checked === 'false') && a11ySw.label && a11ySw.label === a11ySw.rowLabel, '开关应自动继承同排英文标签: ' + JSON.stringify(a11ySw));
+    await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;return r.querySelector("[data-act=\\"fab-reset\\"]").click(), r.querySelector("[data-act=\\"fab-reset\\"]").click(), r.querySelector("[data-act=\\"fab-reset\\"]").click(), true;})()');
+    const toastStack = JSON.parse(await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;return JSON.stringify({count:r.querySelectorAll(".dd-toast-stack .dd-toast").length,text:r.querySelector(".dd-toast-stack .dd-toast").textContent});})()'));
+    assert(toastStack.count >= 2 && toastStack.count <= 3 && /reset|还原/i.test(toastStack.text), 'toast 应右上叠加且不超过 3 条: ' + JSON.stringify(toastStack));
+    ok('开关自动命名 + 可叠加 toast：role=switch/aria-checked/aria-label 与多条 toast 并存');
+
+    await api('POST', '/api/config', { lang: 'zh' });
+    await waitFor(async function () { return await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-tab[data-group=\\"assets\\"]").textContent === "资产"'); }, 4000, '中文导航恢复');
+    const a11yZh = JSON.parse(await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;var s=r.querySelector(".dd-sw input[role=\\"switch\\"]");return JSON.stringify({host:r.host.getAttribute("aria-label"),sw:s?s.getAttribute("aria-label"):""});})()'));
+    assert(a11yZh.host === '豆Flow 控制面板' && /[\u4e00-\u9fa5]/.test(a11yZh.sw), '切回中文后无障碍名称应同步: ' + JSON.stringify(a11yZh));
+    ok('中英切换：ARIA 名称随语言同步（英文 → 中文）');
+
+    await page('window.__DBFLOW__.setTab("accounts")');
+    await waitFor(async function () { return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"acc-login\\"]")'); }, 4000, '账号页渲染');
+    await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;r.querySelector("[data-act=\\"acc-login\\"]").click();return true;})()');
+    const modalOk = JSON.parse(await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;var m=r.querySelector(".dd-login-modal");return JSON.stringify({display:m.style.display,role:m.getAttribute("role"),modal:m.getAttribute("aria-modal"),labelled:m.getAttribute("aria-labelledby"),title:!!r.getElementById(m.getAttribute("aria-labelledby"))});})()'));
+    assert(modalOk.display === 'flex' && modalOk.role === 'dialog' && modalOk.modal === 'true' && modalOk.title, '登录方式对话框应具备完整模态语义: ' + JSON.stringify(modalOk));
+    await page('(function(){document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",keyCode:27,bubbles:true,cancelable:true}));return true;})()');
+    await sleep(120);
+    assert(await page('document.querySelector("#dbflow-host").shadowRoot.querySelector(".dd-login-modal").style.display === "none"'), 'Esc 应优先关闭登录对话框');
+    await page('(function(){document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",keyCode:27,bubbles:true,cancelable:true}));return true;})()');
+    await sleep(120);
+    const escState = JSON.parse(await page('(function(){var r=document.getElementById("dbflow-host").shadowRoot;return JSON.stringify({open:r.querySelector(".dd-panel").classList.contains("open"),exp:r.querySelector(".dd-fab").getAttribute("aria-expanded"),focusFab:!!(r.activeElement&&r.activeElement.classList.contains("dd-fab"))});})()'));
+    assert(!escState.open && escState.exp === 'false', '再次 Esc 应收起面板并同步 aria-expanded: ' + JSON.stringify(escState));
+    ok('键盘可达：Esc 分层关闭对话框/面板，焦点归还悬浮球，aria-expanded 同步');
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');

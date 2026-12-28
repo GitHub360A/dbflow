@@ -26,7 +26,7 @@
   /* ---------- 交互 ---------- */
 
   function refresh(keepTab) {
-    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e) { /* ignore */ } }).catch(function (e) { toast('刷新失败：' + e.message); });
+    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e) { /* ignore */ } }).catch(function (e) { toast(L('刷新失败：', 'Refresh failed: ') + e.message); });
   }
 
   /** v1.9.4 会话全文搜索：无关键词/筛选时回到全部列表；否则请求服务端搜索并重绘会话页 */
@@ -177,7 +177,7 @@
     var act = el.getAttribute('data-act');
     var id = el.getAttribute('data-id');
     var done = function (msg) { if (msg) toast(msg); refresh(); };
-    var fail = function (err) { toast('失败：' + (err && err.message ? err.message : err)); };
+    var fail = function (err) { toast(L('失败：', 'Failed: ') + (err && err.message ? err.message : err)); };
 
     if (act === 'reload') { loadRemote().then(function () { renderTabs(); renderActive(); }).catch(function () {}); return; }
     if (act === 'home-toggle-auto') {
@@ -191,7 +191,7 @@
       renderActive();
       return;
     }
-    if (act === 'home-cancel-power') { api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () { done('已取消关机倒计时'); }).catch(fail); return; }
+    if (act === 'home-cancel-power') { api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () { done(L('已取消关机倒计时', 'Power countdown cancelled')); }).catch(fail); return; }
     if (act === 'home-audit') { ui.tab = 'audit'; renderTabs(); renderHead(); renderActive(); return; }
     if (act === 'home-audit-issue') {
       // v1.9.1 R3：从异常告警条直达审计，优先筛到最近一条异常类型
@@ -320,7 +320,7 @@
       var patchR = { resumePhrase: rp, resumeSkipWords: rSkip ? String(rSkip.value || '').trim().slice(0, 500) : '' };
       if (ri >= 2) patchR.resumeIdle = ri;
       if (rm >= 1) patchR.resumeMax = rm;
-      api('POST', '/api/enhance', { patch: patchR }).then(function () { done('已保存追问设置'); }).catch(fail);
+      api('POST', '/api/enhance', { patch: patchR }).then(function () { done(L('已保存追问设置', 'Auto-resume settings saved')); }).catch(fail);
       return;
     }
 
@@ -328,8 +328,8 @@
       var st = (remote.staged || []).find(function (x) { return x.id === id; });
       if (!st) return;
       Promise.resolve(sendMessage(st.text)).then(function (r) {
-        if (!r || !r.ok) { toast('发送失败：' + ((r && r.error) || '未知原因')); return; }
-        api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done('已发送并移出暂存队列'); }).catch(fail);
+        if (!r || !r.ok) { toast(L('发送失败：', 'Send failed: ') + ((r && r.error) || L('未知原因', 'Unknown reason'))); return; }
+        api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done(L('已发送并移出暂存队列', 'Sent and removed from queue')); }).catch(fail);
       }).catch(fail);
       return;
     }
@@ -355,12 +355,12 @@
       var titleInp = body.querySelector('#dd-phrase-title');
       var groupInp = body.querySelector('#dd-phrase-group-input');
       var txt = inp ? inp.value.trim() : '';
-      if (!txt) return toast('请输入短语内容');
+      if (!txt) return toast(L('请输入短语内容', 'Enter phrase content'));
       var payload = { action: 'add', text: txt };
       if (titleInp && titleInp.value.trim()) payload.title = titleInp.value.trim();
       if (groupInp && groupInp.value.trim()) payload.group = groupInp.value.trim();
       else if (phraseUI.group) payload.group = phraseUI.group;
-      api('POST', '/api/phrases', payload).then(function () { done('已添加快捷短语'); }).catch(fail);
+      api('POST', '/api/phrases', payload).then(function () { done(L('已添加快捷短语', 'Quick phrase added')); }).catch(fail);
       return;
     }
     if (act === 'phrase-del') { api('POST', '/api/phrases', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
@@ -371,21 +371,21 @@
       // v1.9.8：插入前渲染变量（用户从增强页点「插入」也走同一逻辑）
       var rendered = pgRenderPhraseText(p.text, pgBuildPhraseVars());
       setComposerText(rendered + (cur ? '\n' + cur : ''));
-      el.textContent = '✓'; toast('已插入输入框');
+      el.textContent = '✓'; toast(L('已插入输入框', 'Inserted into input'));
       return;
     }
 
     if (act === 'acc-login') {
-      if (dom.loginModal) dom.loginModal.style.display = 'flex';
+      if (dom.loginModal) openLoginModal();
       return;
     }
     if (act === 'acc-capture') {
       var nm = (body.querySelector('#dd-acc-name') || {}).value || '';
-      api('POST', '/api/accounts', { action: 'capture', name: nm.trim() || undefined }).then(function (r) { done('已备份账号：' + (r.account && r.account.name)); }).catch(fail);
+      api('POST', '/api/accounts', { action: 'capture', name: nm.trim() || undefined }).then(function (r) { done(L('已备份账号：', 'Account backed up: ') + (r.account && r.account.name)); }).catch(fail);
       return;
     }
     if (act === 'acc-switch') {
-      api('POST', '/api/accounts', { action: 'switch', id: id }).then(function (r) { done('已切换账号：' + (r.account && r.account.name)); }).catch(fail);
+      api('POST', '/api/accounts', { action: 'switch', id: id }).then(function (r) { done(L('已切换账号：', 'Switched to account: ') + (r.account && r.account.name)); }).catch(fail);
       return;
     }
     if (act === 'acc-health') {
@@ -398,22 +398,22 @@
     }
     if (act === 'acc-rename') {
       var a = (remote.accounts || []).find(function (x) { return x.id === id; });
-      var name = prompt('新的账号备注名', a ? a.name : '');
+      var name = prompt(L('新的账号备注名', 'New account label'), a ? a.name : '');
       if (!name) return;
-      api('POST', '/api/accounts', { action: 'rename', id: id, name: name.trim() }).then(function () { done('已改名'); }).catch(fail);
+      api('POST', '/api/accounts', { action: 'rename', id: id, name: name.trim() }).then(function () { done(L('已改名', 'Renamed')); }).catch(fail);
       return;
     }
     if (act === 'acc-del') {
-      if (!confirm('删除这个账号备份？（不影响当前登录）')) return;
-      api('POST', '/api/accounts', { action: 'delete', id: id }).then(function () { done('已删除备份'); }).catch(fail);
+      if (!confirm(L('删除这个账号备份？（不影响当前登录）', 'Delete this account backup? (current sign-in is unaffected)'))) return;
+      api('POST', '/api/accounts', { action: 'delete', id: id }).then(function () { done(L('已删除备份', 'Backup deleted')); }).catch(fail);
       return;
     }
     if (act === 'acc-export') {
       var pwd = (body.querySelector('#dd-acc-pwd') || {}).value || '';
-      if (pwd.length < 4) return toast('导出密码至少 4 位');
+      if (pwd.length < 4) return toast(L('导出密码至少 4 位', 'Export password needs at least 4 characters'));
       api('POST', '/api/accounts/export', { password: pwd }).then(function (blob) {
         downloadFile('dbflow-accounts-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(blob, null, 2));
-        toast('账号已加密导出');
+        toast(L('账号已加密导出', 'Accounts exported encrypted'));
       }).catch(fail);
       return;
     }
@@ -421,9 +421,9 @@
       var finput = body.querySelector('#dd-acc-file');
       var pwd2 = (body.querySelector('#dd-acc-pwd') || {}).value || '';
       var file = finput && finput.files && finput.files[0];
-      if (!file) return toast('先选择导出的 JSON 文件');
+      if (!file) return toast(L('先选择导出的 JSON 文件', 'Choose the exported JSON file first'));
       file.text().then(function (txt) {
-        api('POST', '/api/accounts/import', { blob: txt, password: pwd2 }).then(function (r) { done('已导入 ' + r.imported + ' 个账号'); }).catch(fail);
+        api('POST', '/api/accounts/import', { blob: txt, password: pwd2 }).then(function (r) { done(L('已导入 ', 'Imported ') + r.imported + L(' 个账号', ' account(s)')); }).catch(fail);
       });
       return;
     }
@@ -448,9 +448,9 @@
     }
     if (act === 'th-wp-img' || act === 'th-wp-video') {
       var u = (body.querySelector('#dd-wp-url') || {}).value || '';
-      if (!u.trim()) return toast('请输入图片或视频 URL');
+      if (!u.trim()) return toast(L('请输入图片或视频 URL', 'Enter an image or video URL'));
       idbWallClear().catch(function () { /* ignore */ });
-      api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done('壁纸已应用'); }).catch(fail);
+      api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done(L('壁纸已应用', 'Wallpaper applied')); }).catch(fail);
       return;
     }
     if (act === 'th-wp-local') {
@@ -581,9 +581,9 @@
       api('POST', '/api/enhance', { patch: { resyncStuckSec: isFinite(rsv) ? rsv : 240 } }).then(function () { toast(L('已保存自愈设置', 'Resync setting saved')); refresh(); }).catch(fail);
       return;
     }
-    if (act === 'ses-sync') { api('POST', '/api/sessions', { action: 'sync' }).then(function (r) { done('已同步 ' + (r.count || 0) + ' 个会话'); }).catch(fail); return; }
-    if (act === 'ses-capture') { api('POST', '/api/sessions', { action: 'capture' }).then(function () { done('已保存当前对话'); }).catch(fail); return; }
-    if (act === 'ses-continue') { api('POST', '/api/sessions', { action: 'startNew', id: id }).then(function () { done('已在新对话中接续'); }).catch(fail); return; }
+    if (act === 'ses-sync') { api('POST', '/api/sessions', { action: 'sync' }).then(function (r) { done(L('已同步 ', 'Synced ') + (r.count || 0) + L(' 个会话', ' conversation(s)')); }).catch(fail); return; }
+    if (act === 'ses-capture') { api('POST', '/api/sessions', { action: 'capture' }).then(function () { done(L('已保存当前对话', 'Current chat saved')); }).catch(fail); return; }
+    if (act === 'ses-continue') { api('POST', '/api/sessions', { action: 'startNew', id: id }).then(function () { done(L('已在新对话中接续', 'Continued in a new chat')); }).catch(fail); return; }
     // v1.9.4 会话资产：全文搜索 / 标签 / 收藏 / Markdown 导出
     if (act === 'ses-search') {
       var sInp = body.querySelector('#dd-ses-search');
@@ -671,17 +671,17 @@
     if (act === 'mdl-add') {
       var mn = (body.querySelector('#dd-mdl-name') || {}).value || '';
       var mt = (body.querySelector('#dd-mdl-tags') || {}).value || '';
-      if (!mn.trim()) return toast('请输入模型名');
-      api('POST', '/api/models', { action: 'add', name: mn.trim(), tags: mt }).then(function () { done('已添加模型'); }).catch(fail);
+      if (!mn.trim()) return toast(L('请输入模型名', 'Enter a model name'));
+      api('POST', '/api/models', { action: 'add', name: mn.trim(), tags: mt }).then(function () { done(L('已添加模型', 'Model added')); }).catch(fail);
       return;
     }
-    if (act === 'mdl-scan') { api('POST', '/api/models', { action: 'scan' }).then(function (r) { done('页面读到 ' + (r.found || []).length + ' 个模型，新增 ' + r.added); }).catch(fail); return; }
+    if (act === 'mdl-scan') { api('POST', '/api/models', { action: 'scan' }).then(function (r) { done(L('页面读到 ', 'Found ') + (r.found || []).length + L(' 个模型，新增 ', ' model(s) on page, added ') + r.added); }).catch(fail); return; }
     if (act === 'mdl-decide') {
       el.disabled = true;
       api('POST', '/api/models', { action: 'decide' }).then(function (r) {
         el.disabled = false;
         modelUI.decision = r;
-        toast((r && r.reason) || '降级检查完成');
+        toast((r && r.reason) || L('降级检查完成', 'Fallback check complete'));
         renderActive();
       }).catch(function (err) { el.disabled = false; fail(err); });
       return;
@@ -691,24 +691,24 @@
     if (act === 'mdl-tags-save') {
       var te = body.querySelector('#dd-mdl-tags-edit');
       var tagsVal = te ? te.value : '';
-      api('POST', '/api/models', { action: 'update', id: id, tags: tagsVal }).then(function () { modelUI.editId = ''; done('已保存标签'); }).catch(fail);
+      api('POST', '/api/models', { action: 'update', id: id, tags: tagsVal }).then(function () { modelUI.editId = ''; done(L('已保存标签', 'Tags saved')); }).catch(fail);
       return;
     }
     if (act === 'mdl-tags-cancel') { modelUI.editId = ''; renderActive(); return; }
-    if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done('已设为主用模型'); }).catch(fail); return; }
+    if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done(L('已设为主用模型', 'Set as primary model')); }).catch(fail); return; }
     if (act === 'mdl-backup') {
       var maxOrder = (remote.models || []).reduce(function (mx, m) { return Math.max(mx, Number(m && m.backupOrder) || 0); }, 0);
-      api('POST', '/api/models', { action: 'backup', id: id, order: Math.min(99, maxOrder + 1) }).then(function () { done('已设为备用 ' + Math.min(99, maxOrder + 1)); }).catch(fail);
+      api('POST', '/api/models', { action: 'backup', id: id, order: Math.min(99, maxOrder + 1) }).then(function () { done(L('已设为备用 ', 'Set as backup #') + Math.min(99, maxOrder + 1)); }).catch(fail);
       return;
     }
     if (act === 'mdl-toggle') { api('POST', '/api/models', { action: 'toggle', id: id }).then(function () { done(); }).catch(fail); return; }
-    if (act === 'mdl-copy') { api('POST', '/api/models', { action: 'copy', id: id }).then(function () { done('已复制模型'); }).catch(fail); return; }
-    if (act === 'mdl-del') { api('POST', '/api/models', { action: 'delete', id: id }).then(function () { done('已删除'); }).catch(fail); return; }
+    if (act === 'mdl-copy') { api('POST', '/api/models', { action: 'copy', id: id }).then(function () { done(L('已复制模型', 'Model copied')); }).catch(fail); return; }
+    if (act === 'mdl-del') { api('POST', '/api/models', { action: 'delete', id: id }).then(function () { done(L('已删除', 'Deleted')); }).catch(fail); return; }
     if (act === 'mdl-test') {
       el.disabled = true;
       api('POST', '/api/models', { action: 'test', id: id }).then(function (r) {
         el.disabled = false;
-        toast(r.ok ? '✓ 页面模型选择器已切到该模型' : '✗ ' + ((r.detail && r.detail.error) || '未匹配到模型'));
+        toast(r.ok ? L('✓ 页面模型选择器已切到该模型', '✓ Page model selector switched') : '✗ ' + ((r.detail && r.detail.error) || L('未匹配到模型', 'Model not matched')));
         refresh();
       }).catch(function (err) { el.disabled = false; fail(err); });
       return;
@@ -738,10 +738,10 @@
       }).catch(fail);
       return;
     }
-    if (act === 'auto-del') { api('POST', '/api/automations', { action: 'delete', id: id }).then(function () { done('已删除任务'); }).catch(fail); return; }
+    if (act === 'auto-del') { api('POST', '/api/automations', { action: 'delete', id: id }).then(function () { done(L('已删除任务', 'Task deleted')); }).catch(fail); return; }
     if (act === 'auto-run') {
       el.disabled = true; el.textContent = '…';
-      api('POST', '/api/automations', { action: 'run', id: id }).then(function (r) { toast(r.ok ? '✓ 任务完成' : '✗ 任务失败，看日志'); refresh(); }).catch(function (err) { fail(err); refresh(); });
+      api('POST', '/api/automations', { action: 'run', id: id }).then(function (r) { toast(r.ok ? L('✓ 任务完成', '✓ Task completed') : L('✗ 任务失败，看日志', '✗ Task failed — see logs')); refresh(); }).catch(function (err) { fail(err); refresh(); });
       return;
     }
     if (act === 'auto-logs') {
@@ -751,17 +751,17 @@
     }
     if (act === 'auto-discover') {
       var repo = (body.querySelector('#dd-auto-repo') || {}).value || '';
-      if (!repo.trim()) return toast('请输入仓库地址');
+      if (!repo.trim()) return toast(L('请输入仓库地址', 'Enter repository URL'));
       el.disabled = true;
       api('POST', '/api/automations', { action: 'discover', repo: repo.trim() }).then(function (r) {
-        done('发现 ' + r.found + ' 个任务，导入 ' + r.report.added.length + ' 个（其余跳过：' + r.report.skipped.length + '）');
+        done(L('发现 ', 'Found ') + r.found + L(' 个任务，导入 ', ' task(s), imported ') + r.report.added.length + L(' 个（其余跳过：', ' (skipped: ') + r.report.skipped.length + L('）', ')'));
       }).catch(function (err) { el.disabled = false; fail(err); });
       return;
     }
     if (act === 'auto-export') {
       api('POST', '/api/automations', { action: 'export', zip: false }).then(function (r) {
         downloadFile(r.filename, JSON.stringify(r.json, null, 2));
-        toast('已导出任务 JSON');
+        toast(L('已导出任务 JSON', 'Tasks JSON exported'));
       }).catch(fail);
       return;
     }
@@ -853,7 +853,7 @@
     if (e.key === 'Enter' && t && t.id === 'dd-ses-search') {
       e.preventDefault();
       ui.sesSearch.q = String(t.value || '').trim();
-      runSessionSearch().catch(function (err) { toast('搜索失败：' + (err && err.message ? err.message : err)); });
+      runSessionSearch().catch(function (err) { toast(L('搜索失败：', 'Search failed: ') + (err && err.message ? err.message : err)); });
     } else if (e.key === 'Enter' && t && t.id === 'dd-phrase-q') {
       e.preventDefault();
       phraseUI.q = String(t.value || '').trim();
@@ -889,32 +889,32 @@
 
   /** 新建自动化任务：用 prompt 收集（保持单文件紧凑） */
   function openTaskForm() {
-    var name = prompt('任务名称', '每日自动任务');
+    var name = prompt(L('任务名称', 'Task name'), L('每日自动任务', 'Daily automation'));
     if (!name) return;
-    var trigRaw = prompt('触发方式：manual / interval / daily / weekly / monthly / event', 'manual');
+    var trigRaw = prompt(L('触发方式：manual / interval / daily / weekly / monthly / event', 'Trigger: manual / interval / daily / weekly / monthly / event'), 'manual');
     if (!trigRaw) return;
     var trigger = { type: trigRaw.trim() };
     if (trigger.type === 'interval') {
-      var mins = prompt('间隔分钟数（1-1440）', '60');
+      var mins = prompt(L('间隔分钟数（1-1440）', 'Interval in minutes (1-1440)'), '60');
       trigger.minutes = Number(mins) || 60;
     } else if (trigger.type === 'daily' || trigger.type === 'weekly' || trigger.type === 'monthly') {
-      trigger.time = prompt('时间 HH:MM', '09:00') || '09:00';
-      if (trigger.type === 'weekly') trigger.days = (prompt('星期几（0-6，逗号分隔，0=周日）', '1,3,5') || '1').split(',').map(Number);
-      if (trigger.type === 'monthly') trigger.day = Number(prompt('每月几号（1-31）', '1')) || 1;
+      trigger.time = prompt(L('时间 HH:MM', 'Time HH:MM'), '09:00') || '09:00';
+      if (trigger.type === 'weekly') trigger.days = (prompt(L('星期几（0-6，逗号分隔，0=周日）', 'Weekdays (0-6, comma-separated, 0=Sunday)'), '1,3,5') || '1').split(',').map(Number);
+      if (trigger.type === 'monthly') trigger.day = Number(prompt(L('每月几号（1-31）', 'Day of month (1-31)'), '1')) || 1;
     } else if (trigger.type === 'event') {
-      trigger.event = prompt('事件名：panel-open / page-ready / account-switch', 'panel-open') || 'panel-open';
+      trigger.event = prompt(L('事件名：panel-open / page-ready / account-switch', 'Event: panel-open / page-ready / account-switch'), 'panel-open') || 'panel-open';
     }
-    var stepRaw = prompt('步骤类型：noDisturb / sendMessage / captureAccount / applyTheme / notify / wait', 'noDisturb');
+    var stepRaw = prompt(L('步骤类型：noDisturb / sendMessage / captureAccount / applyTheme / notify / wait', 'Step: noDisturb / sendMessage / captureAccount / applyTheme / notify / wait'), 'noDisturb');
     if (!stepRaw) return;
     var step = { type: stepRaw.trim() };
-    if (step.type === 'sendMessage') step.text = prompt('要发送的消息', '') || '';
-    if (step.type === 'noDisturb') step.rule = prompt('开启哪条规则（留空=仅总开关）', 'autoApprove') || '';
-    if (step.type === 'notify') step.text = prompt('通知内容', '') || '';
-    if (step.type === 'wait') step.ms = Number(prompt('等待毫秒', '1000')) || 1000;
+    if (step.type === 'sendMessage') step.text = prompt(L('要发送的消息', 'Message to send'), '') || '';
+    if (step.type === 'noDisturb') step.rule = prompt(L('开启哪条规则（留空=仅总开关）', 'Rule to enable (blank = master only)'), 'autoApprove') || '';
+    if (step.type === 'notify') step.text = prompt(L('通知内容', 'Notification text'), '') || '';
+    if (step.type === 'wait') step.ms = Number(prompt(L('等待毫秒', 'Wait in milliseconds'), '1000')) || 1000;
     api('POST', '/api/automations', { action: 'save', task: { name: name.trim(), trigger: trigger, steps: [step] } }).then(function () {
-      toast('任务已创建（默认停用，可在列表里打开开关）');
+      toast(L('任务已创建（默认停用，可在列表里打开开关）', 'Task created (disabled by default; enable it in the list)'));
       refresh();
-    }).catch(function (err) { toast('创建失败：' + err.message); });
+    }).catch(function (err) { toast(L('创建失败：', 'Create failed: ') + err.message); });
   }
 
   /* ---------- 页面侧增强的副作用（每次刷新/定时调用） ---------- */

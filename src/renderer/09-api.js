@@ -53,6 +53,7 @@
       if (disposed) return true;
       disposed = true;
       try { clearTimeout(ui.toastTimer); } catch (e) { /* ignore */ }
+      try { if (dom.toastStack) { dom.toastStack.innerHTML = ''; dom.toastStack = null; } } catch (e) { /* ignore */ }
       try { clearTimeout(ui.fabFlashTimer); } catch (e) { /* ignore */ }
       for (var i = 0; i < intervals.length; i++) {
         try { clearInterval(intervals[i]); } catch (e) { /* ignore */ }
@@ -191,13 +192,8 @@
     sendResumeMessage: sendResumeMessage,
     confirmResumeSent: confirmResumeSent,
     getResumeState: getResumeState,
-    openPanel: function () {
-      panel.classList.add('open');
-      try { placePanel(); } catch (e) { /* ignore */ }
-      loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e2) { /* ignore */ } }).catch(function () { renderTabs(); renderActive(); });
-      return true;
-    },
-    closePanel: function () { panel.classList.remove('open'); try { resetPanelPlacement(); } catch (e) { /* ignore */ } return true; },
+    openPanel: function () { openPanel(); return true; },
+    closePanel: function () { closePanel(); return true; },
     getFabPos: function () { return getFabPos(); },
     resetFabPos: function () { resetFabPos(); return getFabPos(); },
     getPanel: function () {

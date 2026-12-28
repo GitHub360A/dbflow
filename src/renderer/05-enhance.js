@@ -291,7 +291,7 @@
 
   function pgNormalizeGroup(g) {
     var s = String(g == null ? '' : g).trim().replace(/\s+/g, ' ').slice(0, 20);
-    return s || '默认分组';
+    return s || L('默认分组', 'Default group');
   }
   function pgPhraseGroups(phrases) {
     var order = [], counts = {};
@@ -424,23 +424,25 @@
     bar.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:6px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;';
     if (remote.enhance.stagedPrompt) {
       var b1 = document.createElement('button');
-      b1.textContent = '暂存';
-      b1.title = '把当前草稿暂存到待发送队列';
+      b1.textContent = L('暂存', 'Stage');
+      b1.title = L('把当前草稿暂存到待发送队列', 'Stage the current draft into the send queue');
+      b1.setAttribute('aria-label', b1.title);
       b1.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3c4759;background:#1c2230;color:#c9d3e3;cursor:pointer;';
       b1.addEventListener('click', function () {
         var text = getComposerText().trim();
-        if (!text) { toast('草稿为空，无需暂存'); return; }
+        if (!text) { toast(L('草稿为空，无需暂存', 'Draft is empty')); return; }
         api('POST', '/api/staged', { action: 'push', text: text, conversation: location.pathname }).then(function () {
           clearComposer();
-          toast('已暂存 ' + text.length + ' 字，可在面板「增强」里发送');
+          toast(L('已暂存 ', 'Staged ') + text.length + L(' 字，可在面板「增强」里发送', ' chars — send from the Auth panel'));
           loadRemote(true).then(function () { if (ui.tab === 'enhance') renderActive(); }).catch(function () {});
-        }).catch(function (e) { toast('暂存失败：' + e.message); });
+        }).catch(function (e) { toast(L('暂存失败：', 'Stage failed: ') + e.message); });
       });
       bar.appendChild(b1);
     }
     if (remote.enhance.quickPhrases) {
       var b2 = document.createElement('button');
-      b2.textContent = '快捷语';
+      b2.textContent = L('快捷语', 'Phrases');
+      b2.setAttribute('aria-label', L('快捷短语菜单', 'Quick phrases menu'));
       b2.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3c4759;background:#1c2230;color:#c9d3e3;cursor:pointer;';
       b2.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -476,7 +478,7 @@
     menu.style.transform = 'translateY(-100%)';
     if (!phrases.length) {
       var empty = document.createElement('div');
-      empty.textContent = '还没有快捷短语，去面板「增强」添加';
+      empty.textContent = L('还没有快捷短语，去面板「增强」添加', 'No quick phrases yet — add them in the Auth panel');
       empty.style.cssText = 'font-size:11px;color:#8b95a7;padding:6px 8px;';
       menu.appendChild(empty);
     }
@@ -516,8 +518,9 @@
       (function (node) {
         var btn = document.createElement('button');
         btn.className = 'dd-fork-btn';
-        btn.textContent = '⑂ 从此分叉';
-        btn.title = '复制到这条回复为止的对话，在新会话里继续';
+        btn.textContent = L('⑂ 从此分叉', '⑂ Fork here');
+        btn.title = L('复制到这条回复为止的对话，在新会话里继续', 'Copy the conversation up to this reply into a new chat');
+        btn.setAttribute('aria-label', btn.title);
         btn.addEventListener('click', function (e) {
           e.stopPropagation();
           var all = getTranscript();
@@ -532,8 +535,8 @@
             if (k === pos) break;
           }
           api('POST', '/api/sessions', { action: 'fork', messages: collected }).then(function () {
-            toast('已在新会话中分叉（保留到该回复为止的内容）');
-          }).catch(function (err) { toast('分叉失败：' + err.message); });
+            toast(L('已在新会话中分叉（保留到该回复为止的内容）', 'Forked into a new chat (up to this reply)'));
+          }).catch(function (err) { toast(L('分叉失败：', 'Fork failed: ') + err.message); });
         });
         node.appendChild(btn);
       })(n);

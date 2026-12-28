@@ -915,7 +915,8 @@ class ApiServer {
   }
 
   onConfig(body) {
-    return store.update(function (db) {
+    const prevLang = store.load().config.lang;
+    const result = store.update(function (db) {
       if (body.lang === 'zh' || body.lang === 'en') db.config.lang = body.lang;
       if (typeof body.diagnostics === 'boolean') db.config.diagnostics = body.diagnostics;
       if (typeof body.autoRestartDoubao === 'boolean') db.config.autoRestartDoubao = body.autoRestartDoubao;
@@ -939,6 +940,11 @@ class ApiServer {
       }
       return db.config;
     });
+    // v2.3.0：语言变更即时推送到已注入页面，避免等 5 秒轮询才刷新双语标签
+    if ((body.lang === 'zh' || body.lang === 'en') && prevLang !== body.lang && this.daemon && this.daemon.primaryConn && this.daemon.primaryConn()) {
+      Promise.resolve(this.daemon.pageEval('window.__DBFLOW__ && window.__DBFLOW__.refresh && window.__DBFLOW__.refresh()')).catch(function () { /* ignore */ });
+    }
+    return result;
   }
 
   /** 豆包状态检查 / 自动开启开关 / v1.9.1 自愈链路自检 */

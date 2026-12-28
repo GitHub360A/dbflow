@@ -15,11 +15,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '2.2.0';
+  var VERSION = '2.3.0';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -260,8 +260,8 @@ function pageSide(cfg) {
   /* ============ 样式 ============ */
 
   var CSS_TEXT = [
-    ':host{all:initial;--dd-bg:#161b24;--dd-bg2:#1c2230;--dd-bg3:#1a202c;--dd-in:#121720;--dd-line:#2a3240;--dd-line2:#232b39;--dd-hover:#232b39;--dd-track:#39414f;--dd-txt:#e6e9ef;--dd-txt2:#c9d3e3;--dd-mut:#8b95a7;--dd-dim:#5c6779;--dd-accent:#ff5a5f;--dd-accent2:#ff8a5b;--dd-ok:#2ecc71;--dd-ok-t:#5fe08f;--dd-ok-bg:rgba(46,204,113,.16);--dd-warn:#ffb27a;--dd-warn-t:#ffbf8a;--dd-warn-bg:rgba(255,178,122,.14);--dd-err:#ff8a8f;--dd-err-t:#ff9a9e;--dd-err-bg:rgba(255,90,95,.15);--dd-info:#4aa8ff;--dd-info-bg:rgba(74,168,255,.08);--dd-focus:#8ab4ff;--dd-shadow:0 16px 44px rgba(0,0,0,.55);--dd-fs:12px;--dd-rowpad:7px;--dd-cardpad:10px;--dd-fab-shadow:0 6px 18px rgba(255,90,95,.45);}',
-    ':host(.dd-light){--dd-bg:#ffffff;--dd-bg2:#f4f6f9;--dd-bg3:#eef1f5;--dd-in:#ffffff;--dd-line:#d3dbe6;--dd-line2:#e5eaf1;--dd-hover:#e9eef5;--dd-track:#b9c4d3;--dd-txt:#18202c;--dd-txt2:#2e3846;--dd-mut:#556175;--dd-dim:#7f8a9b;--dd-accent:#d9383d;--dd-accent2:#d9662f;--dd-ok:#1c8a4b;--dd-ok-t:#146c39;--dd-ok-bg:rgba(28,138,75,.12);--dd-warn:#9a5b00;--dd-warn-t:#8a5200;--dd-warn-bg:rgba(154,91,0,.12);--dd-err:#c22b30;--dd-err-t:#b02429;--dd-err-bg:rgba(194,43,48,.10);--dd-info:#1a65c9;--dd-info-bg:rgba(26,101,201,.07);--dd-focus:#1a65c9;--dd-shadow:0 16px 44px rgba(15,23,42,.22);--dd-fab-shadow:0 6px 18px rgba(217,56,61,.35);}',
+    ':host{all:initial;--dd-bg:#161b24;--dd-bg2:#1c2230;--dd-bg3:#1a202c;--dd-in:#121720;--dd-line:#2a3240;--dd-line2:#232b39;--dd-hover:#232b39;--dd-track:#39414f;--dd-txt:#e6e9ef;--dd-txt2:#c9d3e3;--dd-mut:#8b95a7;--dd-dim:#7f8b9e;--dd-accent:#ff5a5f;--dd-accent2:#ff8a5b;--dd-ok:#2ecc71;--dd-ok-t:#5fe08f;--dd-ok-bg:rgba(46,204,113,.16);--dd-warn:#ffb27a;--dd-warn-t:#ffbf8a;--dd-warn-bg:rgba(255,178,122,.14);--dd-err:#ff8a8f;--dd-err-t:#ff9a9e;--dd-err-bg:rgba(255,90,95,.15);--dd-info:#4aa8ff;--dd-info-bg:rgba(74,168,255,.08);--dd-focus:#8ab4ff;--dd-shadow:0 16px 44px rgba(0,0,0,.55);--dd-fs:12px;--dd-rowpad:7px;--dd-cardpad:10px;--dd-fab-shadow:0 6px 18px rgba(255,90,95,.45);}',
+    ':host(.dd-light){--dd-bg:#ffffff;--dd-bg2:#f4f6f9;--dd-bg3:#eef1f5;--dd-in:#ffffff;--dd-line:#d3dbe6;--dd-line2:#e5eaf1;--dd-hover:#e9eef5;--dd-track:#b9c4d3;--dd-txt:#18202c;--dd-txt2:#2e3846;--dd-mut:#556175;--dd-dim:#647086;--dd-accent:#d9383d;--dd-accent2:#d9662f;--dd-ok:#1c8a4b;--dd-ok-t:#146c39;--dd-ok-bg:rgba(28,138,75,.12);--dd-warn:#9a5b00;--dd-warn-t:#8a5200;--dd-warn-bg:rgba(154,91,0,.12);--dd-err:#c22b30;--dd-err-t:#b02429;--dd-err-bg:rgba(194,43,48,.10);--dd-info:#1a65c9;--dd-info-bg:rgba(26,101,201,.07);--dd-focus:#1a65c9;--dd-shadow:0 16px 44px rgba(15,23,42,.22);--dd-fab-shadow:0 6px 18px rgba(217,56,61,.35);}',
     ':host(.dd-fs-s){--dd-fs:11px;}',
     ':host(.dd-fs-l){--dd-fs:13.5px;}',
     ':host(.dd-density-compact){--dd-rowpad:4px;--dd-cardpad:7px;}',
@@ -286,7 +286,7 @@ function pageSide(cfg) {
     '.dd-hbtns{display:flex;align-items:center;gap:2px;flex:none;}',
     '.dd-hbtn{border:none;background:transparent;color:var(--dd-mut);font-size:.95em;cursor:pointer;padding:2px 5px;border-radius:6px;line-height:1.4;font-family:inherit;}',
     '.dd-hbtn:hover{background:var(--dd-hover);color:var(--dd-txt);}',
-    '.dd-hbtn:focus-visible,.dd-btn:focus-visible,.dd-tab:focus-visible,.dd-subtab:focus-visible,.dd-chip:focus-visible,.dd-fab:focus-visible,.dd-inp:focus-visible{outline:2px solid var(--dd-focus);outline-offset:1px;}',
+    '.dd-hbtn:focus-visible,.dd-btn:focus-visible,.dd-tab:focus-visible,.dd-subtab:focus-visible,.dd-chip:focus-visible,.dd-fab:focus-visible,.dd-inp:focus-visible,.dd-alert-cancel:focus-visible,.dd-resize:focus-visible,.dd-login-card button:focus-visible,.dd-login-card input:focus-visible,.dd-sw:focus-within .dd-track{outline:2px solid var(--dd-focus);outline-offset:2px;}',
     '.dd-alert{display:none;align-items:center;gap:6px;padding:6px 10px;font-size:.86em;line-height:1.45;border-bottom:1px solid var(--dd-line);flex:none;}',
     '.dd-alert.show{display:flex;}',
     '.dd-alert.warn{background:var(--dd-warn-bg);color:var(--dd-warn-t);}',
@@ -322,7 +322,7 @@ function pageSide(cfg) {
     '.dd-sw input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:2;}',
     '.dd-track{position:absolute;inset:0;background:var(--dd-track);border-radius:20px;transition:.2s;}',
     '.dd-track::after{content:"";position:absolute;width:15px;height:15px;left:3px;top:3px;border-radius:50%;background:#fff;transition:.2s;}',
-    '.dd-sw input:checked+.dd-track{background:linear-gradient(135deg,#2ecc71,#1f9e55);}',
+    '.dd-sw input:checked+.dd-track{background:linear-gradient(135deg,#1f9e55,#187a42);}',
     '.dd-sw input:checked+.dd-track::after{transform:translateX(15px);}',
     '.dd-btnrow{display:flex;gap:8px;margin:8px 0 0;flex-wrap:wrap;}',
     '.dd-btn{border:1px solid var(--dd-line);background:var(--dd-bg2);color:var(--dd-txt);border-radius:8px;padding:7px 9px;font-size:.96em;cursor:pointer;font-family:inherit;}',
@@ -344,7 +344,7 @@ function pageSide(cfg) {
     '.dd-wrap.dd-fab-dragging .dd-fab{cursor:grabbing;transition:none;}',
     '.dd-fab-dot{position:absolute;right:1px;bottom:1px;width:10px;height:10px;border-radius:50%;background:var(--dd-dim);border:2px solid var(--dd-bg);box-sizing:border-box;}',
     '.dd-fab-badge{display:none;position:absolute;right:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-warn);color:#2a1a00;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
-    '.dd-fab-n{display:none;position:absolute;left:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-accent);color:#04221c;font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
+    '.dd-fab-n{display:none;position:absolute;left:-3px;top:-3px;min-width:16px;height:16px;line-height:16px;border-radius:9px;background:var(--dd-accent);color:var(--dd-accent-fg,#fff);font-size:10px;font-weight:800;text-align:center;padding:0 3px;box-sizing:border-box;}',
     '.dd-fab.has-notice .dd-fab-n{display:block;}',
     '.dd-fab.run .dd-fab-dot{background:var(--dd-ok);animation:ddPulse 1.4s ease-out infinite;}',
     '.dd-fab.warn .dd-fab-dot{background:var(--dd-warn);}',
@@ -355,8 +355,10 @@ function pageSide(cfg) {
     '@keyframes ddPulse{0%{box-shadow:0 0 0 0 rgba(46,204,113,.55);}100%{box-shadow:0 0 0 8px rgba(46,204,113,0);}}',
     '@keyframes ddFlash{0%{box-shadow:0 0 0 0 rgba(46,204,113,.65),var(--dd-fab-shadow);}100%{box-shadow:0 0 0 14px rgba(46,204,113,0),var(--dd-fab-shadow);}}',
     '.dd-wrap.dd-active .dd-fab{box-shadow:0 0 0 3px var(--dd-ok-bg),var(--dd-fab-shadow);}',
-    '.dd-toast{position:absolute;right:10px;top:44px;z-index:9;max-width:250px;background:var(--dd-bg3);border:1px solid var(--dd-line);color:var(--dd-txt);font-size:.92em;padding:6px 10px;border-radius:8px;opacity:0;transform:translateY(-4px);transition:.2s;pointer-events:none;box-shadow:var(--dd-shadow);}',
-    '.dd-toast.show{opacity:1;transform:none;}',
+    '.dd-toast-stack{position:absolute;right:10px;top:44px;z-index:9;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:min(260px,calc(100% - 20px));pointer-events:none;}',
+    '.dd-toast{background:var(--dd-bg3);border:1px solid var(--dd-line);color:var(--dd-txt);font-size:.92em;padding:6px 10px;border-radius:8px;line-height:1.45;word-break:break-word;box-shadow:var(--dd-shadow);pointer-events:auto;animation:ddToastIn .18s ease-out;}',
+    '@keyframes ddToastIn{from{opacity:0;transform:translateY(-4px);}to{opacity:1;transform:none;}}',
+    '@media (prefers-reduced-motion:reduce){.dd-toast,.dd-fab.allow,.dd-alert-pulse,.dd-fab.run .dd-fab-dot{animation:none!important;}.dd-track,.dd-track::after,.dd-fab,.dd-toast{transition:none!important;}}',
     '.dd-sec{font-size:.92em;color:var(--dd-mut);margin:10px 0 6px;font-weight:600;letter-spacing:.3px;}',
     '.dd-sec:first-child{margin-top:0;}',
     '.dd-inp{width:100%;box-sizing:border-box;background:var(--dd-in);border:1px solid var(--dd-line);color:var(--dd-txt);border-radius:7px;padding:6px 8px;font-size:.96em;font-family:inherit;outline:none;margin-top:5px;}',
@@ -513,12 +515,50 @@ function pageSide(cfg) {
     if (dom.logsEl) renderLocalLogs();
   }
 
+  /** v2.3.0：右上可叠加 toast（最多 3 条，2.6s 自动移除，aria-live 播报） */
   function toast(msg) {
-    if (!dom.toast) return;
-    dom.toast.textContent = msg;
-    dom.toast.classList.add('show');
-    clearTimeout(ui.toastTimer);
-    ui.toastTimer = setTimeout(function () { dom.toast.classList.remove('show'); }, 2200);
+    if (!dom.toastStack) return;
+    var item = mk('div', 'dd-toast', String(msg == null ? '' : msg));
+    dom.toastStack.appendChild(item);
+    var items = dom.toastStack.children;
+    while (items.length > 3) dom.toastStack.removeChild(items[0]);
+    setTimeout(function () {
+      try { if (item.parentNode === dom.toastStack) dom.toastStack.removeChild(item); } catch (e) { /* ignore */ }
+    }, 2600);
+  }
+
+  /** v2.3.0：为动态渲染的控件补齐 ARIA 语义（名称随当前语言自动同步） */
+  function a11yAnnotate(root) {
+    if (!root || !root.querySelectorAll) return;
+    var sws = root.querySelectorAll('.dd-sw input[type="checkbox"]');
+    for (var i = 0; i < sws.length; i++) {
+      var inp = sws[i];
+      inp.setAttribute('role', 'switch');
+      inp.setAttribute('aria-checked', inp.checked ? 'true' : 'false');
+      var row = inp.closest ? (inp.closest('.dd-row') || inp.closest('.dd-card')) : null;
+      var lb = row && row.querySelector('.dd-label');
+      if (lb && (lb.textContent || '').trim()) inp.setAttribute('aria-label', (lb.textContent || '').trim());
+    }
+    var btns = root.querySelectorAll('button');
+    for (var j = 0; j < btns.length; j++) {
+      var b = btns[j];
+      if (!b.getAttribute('aria-label')) {
+        var t = b.getAttribute('title') || (b.textContent || '').trim() || b.getAttribute('data-act') || '';
+        if (t) b.setAttribute('aria-label', t);
+      }
+      if (b.classList.contains('dd-chip') && b.hasAttribute('data-act')) {
+        b.setAttribute('aria-pressed', b.classList.contains('on') ? 'true' : 'false');
+      }
+    }
+    var fields = root.querySelectorAll('input:not([type="checkbox"]):not([type="radio"]), select, textarea');
+    for (var k = 0; k < fields.length; k++) {
+      var f = fields[k];
+      if (f.getAttribute('aria-label') || f.getAttribute('aria-labelledby')) continue;
+      var par = f.closest ? (f.closest('.dd-row') || f.closest('.dd-card') || f.closest('label')) : null;
+      var fl = par && par.querySelector('.dd-label');
+      var fn = fl ? (fl.textContent || '').trim().replace(/[:：]\s*$/, '') : (f.getAttribute('placeholder') || f.getAttribute('id') || '');
+      if (fn) f.setAttribute('aria-label', fn);
+    }
   }
 
   /* ============ 本地 API 客户端 ============ */
@@ -541,12 +581,19 @@ function pageSide(cfg) {
     return api('GET', '/api/state').then(function (data) {
       remote = data;
       remoteError = '';
+      var prevLang = ui.lang;
       if (data.config && data.config.lang) ui.lang = data.config.lang;
+      var langChanged = prevLang !== ui.lang;
       var aa = (data.usage && Number(data.usage.autoAllows)) || 0;
       if (ui.lastAllowSeen && aa > ui.lastAllowSeen) flashFab();
       ui.lastAllowSeen = aa;
       try { renderHead(); } catch (e) { /* ignore */ }
-      if (!silent) renderTabs();
+      if (!silent || langChanged) {
+        try { renderTabs(); } catch (e2) { /* ignore */ }
+        if (langChanged && typeof renderActive === 'function') {
+          try { renderActive(); } catch (e3) { /* ignore */ }
+        }
+      }
       return data;
     }).catch(function (e) {
       remoteError = e.message || String(e);
@@ -1499,7 +1546,7 @@ function pageSide(cfg) {
     state.stats.allowStuck = (state.stats.allowStuck || 0) + 1;
     state.stats.lastAllowStuckAt = Date.now();
     addLog('warn', '授权弹窗自动点击未生效（可能需手机端确认）：' + String(text || '').slice(0, 60));
-    try { toast('⚠ 桌面端未响应，请用手机豆包确认授权'); } catch (e) { /* ignore */ }
+    try { toast(L('⚠ 桌面端未响应，请用手机豆包确认授权', '⚠ Desktop did not respond — confirm authorization in mobile Doubao')); } catch (e) { /* ignore */ }
     persist();
     return true;
   }
@@ -2586,7 +2633,7 @@ function pageSide(cfg) {
 
   function pgNormalizeGroup(g) {
     var s = String(g == null ? '' : g).trim().replace(/\s+/g, ' ').slice(0, 20);
-    return s || '默认分组';
+    return s || L('默认分组', 'Default group');
   }
   function pgPhraseGroups(phrases) {
     var order = [], counts = {};
@@ -2719,23 +2766,25 @@ function pageSide(cfg) {
     bar.style.cssText = 'position:fixed;z-index:2147483646;display:flex;gap:6px;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;';
     if (remote.enhance.stagedPrompt) {
       var b1 = document.createElement('button');
-      b1.textContent = '暂存';
-      b1.title = '把当前草稿暂存到待发送队列';
+      b1.textContent = L('暂存', 'Stage');
+      b1.title = L('把当前草稿暂存到待发送队列', 'Stage the current draft into the send queue');
+      b1.setAttribute('aria-label', b1.title);
       b1.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3c4759;background:#1c2230;color:#c9d3e3;cursor:pointer;';
       b1.addEventListener('click', function () {
         var text = getComposerText().trim();
-        if (!text) { toast('草稿为空，无需暂存'); return; }
+        if (!text) { toast(L('草稿为空，无需暂存', 'Draft is empty')); return; }
         api('POST', '/api/staged', { action: 'push', text: text, conversation: location.pathname }).then(function () {
           clearComposer();
-          toast('已暂存 ' + text.length + ' 字，可在面板「增强」里发送');
+          toast(L('已暂存 ', 'Staged ') + text.length + L(' 字，可在面板「增强」里发送', ' chars — send from the Auth panel'));
           loadRemote(true).then(function () { if (ui.tab === 'enhance') renderActive(); }).catch(function () {});
-        }).catch(function (e) { toast('暂存失败：' + e.message); });
+        }).catch(function (e) { toast(L('暂存失败：', 'Stage failed: ') + e.message); });
       });
       bar.appendChild(b1);
     }
     if (remote.enhance.quickPhrases) {
       var b2 = document.createElement('button');
-      b2.textContent = '快捷语';
+      b2.textContent = L('快捷语', 'Phrases');
+      b2.setAttribute('aria-label', L('快捷短语菜单', 'Quick phrases menu'));
       b2.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:7px;border:1px solid #3c4759;background:#1c2230;color:#c9d3e3;cursor:pointer;';
       b2.addEventListener('click', function (e) {
         e.stopPropagation();
@@ -2771,7 +2820,7 @@ function pageSide(cfg) {
     menu.style.transform = 'translateY(-100%)';
     if (!phrases.length) {
       var empty = document.createElement('div');
-      empty.textContent = '还没有快捷短语，去面板「增强」添加';
+      empty.textContent = L('还没有快捷短语，去面板「增强」添加', 'No quick phrases yet — add them in the Auth panel');
       empty.style.cssText = 'font-size:11px;color:#8b95a7;padding:6px 8px;';
       menu.appendChild(empty);
     }
@@ -2811,8 +2860,9 @@ function pageSide(cfg) {
       (function (node) {
         var btn = document.createElement('button');
         btn.className = 'dd-fork-btn';
-        btn.textContent = '⑂ 从此分叉';
-        btn.title = '复制到这条回复为止的对话，在新会话里继续';
+        btn.textContent = L('⑂ 从此分叉', '⑂ Fork here');
+        btn.title = L('复制到这条回复为止的对话，在新会话里继续', 'Copy the conversation up to this reply into a new chat');
+        btn.setAttribute('aria-label', btn.title);
         btn.addEventListener('click', function (e) {
           e.stopPropagation();
           var all = getTranscript();
@@ -2827,8 +2877,8 @@ function pageSide(cfg) {
             if (k === pos) break;
           }
           api('POST', '/api/sessions', { action: 'fork', messages: collected }).then(function () {
-            toast('已在新会话中分叉（保留到该回复为止的内容）');
-          }).catch(function (err) { toast('分叉失败：' + err.message); });
+            toast(L('已在新会话中分叉（保留到该回复为止的内容）', 'Forked into a new chat (up to this reply)'));
+          }).catch(function (err) { toast(L('分叉失败：', 'Fork failed: ') + err.message); });
         });
         node.appendChild(btn);
       })(n);
@@ -2842,6 +2892,8 @@ function pageSide(cfg) {
   var host = document.createElement('div');
   host.id = 'dbflow-host';
   host.setAttribute('data-dbflow', '1');
+  host.setAttribute('role', 'region');
+  host.setAttribute('aria-label', L('豆Flow 控制面板', 'DBFlow control panel'));
   host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;';
 
   var shadow = host.attachShadow({ mode: 'open' });
@@ -2851,6 +2903,9 @@ function pageSide(cfg) {
 
   var wrap = mk('div', 'dd-wrap');
   var panel = mk('div', 'dd-panel');
+  panel.id = 'dbflow-panel';
+  panel.setAttribute('role', 'region');
+  panel.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
 
   var head = mk('div', 'dd-head');
   var titleBox = mk('div', 'dd-title');
@@ -2877,27 +2932,39 @@ function pageSide(cfg) {
 
   var tabBar = mk('div', 'dd-tabs');
   tabBar.setAttribute('role', 'tablist');
+  tabBar.setAttribute('aria-label', L('功能分组', 'Feature groups'));
   panel.appendChild(tabBar);
 
   var subBar = mk('div', 'dd-subtabs');
+  subBar.setAttribute('role', 'tablist');
+  subBar.setAttribute('aria-label', L('分组页面', 'Group pages'));
   panel.appendChild(subBar);
 
   var body = mk('div', 'dd-body');
+  body.id = 'dbflow-body';
+  body.setAttribute('role', 'tabpanel');
+  body.setAttribute('aria-label', L('面板内容', 'Panel content'));
   panel.appendChild(body);
 
-  var toastEl = mk('div', 'dd-toast');
-  toastEl.setAttribute('role', 'status');
-  panel.appendChild(toastEl);
+  var toastStack = mk('div', 'dd-toast-stack');
+  toastStack.setAttribute('role', 'status');
+  toastStack.setAttribute('aria-live', 'polite');
+  toastStack.setAttribute('aria-relevant', 'additions');
+  panel.appendChild(toastStack);
   dom.headPills = headPills;
   dom.alertBar = alertBar;
   dom.subBar = subBar;
+  dom.toastStack = toastStack;
 
   // 「选择登录方式」对话框（对齐 WorkDaddy），默认隐藏
   var loginModal = mk('div', 'dd-login-modal');
+  loginModal.setAttribute('role', 'dialog');
+  loginModal.setAttribute('aria-modal', 'true');
+  loginModal.setAttribute('aria-labelledby', 'dd-login-title');
   loginModal.style.cssText = 'display:none;position:fixed;inset:0;z-index:2147483000;align-items:center;justify-content:center;background:rgba(0,0,0,.5);padding:16px;';
   loginModal.innerHTML =
-    '<div class="dd-login-card" style="width:100%;max-width:320px;background:#1c2230;border:1px solid #3a4354;border-radius:14px;padding:18px 18px 14px;box-shadow:0 18px 50px rgba(0,0,0,.6);">' +
-      '<div style="font-size:14px;font-weight:700;color:#e6e9ef;margin-bottom:12px">' + L('选择登录方式', 'Choose sign-in mode') + '</div>' +
+    '<div class="dd-login-card" role="document" style="width:100%;max-width:320px;background:#1c2230;border:1px solid #3a4354;border-radius:14px;padding:18px 18px 14px;box-shadow:0 18px 50px rgba(0,0,0,.6);">' +
+      '<div id="dd-login-title" style="font-size:14px;font-weight:700;color:#e6e9ef;margin-bottom:12px">' + L('选择登录方式', 'Choose sign-in mode') + '</div>' +
       '<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #3a4354;border-radius:10px;margin-bottom:8px;cursor:pointer">' +
         '<input type="radio" name="dd-login-mode" value="fakeExit" checked style="margin-top:3px">' +
         '<span style="display:block"><b style="font-size:12.5px;color:#e6e9ef">' + L('假退出（推荐）', 'Soft exit (recommended)') + '</b>' +
@@ -2915,12 +2982,31 @@ function pageSide(cfg) {
     '</div>';
   shadow.appendChild(loginModal);
   dom.loginModal = loginModal;
+  a11yAnnotate(loginModal);
+
+  var lastModalFocus = null;
+  function openLoginModal() {
+    lastModalFocus = document.activeElement;
+    loginModal.style.display = 'flex';
+    var first = loginModal.querySelector('input[name="dd-login-mode"]');
+    try { if (first && first.focus) first.focus(); } catch (e) { /* ignore */ }
+  }
+  function closeLoginModal() {
+    loginModal.style.display = 'none';
+    try { if (lastModalFocus && lastModalFocus.focus) lastModalFocus.focus(); } catch (e) { /* ignore */ }
+  }
 
   // 缩放控件：左上角斜向手柄 + 左边缘 + 上边缘（面板贴右下角，向左上扩展）
   var resizeHandle = mk('div', 'dd-resize');
   resizeHandle.setAttribute('title', L('拖动调整面板大小', 'Drag to resize panel'));
+  resizeHandle.setAttribute('role', 'separator');
+  resizeHandle.setAttribute('aria-label', L('调整面板大小', 'Resize panel'));
   var edgeL = mk('div', 'dd-edge-l');
+  edgeL.setAttribute('role', 'separator');
+  edgeL.setAttribute('aria-label', L('调整面板宽度', 'Resize panel width'));
   var edgeT = mk('div', 'dd-edge-t');
+  edgeT.setAttribute('role', 'separator');
+  edgeT.setAttribute('aria-label', L('调整面板高度', 'Resize panel height'));
   panel.appendChild(resizeHandle);
   panel.appendChild(edgeL);
   panel.appendChild(edgeT);
@@ -2934,8 +3020,10 @@ function pageSide(cfg) {
   } catch (e) { /* ignore */ }
 
   var fab = mk('button', 'dd-fab');
-  fab.setAttribute('title', '豆Flow · 点击展开面板（按住可拖动）');
+  fab.setAttribute('title', L('豆Flow · 点击展开面板（按住可拖动）', 'DBFlow · click to open panel (hold to drag)'));
   fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
+  fab.setAttribute('aria-expanded', 'false');
+  fab.setAttribute('aria-controls', 'dbflow-panel');
   fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>' +
     '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span><span class="dd-fab-n">0</span>';
   dom.fab = fab;
@@ -2943,27 +3031,26 @@ function pageSide(cfg) {
   wrap.appendChild(panel);
   wrap.appendChild(fab);
   shadow.appendChild(wrap);
-  dom.toast = toastEl;
 
   loginModal.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!b) {
-      if (e.target === loginModal) loginModal.style.display = 'none';
+      if (e.target === loginModal) closeLoginModal();
       return;
     }
     var act = b.getAttribute('data-act');
-    if (act === 'login-cancel') { loginModal.style.display = 'none'; return; }
+    if (act === 'login-cancel') { closeLoginModal(); return; }
     if (act === 'login-confirm') {
       var picked = loginModal.querySelector('input[name="dd-login-mode"]:checked');
       var mode = picked ? picked.value : 'fakeExit';
-      loginModal.style.display = 'none';
+      closeLoginModal();
       var nm2 = (body.querySelector('#dd-acc-name') || {}).value || '';
       api('POST', '/api/accounts', { action: 'login', mode: mode, name: nm2.trim() || undefined })
         .then(function (r) {
           toast(r.message || L('已切换登录方式', 'Sign-in mode applied'));
           setTimeout(loadRemote, 400);
         })
-        .catch(function (err) { toast('失败：' + (err && err.message ? err.message : err)); });
+        .catch(function (err) { toast(L('失败：', 'Failed: ') + (err && err.message ? err.message : err)); });
       return;
     }
   });
@@ -3125,26 +3212,40 @@ function pageSide(cfg) {
   document.addEventListener('pointercancel', endFabDrag, true);
   applyFabPos();
 
+  function closePanel() {
+    if (!panel.classList.contains('open')) return false;
+    panel.classList.remove('open');
+    fab.setAttribute('aria-expanded', 'false');
+    resetPanelPlacement();
+    try { if (fab.focus) fab.focus(); } catch (e) { /* ignore */ }
+    return true;
+  }
+  function openPanel() {
+    panel.classList.add('open');
+    fab.setAttribute('aria-expanded', 'true');
+    placePanel();
+    loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); placePanel(); }).catch(function () { renderHead(); renderTabs(); renderActive(); placePanel(); });
+    api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
+  }
   fab.addEventListener('click', function () {
     if (Date.now() - fabDraggedAt < 350) return; // 拖动松手不当作点击
-    var opening = !panel.classList.contains('open');
-    panel.classList.toggle('open');
-    if (opening) {
-      placePanel();
-      loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); placePanel(); }).catch(function () { renderHead(); renderTabs(); renderActive(); placePanel(); });
-      api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
-    } else resetPanelPlacement();
+    if (panel.classList.contains('open')) closePanel();
+    else openPanel();
   });
-  closeBtn.addEventListener('click', function () { panel.classList.remove('open'); resetPanelPlacement(); });
+  closeBtn.addEventListener('click', closePanel);
 
-  // Esc 收起面板（登录方式对话框优先由它自己处理）
+  // Esc 优先关闭登录对话框，其次收起面板（焦点归还悬浮球）
   function onDocKeydown(e) {
     if (disposed) return;
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
-    if (dom.loginModal && dom.loginModal.style.display !== 'none' && dom.loginModal.style.display !== '') return;
-    if (panel.classList.contains('open')) {
-      panel.classList.remove('open');
-      resetPanelPlacement();
+    if (dom.loginModal && dom.loginModal.style.display !== 'none' && dom.loginModal.style.display !== '') {
+      closeLoginModal();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (closePanel()) {
+      e.preventDefault();
       e.stopPropagation();
     }
   }
@@ -3275,9 +3376,10 @@ function pageSide(cfg) {
       var pAct = sd.action || 'shutdown';
       var pActZh = { shutdown: '关机', restart: '重启', sleep: '睡眠', hibernate: '休眠', lock: '锁屏' }[pAct] || pAct;
       var pActEn = { shutdown: 'shut down', restart: 'restart', sleep: 'sleep', hibernate: 'hibernate', lock: 'lock' }[pAct] || pAct;
-      var pReason = { idle: '空闲超时', 'schedule-at': '定时', daily: '每日定时', 'tasks-done': '任务结束', 'page-tasks-done': '页面任务结束', manual: '手动' }[sd.reason] || sd.reason || '';
-      alertHtml = '<b class="dd-alert-pulse">⏻</b> ' + L('将在 ', 'Will ') + '<b>' + left + L(' 秒后', 's, ') + pActZh + '</b>' +
-        (pReason ? L('（', ' (') + esc(pReason) + L('）', ')') : '') + ' · ' +
+      var pReasonZh = { idle: '空闲超时', 'schedule-at': '定时', daily: '每日定时', 'tasks-done': '任务结束', 'page-tasks-done': '页面任务结束', manual: '手动' }[sd.reason] || sd.reason || '';
+      var pReasonEn = { idle: 'idle timeout', 'schedule-at': 'scheduled', daily: 'daily schedule', 'tasks-done': 'tasks finished', 'page-tasks-done': 'page task finished', manual: 'manual' }[sd.reason] || sd.reason || '';
+      alertHtml = '<b class="dd-alert-pulse">⏻</b> ' + L('将在 ', 'Will ') + '<b>' + left + L(' 秒后', 's, ') + L(pActZh, pActEn) + '</b>' +
+        (pReasonZh ? L('（', ' (') + esc(L(pReasonZh, pReasonEn)) + L('）', ')') : '') + ' · ' +
         '<button class="dd-alert-cancel" data-act="home-cancel-power">' + L('立即取消', 'Cancel now') + '</button>';
       cls = 'err';
     } else if (uac.pending) {
@@ -3309,29 +3411,50 @@ function pageSide(cfg) {
     f.classList.toggle('has-notice', online && unread > 0);
     var nb = f.querySelector ? f.querySelector('.dd-fab-n') : null;
     if (nb) nb.textContent = unread > 99 ? '99+' : String(unread);
-    var tip = '豆Flow · 点击展开面板';
+    var tip = L('豆Flow · 点击展开面板', 'DBFlow · click to open panel');
     if (!online) tip = L('豆Flow · 本地服务离线', 'DBFlow · local API offline');
     else if (uac.pending) tip = L('豆Flow · 请手动确认 Windows 管理员弹窗（UAC）', 'DBFlow · please confirm the Windows UAC prompt manually');
     else if (tasks > 0) tip = L('豆Flow · 任务运行中 ×' + tasks, 'DBFlow · ' + tasks + ' task(s) running');
     else if (unread > 0) tip = L('豆Flow · ' + unread + ' 条未读通知', 'DBFlow · ' + unread + ' unread notification(s)');
     else if (state.running || state.master) tip = L('豆Flow · 增强运行中', 'DBFlow · enhancement active');
-    if (unread > 0 && tip.indexOf('未读') === -1 && online) tip += L(' · ' + unread + ' 条未读通知', ' · ' + unread + ' unread');
+    if (unread > 0 && tip.indexOf(L('未读', 'unread')) === -1 && online) tip += L(' · ' + unread + ' 条未读通知', ' · ' + unread + ' unread');
     f.setAttribute('title', tip);
     wrap.classList.toggle('dd-active', online && (uac.pending || tasks > 0 || !!state.master || unread > 0));
   }
 
+  /** 静态容器/控件的无障碍名称随语言同步（v2.3.0） */
+  function syncStaticAria() {
+    host.setAttribute('aria-label', L('豆Flow 控制面板', 'DBFlow control panel'));
+    panel.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
+    tabBar.setAttribute('aria-label', L('功能分组', 'Feature groups'));
+    if (subBar) subBar.setAttribute('aria-label', L('分组页面', 'Group pages'));
+    if (body) body.setAttribute('aria-label', L('面板内容', 'Panel content'));
+    if (closeBtn) {
+      closeBtn.setAttribute('title', L('收起面板 (Esc)', 'Close panel (Esc)'));
+      closeBtn.setAttribute('aria-label', L('收起面板', 'Close panel'));
+    }
+    if (fab) fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
+    if (resizeHandle) resizeHandle.setAttribute('aria-label', L('调整面板大小', 'Resize panel'));
+    if (edgeL) edgeL.setAttribute('aria-label', L('调整面板宽度', 'Resize panel width'));
+    if (edgeT) edgeT.setAttribute('aria-label', L('调整面板高度', 'Resize panel height'));
+    var loginTitle = dom.loginModal && dom.loginModal.querySelector('#dd-login-title');
+    if (loginTitle) loginTitle.textContent = L('选择登录方式', 'Choose sign-in mode');
+  }
+
   function renderTabs() {
     if (!tabBar) return;
+    syncStaticAria();
     if (ui.classic) {
       tabBar.innerHTML = CLASSIC_TABS.map(function (t) {
-        return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" role="tab" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
+        return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" role="tab" aria-selected="' + (ui.tab === t.key ? 'true' : 'false') + '" aria-controls="dbflow-body" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
       }).join('');
       if (subBar) { subBar.innerHTML = ''; subBar.classList.remove('show'); }
+      a11yAnnotate(tabBar);
       return;
     }
     var curG = groupOf(ui.tab);
     tabBar.innerHTML = NAV_GROUPS.map(function (g) {
-      return '<button class="dd-tab' + (curG === g.key ? ' on' : '') + '" role="tab" data-group="' + g.key + '">' + (ui.lang === 'en' ? g.en : g.zh) + '</button>';
+      return '<button class="dd-tab' + (curG === g.key ? ' on' : '') + '" role="tab" aria-selected="' + (curG === g.key ? 'true' : 'false') + '" aria-controls="dbflow-body" data-group="' + g.key + '">' + (ui.lang === 'en' ? g.en : g.zh) + '</button>';
     }).join('');
     var grp = null;
     for (var i = 0; i < NAV_GROUPS.length; i++) if (NAV_GROUPS[i].key === curG) grp = NAV_GROUPS[i];
@@ -3341,27 +3464,31 @@ function pageSide(cfg) {
         subBar.classList.add('show');
         subBar.innerHTML = leaves.map(function (k) {
           var lb = TAB_LABELS[k] || [k, k];
-          return '<button class="dd-subtab' + (ui.tab === k ? ' on' : '') + '" data-tab="' + k + '">' + (ui.lang === 'en' ? lb[1] : lb[0]) + '</button>';
+          return '<button class="dd-subtab' + (ui.tab === k ? ' on' : '') + '" role="tab" aria-selected="' + (ui.tab === k ? 'true' : 'false') + '" aria-controls="dbflow-body" data-tab="' + k + '">' + (ui.lang === 'en' ? lb[1] : lb[0]) + '</button>';
         }).join('');
       } else {
         subBar.classList.remove('show');
         subBar.innerHTML = '';
       }
     }
+    a11yAnnotate(tabBar);
+    if (subBar) a11yAnnotate(subBar);
   }
 
   function renderActive() {
     if (!body) return;
     if (remoteError && !remote) {
-      body.innerHTML = '<div class="dd-err">本地服务未连接：' + esc(remoteError) + '</div>' +
-        '<div class="dd-desc">确认已运行 <code>dbflow start/attach</code>，本地 API ' + esc(API_BASE) + '</div>' +
-        '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="reload">重试连接</button></div>';
+      body.innerHTML = '<div class="dd-err">' + L('本地服务未连接：', 'Local API offline: ') + esc(remoteError) + '</div>' +
+        '<div class="dd-desc">' + L('确认已运行 ', 'Make sure ') + '<code>dbflow start/attach</code>' + L('，本地 API ', ' is running; local API ') + esc(API_BASE) + '</div>' +
+        '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="reload">' + L('重试连接', 'Retry connection') + '</button></div>';
+      a11yAnnotate(body);
       bindDelegates();
       return;
     }
-    if (!remote) { body.innerHTML = '<div class="dd-empty">加载中…</div>'; return; }
+    if (!remote) { body.innerHTML = '<div class="dd-empty">' + L('加载中…', 'Loading…') + '</div>'; return; }
     var fn = RENDER[ui.tab] || RENDER.home;
     body.innerHTML = fn();
+    a11yAnnotate(body);
     bindDelegates();
     if (ui.tab === 'enhance') { syncLocalDom(); renderLocalLogs(); }
     if (ui.tab === 'audit') ensureAudit();
@@ -3984,7 +4111,7 @@ function pageSide(cfg) {
     h += '<div class="dd-sec">' + L('壁纸 · 预设', 'Wallpaper · presets') + '</div><div class="dd-chips">';
     h += '<button class="dd-chip' + (w.type === 'none' ? ' on' : '') + '" data-act="th-wp" data-type="none" data-value="">' + L('无', 'None') + '</button>';
     Object.keys(meta.presets || {}).forEach(function (k) {
-      h += '<button class="dd-chip' + (w.type === 'preset' && w.value === k ? ' on' : '') + '" data-act="th-wp" data-type="preset" data-value="' + k + '">' + esc(meta.presets[k].label) + '</button>';
+      h += '<button class="dd-chip' + (w.type === 'preset' && w.value === k ? ' on' : '') + '" data-act="th-wp" data-type="preset" data-value="' + k + '">' + esc(L(meta.presets[k].label, meta.presets[k].labelEn || meta.presets[k].label)) + '</button>';
     });
     h += '</div>';
     h += '<div class="dd-sec">' + L('壁纸 · 图片 / 视频 URL', 'Wallpaper · image / video URL') + '</div>';
@@ -4478,7 +4605,7 @@ function pageSide(cfg) {
   /* ---------- 交互 ---------- */
 
   function refresh(keepTab) {
-    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e) { /* ignore */ } }).catch(function (e) { toast('刷新失败：' + e.message); });
+    return loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e) { /* ignore */ } }).catch(function (e) { toast(L('刷新失败：', 'Refresh failed: ') + e.message); });
   }
 
   /** v1.9.4 会话全文搜索：无关键词/筛选时回到全部列表；否则请求服务端搜索并重绘会话页 */
@@ -4629,7 +4756,7 @@ function pageSide(cfg) {
     var act = el.getAttribute('data-act');
     var id = el.getAttribute('data-id');
     var done = function (msg) { if (msg) toast(msg); refresh(); };
-    var fail = function (err) { toast('失败：' + (err && err.message ? err.message : err)); };
+    var fail = function (err) { toast(L('失败：', 'Failed: ') + (err && err.message ? err.message : err)); };
 
     if (act === 'reload') { loadRemote().then(function () { renderTabs(); renderActive(); }).catch(function () {}); return; }
     if (act === 'home-toggle-auto') {
@@ -4643,7 +4770,7 @@ function pageSide(cfg) {
       renderActive();
       return;
     }
-    if (act === 'home-cancel-power') { api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () { done('已取消关机倒计时'); }).catch(fail); return; }
+    if (act === 'home-cancel-power') { api('POST', '/api/power', { action: 'shutdown-cancel' }).then(function () { done(L('已取消关机倒计时', 'Power countdown cancelled')); }).catch(fail); return; }
     if (act === 'home-audit') { ui.tab = 'audit'; renderTabs(); renderHead(); renderActive(); return; }
     if (act === 'home-audit-issue') {
       // v1.9.1 R3：从异常告警条直达审计，优先筛到最近一条异常类型
@@ -4772,7 +4899,7 @@ function pageSide(cfg) {
       var patchR = { resumePhrase: rp, resumeSkipWords: rSkip ? String(rSkip.value || '').trim().slice(0, 500) : '' };
       if (ri >= 2) patchR.resumeIdle = ri;
       if (rm >= 1) patchR.resumeMax = rm;
-      api('POST', '/api/enhance', { patch: patchR }).then(function () { done('已保存追问设置'); }).catch(fail);
+      api('POST', '/api/enhance', { patch: patchR }).then(function () { done(L('已保存追问设置', 'Auto-resume settings saved')); }).catch(fail);
       return;
     }
 
@@ -4780,8 +4907,8 @@ function pageSide(cfg) {
       var st = (remote.staged || []).find(function (x) { return x.id === id; });
       if (!st) return;
       Promise.resolve(sendMessage(st.text)).then(function (r) {
-        if (!r || !r.ok) { toast('发送失败：' + ((r && r.error) || '未知原因')); return; }
-        api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done('已发送并移出暂存队列'); }).catch(fail);
+        if (!r || !r.ok) { toast(L('发送失败：', 'Send failed: ') + ((r && r.error) || L('未知原因', 'Unknown reason'))); return; }
+        api('POST', '/api/staged', { action: 'delete', id: id }).then(function () { done(L('已发送并移出暂存队列', 'Sent and removed from queue')); }).catch(fail);
       }).catch(fail);
       return;
     }
@@ -4807,12 +4934,12 @@ function pageSide(cfg) {
       var titleInp = body.querySelector('#dd-phrase-title');
       var groupInp = body.querySelector('#dd-phrase-group-input');
       var txt = inp ? inp.value.trim() : '';
-      if (!txt) return toast('请输入短语内容');
+      if (!txt) return toast(L('请输入短语内容', 'Enter phrase content'));
       var payload = { action: 'add', text: txt };
       if (titleInp && titleInp.value.trim()) payload.title = titleInp.value.trim();
       if (groupInp && groupInp.value.trim()) payload.group = groupInp.value.trim();
       else if (phraseUI.group) payload.group = phraseUI.group;
-      api('POST', '/api/phrases', payload).then(function () { done('已添加快捷短语'); }).catch(fail);
+      api('POST', '/api/phrases', payload).then(function () { done(L('已添加快捷短语', 'Quick phrase added')); }).catch(fail);
       return;
     }
     if (act === 'phrase-del') { api('POST', '/api/phrases', { action: 'delete', id: id }).then(function () { done(); }).catch(fail); return; }
@@ -4823,21 +4950,21 @@ function pageSide(cfg) {
       // v1.9.8：插入前渲染变量（用户从增强页点「插入」也走同一逻辑）
       var rendered = pgRenderPhraseText(p.text, pgBuildPhraseVars());
       setComposerText(rendered + (cur ? '\n' + cur : ''));
-      el.textContent = '✓'; toast('已插入输入框');
+      el.textContent = '✓'; toast(L('已插入输入框', 'Inserted into input'));
       return;
     }
 
     if (act === 'acc-login') {
-      if (dom.loginModal) dom.loginModal.style.display = 'flex';
+      if (dom.loginModal) openLoginModal();
       return;
     }
     if (act === 'acc-capture') {
       var nm = (body.querySelector('#dd-acc-name') || {}).value || '';
-      api('POST', '/api/accounts', { action: 'capture', name: nm.trim() || undefined }).then(function (r) { done('已备份账号：' + (r.account && r.account.name)); }).catch(fail);
+      api('POST', '/api/accounts', { action: 'capture', name: nm.trim() || undefined }).then(function (r) { done(L('已备份账号：', 'Account backed up: ') + (r.account && r.account.name)); }).catch(fail);
       return;
     }
     if (act === 'acc-switch') {
-      api('POST', '/api/accounts', { action: 'switch', id: id }).then(function (r) { done('已切换账号：' + (r.account && r.account.name)); }).catch(fail);
+      api('POST', '/api/accounts', { action: 'switch', id: id }).then(function (r) { done(L('已切换账号：', 'Switched to account: ') + (r.account && r.account.name)); }).catch(fail);
       return;
     }
     if (act === 'acc-health') {
@@ -4850,22 +4977,22 @@ function pageSide(cfg) {
     }
     if (act === 'acc-rename') {
       var a = (remote.accounts || []).find(function (x) { return x.id === id; });
-      var name = prompt('新的账号备注名', a ? a.name : '');
+      var name = prompt(L('新的账号备注名', 'New account label'), a ? a.name : '');
       if (!name) return;
-      api('POST', '/api/accounts', { action: 'rename', id: id, name: name.trim() }).then(function () { done('已改名'); }).catch(fail);
+      api('POST', '/api/accounts', { action: 'rename', id: id, name: name.trim() }).then(function () { done(L('已改名', 'Renamed')); }).catch(fail);
       return;
     }
     if (act === 'acc-del') {
-      if (!confirm('删除这个账号备份？（不影响当前登录）')) return;
-      api('POST', '/api/accounts', { action: 'delete', id: id }).then(function () { done('已删除备份'); }).catch(fail);
+      if (!confirm(L('删除这个账号备份？（不影响当前登录）', 'Delete this account backup? (current sign-in is unaffected)'))) return;
+      api('POST', '/api/accounts', { action: 'delete', id: id }).then(function () { done(L('已删除备份', 'Backup deleted')); }).catch(fail);
       return;
     }
     if (act === 'acc-export') {
       var pwd = (body.querySelector('#dd-acc-pwd') || {}).value || '';
-      if (pwd.length < 4) return toast('导出密码至少 4 位');
+      if (pwd.length < 4) return toast(L('导出密码至少 4 位', 'Export password needs at least 4 characters'));
       api('POST', '/api/accounts/export', { password: pwd }).then(function (blob) {
         downloadFile('dbflow-accounts-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(blob, null, 2));
-        toast('账号已加密导出');
+        toast(L('账号已加密导出', 'Accounts exported encrypted'));
       }).catch(fail);
       return;
     }
@@ -4873,9 +5000,9 @@ function pageSide(cfg) {
       var finput = body.querySelector('#dd-acc-file');
       var pwd2 = (body.querySelector('#dd-acc-pwd') || {}).value || '';
       var file = finput && finput.files && finput.files[0];
-      if (!file) return toast('先选择导出的 JSON 文件');
+      if (!file) return toast(L('先选择导出的 JSON 文件', 'Choose the exported JSON file first'));
       file.text().then(function (txt) {
-        api('POST', '/api/accounts/import', { blob: txt, password: pwd2 }).then(function (r) { done('已导入 ' + r.imported + ' 个账号'); }).catch(fail);
+        api('POST', '/api/accounts/import', { blob: txt, password: pwd2 }).then(function (r) { done(L('已导入 ', 'Imported ') + r.imported + L(' 个账号', ' account(s)')); }).catch(fail);
       });
       return;
     }
@@ -4900,9 +5027,9 @@ function pageSide(cfg) {
     }
     if (act === 'th-wp-img' || act === 'th-wp-video') {
       var u = (body.querySelector('#dd-wp-url') || {}).value || '';
-      if (!u.trim()) return toast('请输入图片或视频 URL');
+      if (!u.trim()) return toast(L('请输入图片或视频 URL', 'Enter an image or video URL'));
       idbWallClear().catch(function () { /* ignore */ });
-      api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done('壁纸已应用'); }).catch(fail);
+      api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done(L('壁纸已应用', 'Wallpaper applied')); }).catch(fail);
       return;
     }
     if (act === 'th-wp-local') {
@@ -5033,9 +5160,9 @@ function pageSide(cfg) {
       api('POST', '/api/enhance', { patch: { resyncStuckSec: isFinite(rsv) ? rsv : 240 } }).then(function () { toast(L('已保存自愈设置', 'Resync setting saved')); refresh(); }).catch(fail);
       return;
     }
-    if (act === 'ses-sync') { api('POST', '/api/sessions', { action: 'sync' }).then(function (r) { done('已同步 ' + (r.count || 0) + ' 个会话'); }).catch(fail); return; }
-    if (act === 'ses-capture') { api('POST', '/api/sessions', { action: 'capture' }).then(function () { done('已保存当前对话'); }).catch(fail); return; }
-    if (act === 'ses-continue') { api('POST', '/api/sessions', { action: 'startNew', id: id }).then(function () { done('已在新对话中接续'); }).catch(fail); return; }
+    if (act === 'ses-sync') { api('POST', '/api/sessions', { action: 'sync' }).then(function (r) { done(L('已同步 ', 'Synced ') + (r.count || 0) + L(' 个会话', ' conversation(s)')); }).catch(fail); return; }
+    if (act === 'ses-capture') { api('POST', '/api/sessions', { action: 'capture' }).then(function () { done(L('已保存当前对话', 'Current chat saved')); }).catch(fail); return; }
+    if (act === 'ses-continue') { api('POST', '/api/sessions', { action: 'startNew', id: id }).then(function () { done(L('已在新对话中接续', 'Continued in a new chat')); }).catch(fail); return; }
     // v1.9.4 会话资产：全文搜索 / 标签 / 收藏 / Markdown 导出
     if (act === 'ses-search') {
       var sInp = body.querySelector('#dd-ses-search');
@@ -5123,17 +5250,17 @@ function pageSide(cfg) {
     if (act === 'mdl-add') {
       var mn = (body.querySelector('#dd-mdl-name') || {}).value || '';
       var mt = (body.querySelector('#dd-mdl-tags') || {}).value || '';
-      if (!mn.trim()) return toast('请输入模型名');
-      api('POST', '/api/models', { action: 'add', name: mn.trim(), tags: mt }).then(function () { done('已添加模型'); }).catch(fail);
+      if (!mn.trim()) return toast(L('请输入模型名', 'Enter a model name'));
+      api('POST', '/api/models', { action: 'add', name: mn.trim(), tags: mt }).then(function () { done(L('已添加模型', 'Model added')); }).catch(fail);
       return;
     }
-    if (act === 'mdl-scan') { api('POST', '/api/models', { action: 'scan' }).then(function (r) { done('页面读到 ' + (r.found || []).length + ' 个模型，新增 ' + r.added); }).catch(fail); return; }
+    if (act === 'mdl-scan') { api('POST', '/api/models', { action: 'scan' }).then(function (r) { done(L('页面读到 ', 'Found ') + (r.found || []).length + L(' 个模型，新增 ', ' model(s) on page, added ') + r.added); }).catch(fail); return; }
     if (act === 'mdl-decide') {
       el.disabled = true;
       api('POST', '/api/models', { action: 'decide' }).then(function (r) {
         el.disabled = false;
         modelUI.decision = r;
-        toast((r && r.reason) || '降级检查完成');
+        toast((r && r.reason) || L('降级检查完成', 'Fallback check complete'));
         renderActive();
       }).catch(function (err) { el.disabled = false; fail(err); });
       return;
@@ -5143,24 +5270,24 @@ function pageSide(cfg) {
     if (act === 'mdl-tags-save') {
       var te = body.querySelector('#dd-mdl-tags-edit');
       var tagsVal = te ? te.value : '';
-      api('POST', '/api/models', { action: 'update', id: id, tags: tagsVal }).then(function () { modelUI.editId = ''; done('已保存标签'); }).catch(fail);
+      api('POST', '/api/models', { action: 'update', id: id, tags: tagsVal }).then(function () { modelUI.editId = ''; done(L('已保存标签', 'Tags saved')); }).catch(fail);
       return;
     }
     if (act === 'mdl-tags-cancel') { modelUI.editId = ''; renderActive(); return; }
-    if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done('已设为主用模型'); }).catch(fail); return; }
+    if (act === 'mdl-primary') { api('POST', '/api/models', { action: 'primary', id: id }).then(function () { done(L('已设为主用模型', 'Set as primary model')); }).catch(fail); return; }
     if (act === 'mdl-backup') {
       var maxOrder = (remote.models || []).reduce(function (mx, m) { return Math.max(mx, Number(m && m.backupOrder) || 0); }, 0);
-      api('POST', '/api/models', { action: 'backup', id: id, order: Math.min(99, maxOrder + 1) }).then(function () { done('已设为备用 ' + Math.min(99, maxOrder + 1)); }).catch(fail);
+      api('POST', '/api/models', { action: 'backup', id: id, order: Math.min(99, maxOrder + 1) }).then(function () { done(L('已设为备用 ', 'Set as backup #') + Math.min(99, maxOrder + 1)); }).catch(fail);
       return;
     }
     if (act === 'mdl-toggle') { api('POST', '/api/models', { action: 'toggle', id: id }).then(function () { done(); }).catch(fail); return; }
-    if (act === 'mdl-copy') { api('POST', '/api/models', { action: 'copy', id: id }).then(function () { done('已复制模型'); }).catch(fail); return; }
-    if (act === 'mdl-del') { api('POST', '/api/models', { action: 'delete', id: id }).then(function () { done('已删除'); }).catch(fail); return; }
+    if (act === 'mdl-copy') { api('POST', '/api/models', { action: 'copy', id: id }).then(function () { done(L('已复制模型', 'Model copied')); }).catch(fail); return; }
+    if (act === 'mdl-del') { api('POST', '/api/models', { action: 'delete', id: id }).then(function () { done(L('已删除', 'Deleted')); }).catch(fail); return; }
     if (act === 'mdl-test') {
       el.disabled = true;
       api('POST', '/api/models', { action: 'test', id: id }).then(function (r) {
         el.disabled = false;
-        toast(r.ok ? '✓ 页面模型选择器已切到该模型' : '✗ ' + ((r.detail && r.detail.error) || '未匹配到模型'));
+        toast(r.ok ? L('✓ 页面模型选择器已切到该模型', '✓ Page model selector switched') : '✗ ' + ((r.detail && r.detail.error) || L('未匹配到模型', 'Model not matched')));
         refresh();
       }).catch(function (err) { el.disabled = false; fail(err); });
       return;
@@ -5190,10 +5317,10 @@ function pageSide(cfg) {
       }).catch(fail);
       return;
     }
-    if (act === 'auto-del') { api('POST', '/api/automations', { action: 'delete', id: id }).then(function () { done('已删除任务'); }).catch(fail); return; }
+    if (act === 'auto-del') { api('POST', '/api/automations', { action: 'delete', id: id }).then(function () { done(L('已删除任务', 'Task deleted')); }).catch(fail); return; }
     if (act === 'auto-run') {
       el.disabled = true; el.textContent = '…';
-      api('POST', '/api/automations', { action: 'run', id: id }).then(function (r) { toast(r.ok ? '✓ 任务完成' : '✗ 任务失败，看日志'); refresh(); }).catch(function (err) { fail(err); refresh(); });
+      api('POST', '/api/automations', { action: 'run', id: id }).then(function (r) { toast(r.ok ? L('✓ 任务完成', '✓ Task completed') : L('✗ 任务失败，看日志', '✗ Task failed — see logs')); refresh(); }).catch(function (err) { fail(err); refresh(); });
       return;
     }
     if (act === 'auto-logs') {
@@ -5203,17 +5330,17 @@ function pageSide(cfg) {
     }
     if (act === 'auto-discover') {
       var repo = (body.querySelector('#dd-auto-repo') || {}).value || '';
-      if (!repo.trim()) return toast('请输入仓库地址');
+      if (!repo.trim()) return toast(L('请输入仓库地址', 'Enter repository URL'));
       el.disabled = true;
       api('POST', '/api/automations', { action: 'discover', repo: repo.trim() }).then(function (r) {
-        done('发现 ' + r.found + ' 个任务，导入 ' + r.report.added.length + ' 个（其余跳过：' + r.report.skipped.length + '）');
+        done(L('发现 ', 'Found ') + r.found + L(' 个任务，导入 ', ' task(s), imported ') + r.report.added.length + L(' 个（其余跳过：', ' (skipped: ') + r.report.skipped.length + L('）', ')'));
       }).catch(function (err) { el.disabled = false; fail(err); });
       return;
     }
     if (act === 'auto-export') {
       api('POST', '/api/automations', { action: 'export', zip: false }).then(function (r) {
         downloadFile(r.filename, JSON.stringify(r.json, null, 2));
-        toast('已导出任务 JSON');
+        toast(L('已导出任务 JSON', 'Tasks JSON exported'));
       }).catch(fail);
       return;
     }
@@ -5305,7 +5432,7 @@ function pageSide(cfg) {
     if (e.key === 'Enter' && t && t.id === 'dd-ses-search') {
       e.preventDefault();
       ui.sesSearch.q = String(t.value || '').trim();
-      runSessionSearch().catch(function (err) { toast('搜索失败：' + (err && err.message ? err.message : err)); });
+      runSessionSearch().catch(function (err) { toast(L('搜索失败：', 'Search failed: ') + (err && err.message ? err.message : err)); });
     } else if (e.key === 'Enter' && t && t.id === 'dd-phrase-q') {
       e.preventDefault();
       phraseUI.q = String(t.value || '').trim();
@@ -5341,32 +5468,32 @@ function pageSide(cfg) {
 
   /** 新建自动化任务：用 prompt 收集（保持单文件紧凑） */
   function openTaskForm() {
-    var name = prompt('任务名称', '每日自动任务');
+    var name = prompt(L('任务名称', 'Task name'), L('每日自动任务', 'Daily automation'));
     if (!name) return;
-    var trigRaw = prompt('触发方式：manual / interval / daily / weekly / monthly / event', 'manual');
+    var trigRaw = prompt(L('触发方式：manual / interval / daily / weekly / monthly / event', 'Trigger: manual / interval / daily / weekly / monthly / event'), 'manual');
     if (!trigRaw) return;
     var trigger = { type: trigRaw.trim() };
     if (trigger.type === 'interval') {
-      var mins = prompt('间隔分钟数（1-1440）', '60');
+      var mins = prompt(L('间隔分钟数（1-1440）', 'Interval in minutes (1-1440)'), '60');
       trigger.minutes = Number(mins) || 60;
     } else if (trigger.type === 'daily' || trigger.type === 'weekly' || trigger.type === 'monthly') {
-      trigger.time = prompt('时间 HH:MM', '09:00') || '09:00';
-      if (trigger.type === 'weekly') trigger.days = (prompt('星期几（0-6，逗号分隔，0=周日）', '1,3,5') || '1').split(',').map(Number);
-      if (trigger.type === 'monthly') trigger.day = Number(prompt('每月几号（1-31）', '1')) || 1;
+      trigger.time = prompt(L('时间 HH:MM', 'Time HH:MM'), '09:00') || '09:00';
+      if (trigger.type === 'weekly') trigger.days = (prompt(L('星期几（0-6，逗号分隔，0=周日）', 'Weekdays (0-6, comma-separated, 0=Sunday)'), '1,3,5') || '1').split(',').map(Number);
+      if (trigger.type === 'monthly') trigger.day = Number(prompt(L('每月几号（1-31）', 'Day of month (1-31)'), '1')) || 1;
     } else if (trigger.type === 'event') {
-      trigger.event = prompt('事件名：panel-open / page-ready / account-switch', 'panel-open') || 'panel-open';
+      trigger.event = prompt(L('事件名：panel-open / page-ready / account-switch', 'Event: panel-open / page-ready / account-switch'), 'panel-open') || 'panel-open';
     }
-    var stepRaw = prompt('步骤类型：noDisturb / sendMessage / captureAccount / applyTheme / notify / wait', 'noDisturb');
+    var stepRaw = prompt(L('步骤类型：noDisturb / sendMessage / captureAccount / applyTheme / notify / wait', 'Step: noDisturb / sendMessage / captureAccount / applyTheme / notify / wait'), 'noDisturb');
     if (!stepRaw) return;
     var step = { type: stepRaw.trim() };
-    if (step.type === 'sendMessage') step.text = prompt('要发送的消息', '') || '';
-    if (step.type === 'noDisturb') step.rule = prompt('开启哪条规则（留空=仅总开关）', 'autoApprove') || '';
-    if (step.type === 'notify') step.text = prompt('通知内容', '') || '';
-    if (step.type === 'wait') step.ms = Number(prompt('等待毫秒', '1000')) || 1000;
+    if (step.type === 'sendMessage') step.text = prompt(L('要发送的消息', 'Message to send'), '') || '';
+    if (step.type === 'noDisturb') step.rule = prompt(L('开启哪条规则（留空=仅总开关）', 'Rule to enable (blank = master only)'), 'autoApprove') || '';
+    if (step.type === 'notify') step.text = prompt(L('通知内容', 'Notification text'), '') || '';
+    if (step.type === 'wait') step.ms = Number(prompt(L('等待毫秒', 'Wait in milliseconds'), '1000')) || 1000;
     api('POST', '/api/automations', { action: 'save', task: { name: name.trim(), trigger: trigger, steps: [step] } }).then(function () {
-      toast('任务已创建（默认停用，可在列表里打开开关）');
+      toast(L('任务已创建（默认停用，可在列表里打开开关）', 'Task created (disabled by default; enable it in the list)'));
       refresh();
-    }).catch(function (err) { toast('创建失败：' + err.message); });
+    }).catch(function (err) { toast(L('创建失败：', 'Create failed: ') + err.message); });
   }
 
   /* ---------- 页面侧增强的副作用（每次刷新/定时调用） ---------- */
@@ -5475,6 +5602,7 @@ function pageSide(cfg) {
       if (disposed) return true;
       disposed = true;
       try { clearTimeout(ui.toastTimer); } catch (e) { /* ignore */ }
+      try { if (dom.toastStack) { dom.toastStack.innerHTML = ''; dom.toastStack = null; } } catch (e) { /* ignore */ }
       try { clearTimeout(ui.fabFlashTimer); } catch (e) { /* ignore */ }
       for (var i = 0; i < intervals.length; i++) {
         try { clearInterval(intervals[i]); } catch (e) { /* ignore */ }
@@ -5613,13 +5741,8 @@ function pageSide(cfg) {
     sendResumeMessage: sendResumeMessage,
     confirmResumeSent: confirmResumeSent,
     getResumeState: getResumeState,
-    openPanel: function () {
-      panel.classList.add('open');
-      try { placePanel(); } catch (e) { /* ignore */ }
-      loadRemote(true).then(function () { renderTabs(); renderActive(); applyEnhanceSideEffects(); try { placePanel(); } catch (e2) { /* ignore */ } }).catch(function () { renderTabs(); renderActive(); });
-      return true;
-    },
-    closePanel: function () { panel.classList.remove('open'); try { resetPanelPlacement(); } catch (e) { /* ignore */ } return true; },
+    openPanel: function () { openPanel(); return true; },
+    closePanel: function () { closePanel(); return true; },
     getFabPos: function () { return getFabPos(); },
     resetFabPos: function () { resetFabPos(); return getFabPos(); },
     getPanel: function () {

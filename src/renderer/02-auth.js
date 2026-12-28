@@ -525,7 +525,7 @@
     state.stats.allowStuck = (state.stats.allowStuck || 0) + 1;
     state.stats.lastAllowStuckAt = Date.now();
     addLog('warn', '授权弹窗自动点击未生效（可能需手机端确认）：' + String(text || '').slice(0, 60));
-    try { toast('⚠ 桌面端未响应，请用手机豆包确认授权'); } catch (e) { /* ignore */ }
+    try { toast(L('⚠ 桌面端未响应，请用手机豆包确认授权', '⚠ Desktop did not respond — confirm authorization in mobile Doubao')); } catch (e) { /* ignore */ }
     persist();
     return true;
   }

@@ -18,10 +18,10 @@ const MODES = {
 };
 
 const WALLPAPER_PRESETS = {
-  aurora: { label: '极光', css: 'linear-gradient(135deg,#0f2027 0%,#203a43 45%,#2c5364 100%)' },
-  sunset: { label: '落日', css: 'linear-gradient(135deg,#ff9a44 0%,#fc6076 100%)' },
-  mint: { label: '薄荷', css: 'linear-gradient(135deg,#d4fc79 0%,#96e6a1 100%)' },
-  midnight: { label: '午夜', css: 'linear-gradient(135deg,#0f0c29 0%,#302b63 50%,#24243e 100%)' }
+  aurora: { label: '极光', labelEn: 'Aurora', css: 'linear-gradient(135deg,#0f2027 0%,#203a43 45%,#2c5364 100%)' },
+  sunset: { label: '落日', labelEn: 'Sunset', css: 'linear-gradient(135deg,#ff9a44 0%,#fc6076 100%)' },
+  mint: { label: '薄荷', labelEn: 'Mint', css: 'linear-gradient(135deg,#d4fc79 0%,#96e6a1 100%)' },
+  midnight: { label: '午夜', labelEn: 'Midnight', css: 'linear-gradient(135deg,#0f0c29 0%,#302b63 50%,#24243e 100%)' }
 };
 
 const ACCENT_PRESETS = {

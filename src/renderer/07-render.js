@@ -538,7 +538,7 @@
     h += '<div class="dd-sec">' + L('壁纸 · 预设', 'Wallpaper · presets') + '</div><div class="dd-chips">';
     h += '<button class="dd-chip' + (w.type === 'none' ? ' on' : '') + '" data-act="th-wp" data-type="none" data-value="">' + L('无', 'None') + '</button>';
     Object.keys(meta.presets || {}).forEach(function (k) {
-      h += '<button class="dd-chip' + (w.type === 'preset' && w.value === k ? ' on' : '') + '" data-act="th-wp" data-type="preset" data-value="' + k + '">' + esc(meta.presets[k].label) + '</button>';
+      h += '<button class="dd-chip' + (w.type === 'preset' && w.value === k ? ' on' : '') + '" data-act="th-wp" data-type="preset" data-value="' + k + '">' + esc(L(meta.presets[k].label, meta.presets[k].labelEn || meta.presets[k].label)) + '</button>';
     });
     h += '</div>';
     h += '<div class="dd-sec">' + L('壁纸 · 图片 / 视频 URL', 'Wallpaper · image / video URL') + '</div>';

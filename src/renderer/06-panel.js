@@ -5,6 +5,8 @@
   var host = document.createElement('div');
   host.id = 'dbflow-host';
   host.setAttribute('data-dbflow', '1');
+  host.setAttribute('role', 'region');
+  host.setAttribute('aria-label', L('豆Flow 控制面板', 'DBFlow control panel'));
   host.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:2147483647;';
 
   var shadow = host.attachShadow({ mode: 'open' });
@@ -14,6 +16,9 @@
 
   var wrap = mk('div', 'dd-wrap');
   var panel = mk('div', 'dd-panel');
+  panel.id = 'dbflow-panel';
+  panel.setAttribute('role', 'region');
+  panel.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
 
   var head = mk('div', 'dd-head');
   var titleBox = mk('div', 'dd-title');
@@ -40,27 +45,39 @@
 
   var tabBar = mk('div', 'dd-tabs');
   tabBar.setAttribute('role', 'tablist');
+  tabBar.setAttribute('aria-label', L('功能分组', 'Feature groups'));
   panel.appendChild(tabBar);
 
   var subBar = mk('div', 'dd-subtabs');
+  subBar.setAttribute('role', 'tablist');
+  subBar.setAttribute('aria-label', L('分组页面', 'Group pages'));
   panel.appendChild(subBar);
 
   var body = mk('div', 'dd-body');
+  body.id = 'dbflow-body';
+  body.setAttribute('role', 'tabpanel');
+  body.setAttribute('aria-label', L('面板内容', 'Panel content'));
   panel.appendChild(body);
 
-  var toastEl = mk('div', 'dd-toast');
-  toastEl.setAttribute('role', 'status');
-  panel.appendChild(toastEl);
+  var toastStack = mk('div', 'dd-toast-stack');
+  toastStack.setAttribute('role', 'status');
+  toastStack.setAttribute('aria-live', 'polite');
+  toastStack.setAttribute('aria-relevant', 'additions');
+  panel.appendChild(toastStack);
   dom.headPills = headPills;
   dom.alertBar = alertBar;
   dom.subBar = subBar;
+  dom.toastStack = toastStack;
 
   // 「选择登录方式」对话框（对齐 WorkDaddy），默认隐藏
   var loginModal = mk('div', 'dd-login-modal');
+  loginModal.setAttribute('role', 'dialog');
+  loginModal.setAttribute('aria-modal', 'true');
+  loginModal.setAttribute('aria-labelledby', 'dd-login-title');
   loginModal.style.cssText = 'display:none;position:fixed;inset:0;z-index:2147483000;align-items:center;justify-content:center;background:rgba(0,0,0,.5);padding:16px;';
   loginModal.innerHTML =
-    '<div class="dd-login-card" style="width:100%;max-width:320px;background:#1c2230;border:1px solid #3a4354;border-radius:14px;padding:18px 18px 14px;box-shadow:0 18px 50px rgba(0,0,0,.6);">' +
-      '<div style="font-size:14px;font-weight:700;color:#e6e9ef;margin-bottom:12px">' + L('选择登录方式', 'Choose sign-in mode') + '</div>' +
+    '<div class="dd-login-card" role="document" style="width:100%;max-width:320px;background:#1c2230;border:1px solid #3a4354;border-radius:14px;padding:18px 18px 14px;box-shadow:0 18px 50px rgba(0,0,0,.6);">' +
+      '<div id="dd-login-title" style="font-size:14px;font-weight:700;color:#e6e9ef;margin-bottom:12px">' + L('选择登录方式', 'Choose sign-in mode') + '</div>' +
       '<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #3a4354;border-radius:10px;margin-bottom:8px;cursor:pointer">' +
         '<input type="radio" name="dd-login-mode" value="fakeExit" checked style="margin-top:3px">' +
         '<span style="display:block"><b style="font-size:12.5px;color:#e6e9ef">' + L('假退出（推荐）', 'Soft exit (recommended)') + '</b>' +
@@ -78,12 +95,31 @@
     '</div>';
   shadow.appendChild(loginModal);
   dom.loginModal = loginModal;
+  a11yAnnotate(loginModal);
+
+  var lastModalFocus = null;
+  function openLoginModal() {
+    lastModalFocus = document.activeElement;
+    loginModal.style.display = 'flex';
+    var first = loginModal.querySelector('input[name="dd-login-mode"]');
+    try { if (first && first.focus) first.focus(); } catch (e) { /* ignore */ }
+  }
+  function closeLoginModal() {
+    loginModal.style.display = 'none';
+    try { if (lastModalFocus && lastModalFocus.focus) lastModalFocus.focus(); } catch (e) { /* ignore */ }
+  }
 
   // 缩放控件：左上角斜向手柄 + 左边缘 + 上边缘（面板贴右下角，向左上扩展）
   var resizeHandle = mk('div', 'dd-resize');
   resizeHandle.setAttribute('title', L('拖动调整面板大小', 'Drag to resize panel'));
+  resizeHandle.setAttribute('role', 'separator');
+  resizeHandle.setAttribute('aria-label', L('调整面板大小', 'Resize panel'));
   var edgeL = mk('div', 'dd-edge-l');
+  edgeL.setAttribute('role', 'separator');
+  edgeL.setAttribute('aria-label', L('调整面板宽度', 'Resize panel width'));
   var edgeT = mk('div', 'dd-edge-t');
+  edgeT.setAttribute('role', 'separator');
+  edgeT.setAttribute('aria-label', L('调整面板高度', 'Resize panel height'));
   panel.appendChild(resizeHandle);
   panel.appendChild(edgeL);
   panel.appendChild(edgeT);
@@ -97,8 +133,10 @@
   } catch (e) { /* ignore */ }
 
   var fab = mk('button', 'dd-fab');
-  fab.setAttribute('title', '豆Flow · 点击展开面板（按住可拖动）');
+  fab.setAttribute('title', L('豆Flow · 点击展开面板（按住可拖动）', 'DBFlow · click to open panel (hold to drag)'));
   fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
+  fab.setAttribute('aria-expanded', 'false');
+  fab.setAttribute('aria-controls', 'dbflow-panel');
   fab.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01"/></svg>' +
     '<span class="dd-fab-dot"></span><span class="dd-fab-badge">!</span><span class="dd-fab-n">0</span>';
   dom.fab = fab;
@@ -106,27 +144,26 @@
   wrap.appendChild(panel);
   wrap.appendChild(fab);
   shadow.appendChild(wrap);
-  dom.toast = toastEl;
 
   loginModal.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('[data-act]') : null;
     if (!b) {
-      if (e.target === loginModal) loginModal.style.display = 'none';
+      if (e.target === loginModal) closeLoginModal();
       return;
     }
     var act = b.getAttribute('data-act');
-    if (act === 'login-cancel') { loginModal.style.display = 'none'; return; }
+    if (act === 'login-cancel') { closeLoginModal(); return; }
     if (act === 'login-confirm') {
       var picked = loginModal.querySelector('input[name="dd-login-mode"]:checked');
       var mode = picked ? picked.value : 'fakeExit';
-      loginModal.style.display = 'none';
+      closeLoginModal();
       var nm2 = (body.querySelector('#dd-acc-name') || {}).value || '';
       api('POST', '/api/accounts', { action: 'login', mode: mode, name: nm2.trim() || undefined })
         .then(function (r) {
           toast(r.message || L('已切换登录方式', 'Sign-in mode applied'));
           setTimeout(loadRemote, 400);
         })
-        .catch(function (err) { toast('失败：' + (err && err.message ? err.message : err)); });
+        .catch(function (err) { toast(L('失败：', 'Failed: ') + (err && err.message ? err.message : err)); });
       return;
     }
   });
@@ -288,26 +325,40 @@
   document.addEventListener('pointercancel', endFabDrag, true);
   applyFabPos();
 
+  function closePanel() {
+    if (!panel.classList.contains('open')) return false;
+    panel.classList.remove('open');
+    fab.setAttribute('aria-expanded', 'false');
+    resetPanelPlacement();
+    try { if (fab.focus) fab.focus(); } catch (e) { /* ignore */ }
+    return true;
+  }
+  function openPanel() {
+    panel.classList.add('open');
+    fab.setAttribute('aria-expanded', 'true');
+    placePanel();
+    loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); placePanel(); }).catch(function () { renderHead(); renderTabs(); renderActive(); placePanel(); });
+    api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
+  }
   fab.addEventListener('click', function () {
     if (Date.now() - fabDraggedAt < 350) return; // 拖动松手不当作点击
-    var opening = !panel.classList.contains('open');
-    panel.classList.toggle('open');
-    if (opening) {
-      placePanel();
-      loadRemote(true).then(function () { renderHead(); renderTabs(); renderActive(); placePanel(); }).catch(function () { renderHead(); renderTabs(); renderActive(); placePanel(); });
-      api('POST', '/api/events', { name: 'panel-open' }).catch(function () {});
-    } else resetPanelPlacement();
+    if (panel.classList.contains('open')) closePanel();
+    else openPanel();
   });
-  closeBtn.addEventListener('click', function () { panel.classList.remove('open'); resetPanelPlacement(); });
+  closeBtn.addEventListener('click', closePanel);
 
-  // Esc 收起面板（登录方式对话框优先由它自己处理）
+  // Esc 优先关闭登录对话框，其次收起面板（焦点归还悬浮球）
   function onDocKeydown(e) {
     if (disposed) return;
     if (e.key !== 'Escape' && e.keyCode !== 27) return;
-    if (dom.loginModal && dom.loginModal.style.display !== 'none' && dom.loginModal.style.display !== '') return;
-    if (panel.classList.contains('open')) {
-      panel.classList.remove('open');
-      resetPanelPlacement();
+    if (dom.loginModal && dom.loginModal.style.display !== 'none' && dom.loginModal.style.display !== '') {
+      closeLoginModal();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+    if (closePanel()) {
+      e.preventDefault();
       e.stopPropagation();
     }
   }
@@ -438,9 +489,10 @@
       var pAct = sd.action || 'shutdown';
       var pActZh = { shutdown: '关机', restart: '重启', sleep: '睡眠', hibernate: '休眠', lock: '锁屏' }[pAct] || pAct;
       var pActEn = { shutdown: 'shut down', restart: 'restart', sleep: 'sleep', hibernate: 'hibernate', lock: 'lock' }[pAct] || pAct;
-      var pReason = { idle: '空闲超时', 'schedule-at': '定时', daily: '每日定时', 'tasks-done': '任务结束', 'page-tasks-done': '页面任务结束', manual: '手动' }[sd.reason] || sd.reason || '';
-      alertHtml = '<b class="dd-alert-pulse">⏻</b> ' + L('将在 ', 'Will ') + '<b>' + left + L(' 秒后', 's, ') + pActZh + '</b>' +
-        (pReason ? L('（', ' (') + esc(pReason) + L('）', ')') : '') + ' · ' +
+      var pReasonZh = { idle: '空闲超时', 'schedule-at': '定时', daily: '每日定时', 'tasks-done': '任务结束', 'page-tasks-done': '页面任务结束', manual: '手动' }[sd.reason] || sd.reason || '';
+      var pReasonEn = { idle: 'idle timeout', 'schedule-at': 'scheduled', daily: 'daily schedule', 'tasks-done': 'tasks finished', 'page-tasks-done': 'page task finished', manual: 'manual' }[sd.reason] || sd.reason || '';
+      alertHtml = '<b class="dd-alert-pulse">⏻</b> ' + L('将在 ', 'Will ') + '<b>' + left + L(' 秒后', 's, ') + L(pActZh, pActEn) + '</b>' +
+        (pReasonZh ? L('（', ' (') + esc(L(pReasonZh, pReasonEn)) + L('）', ')') : '') + ' · ' +
         '<button class="dd-alert-cancel" data-act="home-cancel-power">' + L('立即取消', 'Cancel now') + '</button>';
       cls = 'err';
     } else if (uac.pending) {
@@ -472,29 +524,50 @@
     f.classList.toggle('has-notice', online && unread > 0);
     var nb = f.querySelector ? f.querySelector('.dd-fab-n') : null;
     if (nb) nb.textContent = unread > 99 ? '99+' : String(unread);
-    var tip = '豆Flow · 点击展开面板';
+    var tip = L('豆Flow · 点击展开面板', 'DBFlow · click to open panel');
     if (!online) tip = L('豆Flow · 本地服务离线', 'DBFlow · local API offline');
     else if (uac.pending) tip = L('豆Flow · 请手动确认 Windows 管理员弹窗（UAC）', 'DBFlow · please confirm the Windows UAC prompt manually');
     else if (tasks > 0) tip = L('豆Flow · 任务运行中 ×' + tasks, 'DBFlow · ' + tasks + ' task(s) running');
     else if (unread > 0) tip = L('豆Flow · ' + unread + ' 条未读通知', 'DBFlow · ' + unread + ' unread notification(s)');
     else if (state.running || state.master) tip = L('豆Flow · 增强运行中', 'DBFlow · enhancement active');
-    if (unread > 0 && tip.indexOf('未读') === -1 && online) tip += L(' · ' + unread + ' 条未读通知', ' · ' + unread + ' unread');
+    if (unread > 0 && tip.indexOf(L('未读', 'unread')) === -1 && online) tip += L(' · ' + unread + ' 条未读通知', ' · ' + unread + ' unread');
     f.setAttribute('title', tip);
     wrap.classList.toggle('dd-active', online && (uac.pending || tasks > 0 || !!state.master || unread > 0));
   }
 
+  /** 静态容器/控件的无障碍名称随语言同步（v2.3.0） */
+  function syncStaticAria() {
+    host.setAttribute('aria-label', L('豆Flow 控制面板', 'DBFlow control panel'));
+    panel.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
+    tabBar.setAttribute('aria-label', L('功能分组', 'Feature groups'));
+    if (subBar) subBar.setAttribute('aria-label', L('分组页面', 'Group pages'));
+    if (body) body.setAttribute('aria-label', L('面板内容', 'Panel content'));
+    if (closeBtn) {
+      closeBtn.setAttribute('title', L('收起面板 (Esc)', 'Close panel (Esc)'));
+      closeBtn.setAttribute('aria-label', L('收起面板', 'Close panel'));
+    }
+    if (fab) fab.setAttribute('aria-label', L('豆Flow 面板', 'DBFlow panel'));
+    if (resizeHandle) resizeHandle.setAttribute('aria-label', L('调整面板大小', 'Resize panel'));
+    if (edgeL) edgeL.setAttribute('aria-label', L('调整面板宽度', 'Resize panel width'));
+    if (edgeT) edgeT.setAttribute('aria-label', L('调整面板高度', 'Resize panel height'));
+    var loginTitle = dom.loginModal && dom.loginModal.querySelector('#dd-login-title');
+    if (loginTitle) loginTitle.textContent = L('选择登录方式', 'Choose sign-in mode');
+  }
+
   function renderTabs() {
     if (!tabBar) return;
+    syncStaticAria();
     if (ui.classic) {
       tabBar.innerHTML = CLASSIC_TABS.map(function (t) {
-        return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" role="tab" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
+        return '<button class="dd-tab' + (ui.tab === t.key ? ' on' : '') + '" role="tab" aria-selected="' + (ui.tab === t.key ? 'true' : 'false') + '" aria-controls="dbflow-body" data-tab="' + t.key + '">' + (ui.lang === 'en' ? t.en : t.zh) + '</button>';
       }).join('');
       if (subBar) { subBar.innerHTML = ''; subBar.classList.remove('show'); }
+      a11yAnnotate(tabBar);
       return;
     }
     var curG = groupOf(ui.tab);
     tabBar.innerHTML = NAV_GROUPS.map(function (g) {
-      return '<button class="dd-tab' + (curG === g.key ? ' on' : '') + '" role="tab" data-group="' + g.key + '">' + (ui.lang === 'en' ? g.en : g.zh) + '</button>';
+      return '<button class="dd-tab' + (curG === g.key ? ' on' : '') + '" role="tab" aria-selected="' + (curG === g.key ? 'true' : 'false') + '" aria-controls="dbflow-body" data-group="' + g.key + '">' + (ui.lang === 'en' ? g.en : g.zh) + '</button>';
     }).join('');
     var grp = null;
     for (var i = 0; i < NAV_GROUPS.length; i++) if (NAV_GROUPS[i].key === curG) grp = NAV_GROUPS[i];
@@ -504,27 +577,31 @@
         subBar.classList.add('show');
         subBar.innerHTML = leaves.map(function (k) {
           var lb = TAB_LABELS[k] || [k, k];
-          return '<button class="dd-subtab' + (ui.tab === k ? ' on' : '') + '" data-tab="' + k + '">' + (ui.lang === 'en' ? lb[1] : lb[0]) + '</button>';
+          return '<button class="dd-subtab' + (ui.tab === k ? ' on' : '') + '" role="tab" aria-selected="' + (ui.tab === k ? 'true' : 'false') + '" aria-controls="dbflow-body" data-tab="' + k + '">' + (ui.lang === 'en' ? lb[1] : lb[0]) + '</button>';
         }).join('');
       } else {
         subBar.classList.remove('show');
         subBar.innerHTML = '';
       }
     }
+    a11yAnnotate(tabBar);
+    if (subBar) a11yAnnotate(subBar);
   }
 
   function renderActive() {
     if (!body) return;
     if (remoteError && !remote) {
-      body.innerHTML = '<div class="dd-err">本地服务未连接：' + esc(remoteError) + '</div>' +
-        '<div class="dd-desc">确认已运行 <code>dbflow start/attach</code>，本地 API ' + esc(API_BASE) + '</div>' +
-        '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="reload">重试连接</button></div>';
+      body.innerHTML = '<div class="dd-err">' + L('本地服务未连接：', 'Local API offline: ') + esc(remoteError) + '</div>' +
+        '<div class="dd-desc">' + L('确认已运行 ', 'Make sure ') + '<code>dbflow start/attach</code>' + L('，本地 API ', ' is running; local API ') + esc(API_BASE) + '</div>' +
+        '<div class="dd-btnrow"><button class="dd-btn dd-primary" data-act="reload">' + L('重试连接', 'Retry connection') + '</button></div>';
+      a11yAnnotate(body);
       bindDelegates();
       return;
     }
-    if (!remote) { body.innerHTML = '<div class="dd-empty">加载中…</div>'; return; }
+    if (!remote) { body.innerHTML = '<div class="dd-empty">' + L('加载中…', 'Loading…') + '</div>'; return; }
     var fn = RENDER[ui.tab] || RENDER.home;
     body.innerHTML = fn();
+    a11yAnnotate(body);
     bindDelegates();
     if (ui.tab === 'enhance') { syncLocalDom(); renderLocalLogs(); }
     if (ui.tab === 'audit') ensureAudit();

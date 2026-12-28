@@ -1,11 +1,12 @@
-# DBFlow v2.2.0 · 豆Flow
+# DBFlow v2.3.0 · 豆Flow
 
-[![version](https://img.shields.io/badge/version-v2.2.0-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-222%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![version](https://img.shields.io/badge/version-v2.3.0-2ea44f)](https://github.com/GitHub360A/dbflow/releases) [![platform](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20macOS-1f6feb)](README.md#下载与文档) [![tests](https://img.shields.io/badge/tests-226%20passed-2ea44f)](README.md#测试) [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > 豆Flow（DBFlow）—— 豆包桌面端自动化控制台：CDP 注入，不改官方安装包。  
 > 参考 [WorkDaddy](https://github.com/babygoton/WorkDaddy) 的开源实现与功能布局，把「统一控制台面板 + 九大增强」搬到豆包桌面端上。逐项对照见 [`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)。
 
 > **v1.9.3 命名**：本版本起对外名称为 **DBFlow**（中文名 **豆Flow**，命令行 / 包名 / 脚本别名 `dbflow`），不再混用其他旧叫法。启动器（`DBFlowLauncher.exe`）、脚本（`Start-DBFlow.cmd` / `Stop-DBFlow.cmd`）、安装包（`DBFlow-Portable-<版本>.zip`）与数据目录（`%APPDATA%\DBFlow`）同步更新；首次以新数据目录启动且其中尚无 `db.json` 时，会自动从历史数据目录只读复制一份（旧目录保留、不删除）。
+> **v2.3.0 完整双语与无障碍复审**：交互文案 100% 中英对应 + 语言热同步、WCAG AA 对比度、动态 ARIA 自动命名、Esc 分层关闭与焦点归还、右上可叠加 `aria-live` toast、全控件焦点环与减弱动效。详见 [docs/releases/v2.3.0.md](docs/releases/v2.3.0.md)。
 > **v2.2.0 主题增强**：自定义强调色（面板与页面选区同步，自动对比前景色）、本地壁纸文件（图片压缩后存页面 IndexedDB，`db.json` 仅存元信息，不上传）、面板与页面主题分离、视频壁纸隐藏/最小化时自动暂停。详见 [docs/releases/v2.2.0.md](docs/releases/v2.2.0.md)。
 > **v2.1.0 本地 API v2 与发布物签名**：统一错误码（兼容旧 `error` 文案）、写接口限流、`GET /api/v2/openapi.json`、SSE `/api/v2/stream` 与默认关闭的只读回环 Webhook；发布包附 Ed25519 detached 签名，可用 `node scripts/verify-release.js` 离线验签。详见 [docs/releases/v2.1.0.md](docs/releases/v2.1.0.md) 与 [docs/RELEASE-SIGNING.md](docs/RELEASE-SIGNING.md)。
 > **v2.0.0 隐私与权限中心**：面板「系统 → 隐私」展示本机保存内容清单（7 类元信息、零敏感正文），支持一键导出 ZIP（默认不含令牌明文）、分类清除（`CLEAR` 二次确认、保护单实例锁与心跳）、令牌轮换与已注入页面同步、审计轮转 5MB×3。详见 [docs/releases/v2.0.0.md](docs/releases/v2.0.0.md)。
@@ -93,8 +94,8 @@
 - **GitHub 仓库**：https://github.com/GitHub360A/dbflow
 - **GitHub Releases（全部版本）**：https://github.com/GitHub360A/dbflow/releases
 - **在线发布页**：链接与访问凭据仅保存在本机 `USER_PREFERENCES.md`（不随仓库公开、不在 GitHub 页面展示）；仓库内下载请使用上方 GitHub Releases
-- **当前版本**：v2.2.0（`release/DBFlow-Portable-2.2.0.zip`，附 `.sig` 签名）
-- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v2.2.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
+- **当前版本**：v2.3.0（`release/DBFlow-Portable-2.3.0.zip`，附 `.sig` 签名）
+- **全部历史版本**：见 [`docs/RELEASES.md`](docs/RELEASES.md)（v1.0.0 ~ v2.3.0 安装包均保存在 `release/`，并上传到各版本 GitHub Release 附件）
 - **WorkDaddy 功能逐项对照**：[`docs/WORKDADDY-COMPARISON.md`](docs/WORKDADDY-COMPARISON.md)（含 4 项 WorkBuddy 专属数据标为不适用及等价替代）
 - **更新日志**：[`CHANGELOG.md`](CHANGELOG.md) · 单版本说明见 [`docs/releases/`](docs/releases/)
 - **发布到 GitHub**：[`docs/GITHUB_PUBLISH.md`](docs/GITHUB_PUBLISH.md)（历史流程记录）· [`docs/GITHUB_CHANNEL_GUIDE.md`](docs/GITHUB_CHANNEL_GUIDE.md)（本机发布通道操作指南）
@@ -133,10 +134,10 @@ Windows 可直接双击 `scripts/start-windows.bat`；macOS 用 `scripts/start-m
 
 ### 绿色版（Windows 便携包，对齐 WorkDaddy Portable）
 
-成品在 `release/DBFlow-Portable-2.2.0.zip`（约 35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
+成品在 `release/DBFlow-Portable-2.3.0.zip`（约 35.7 MB；历史版本 ZIP 全部保留），**普通权限解压即用、不装服务、不写注册表、不需要单独装 Node、没有任何管理员模式/UAC 提权**：
 
 ```
-DBFlow-Portable-2.2.0.zip 解压后：
+DBFlow-Portable-2.3.0.zip 解压后：
 ├── Start-DBFlow.cmd      双击启动（普通权限，调 DBFlowLauncher.exe）
 ├── Stop-DBFlow.cmd       停止守护进程（豆包保持运行，账号数据不删）
 ├── DBFlow.portable       便携标记
@@ -224,7 +225,7 @@ node bin/dbflow.js doctor             # 环境体检（客户端 / 端口 / 本�
 
 ## 测试
 
-### 1) 本机端到端（模拟豆包客户端）：222 项
+### 1) 本机端到端（模拟豆包客户端）：226 项
 
 ```bash
 node test/run-mock-test.js
@@ -265,6 +266,7 @@ node test/run-mock-test.js
 
 ```bash
 node test/test-v220.js              # v2.2.0 主题增强：强调色归一化/对比前景、本地壁纸元信息与载荷、面板/页面分离、注入构建（6 项行为级）
+node test/test-v230.js              # v2.3.0 完整双语与无障碍复审：双语静态审计/AA 对比度/ARIA/键盘焦点/可叠加 toast（9 项行为级）
 node test/test-v210.js              # v2.1.0 API v2 错误码/限流/OpenAPI/SSE/回环 Webhook + Ed25519 签名验签（7 项行为级）
 node test/test-v200.js              # v2.0.0 隐私清单 / 导出 ZIP / 二次确认清除 / 令牌轮换 / 审计 5MB×3（7 项行为级）
 node test/test-v11018.js            # v1.10.18 结束滞回 / 观察窗救回放行 / 长卡片识别 / 漏检去静默（7 项行为级）
@@ -422,7 +424,7 @@ dbflow/
 ├── test/
 │   ├── mock-doubao.html        模拟豆包客户端页面（侧边栏 / 对话 / 输入框 / 模型菜单 / 授权弹窗 / 中断续接）
 │   ├── mock-real-doubao.html   真实豆包 v2.40.x DOM 结构模拟（data-testid / ProseMirror / Radix 菜单 / break 按钮 / 内联卡片）
-│   ├── run-mock-test.js        本机全功能端到端（222 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、隐私中心、API v2、主题增强、退出清理、自动化 2.0 与安全回归）
+│   ├── run-mock-test.js        本机全功能端到端（226 项，含真实 DOM 校准回归、关机增强版、豆包状态守护、后台自动授权/续接、v1.8 控制台/审计/黑名单/UAC/校准/更新、隐私中心、API v2、主题增强、退出清理、自动化 2.0 与安全回归）
 │   ├── test-v11011.js          豆包升级自动适配自检 / 掉线重连复检 / 空对话不误判 / 进展指纹剔除分叉按钮
 │   ├── test-v11010.js          外层启动器优先 / 适配自检空白页降噪
 │   ├── test-v1106.js          启动项 VBS 语法与编译校验
@@ -458,8 +460,8 @@ dbflow/
 │   ├── bench-poll.js       轮询基准（固定 700ms vs 自适应，统计 tick 次数与 Node 进程 CPU）
 │   └── start-windows.bat / start-mac.command   开发/源码运行入口
 ├── release/
-│   ├── DBFlow-Portable-2.2.0.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
-│   ├── DBFlow-Portable-2.2.0.zip.sig / DBFLOW-RELEASE-PUBKEY.pem   Ed25519 签名与公钥
+│   ├── DBFlow-Portable-2.3.0.zip   当前版本绿色版成品（历史版本 ZIP 均已改名为 `DBFlow-Portable-<版本>.zip` 归档保留，不覆盖不删除）
+│   ├── DBFlow-Portable-2.3.0.zip.sig / DBFLOW-RELEASE-PUBKEY.pem   Ed25519 签名与公钥
 │   └── SHA256SUMS                  全部版本校验清单
 ├── docs/
 │   ├── RELEASES.md             所有版本一览（大小 / SHA-256 / 日期）

@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.3.0 · 2026-12-29 · DBFlow / 豆Flow / dbflow
+
+- **完整双语与无障碍复审**：交互提示/确认与输入框/页面增强按钮/悬浮球状态/离线加载态/关机倒计时/主题壁纸预设全部中英对应；`loadRemote()` 检测 `config.lang` 变化自动重绘，外部改语言即时生效。
+- **无障碍**：深浅主题 `--dd-dim` 达 WCAG AA（≥4.5:1）、开关滑块 ≥3:1、徽标前景随自定义强调色；`a11yAnnotate()` 自动为开关/芯片/图标按钮/输入补 ARIA 名称与状态；宿主/标签栏/标签/面板/对话框完整语义；Esc 分层关闭并归还焦点；toast 改右上可叠加 + `aria-live=polite`；全控件 `:focus-visible` 与 `prefers-reduced-motion`。
+- **测试**：新增 `test/test-v230.js` 9 项行为级与 E2E `[31]` 组 4 项；分版本 31 组 214 项、全量 mock E2E 226 项、零旧称 5 项全过。
+- **包**：`DBFlow-Portable-2.3.0.zip`（35732615 字节，SHA-256 `6f05344a820b77299d303c35e5b87cd261dc6070051f077756f0530e9ceb3c7a`），附 `.sig` 签名。
+
 ## v2.2.0 · 2026-12-27 · DBFlow / 豆Flow / dbflow
 
 - **主题增强**：新增自定义强调色（`normalizeAccent`/`accentPalette`，支持 `#RGB`/`#RRGGBB`，自动计算亮端渐变与对比前景色；非法值 400；面板 CSS 变量与页面 `::selection` 同步，不覆盖豆包原生控件）、本地壁纸文件（图片 canvas 压缩最长边 1920px/JPEG 后存页面 IndexedDB `dbflow-media`，视频原样存入建议 ≤24MB；`db.json` 仅存元信息并由 `normalizeWallpaper` 白名单校验，不上传、不写入隐私导出）、面板与页面主题分离（主题页可直接切换面板外观，页面主题不改写面板）、视频壁纸（URL/本地）在 `visibilitychange` 隐藏时暂停、可见恢复；移除或切换壁纸时清理样式/对象 URL/IndexedDB。
