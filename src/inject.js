@@ -15,11 +15,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '2.1.0';
+  var VERSION = '2.2.0';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -301,12 +301,12 @@ function pageSide(cfg) {
     '.dd-tabs::-webkit-scrollbar{display:none;}',
     '.dd-tab{border:none;background:transparent;color:var(--dd-mut);font-size:.96em;padding:4px 8px;border-radius:8px;cursor:pointer;white-space:nowrap;font-family:inherit;}',
     '.dd-tab:hover{color:var(--dd-txt);background:var(--dd-hover);}',
-    '.dd-tab.on{color:#fff;background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));font-weight:600;}',
+    '.dd-tab.on{color:var(--dd-accent-fg,#fff);background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));font-weight:600;}',
     '.dd-subtabs{display:none;gap:4px;padding:5px 10px;background:var(--dd-bg);border-bottom:1px solid var(--dd-line2);flex-wrap:wrap;flex:none;}',
     '.dd-subtabs.show{display:flex;}',
     '.dd-subtab{border:1px solid var(--dd-line);background:var(--dd-in);color:var(--dd-txt2);font-size:.88em;padding:2px 9px;border-radius:12px;cursor:pointer;font-family:inherit;white-space:nowrap;}',
     '.dd-subtab:hover{border-color:var(--dd-mut);}',
-    '.dd-subtab.on{background:var(--dd-accent);border-color:transparent;color:#fff;font-weight:600;}',
+    '.dd-subtab.on{background:var(--dd-accent);border-color:transparent;color:var(--dd-accent-fg,#fff);font-weight:600;}',
     '.dd-body{padding:var(--dd-cardpad);overflow-y:auto;overflow-x:hidden;flex:1;min-height:160px;}',
     '.dd-card{margin:0 0 10px;padding:var(--dd-cardpad);background:var(--dd-bg2);border:1px solid var(--dd-line);border-radius:10px;}',
     '.dd-card-warn{border-color:var(--dd-warn-t);background:var(--dd-warn-bg);}',
@@ -329,7 +329,7 @@ function pageSide(cfg) {
     '.dd-btn:hover{border-color:var(--dd-mut);background:var(--dd-hover);}',
     '.dd-btn:disabled{opacity:.45;cursor:not-allowed;}',
     '.dd-btnrow .dd-btn{flex:1;}',
-    '.dd-primary{background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));border-color:transparent;color:#fff;}',
+    '.dd-primary{background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));border-color:transparent;color:var(--dd-accent-fg,#fff);}',
     '.dd-danger{color:var(--dd-err-t);border-color:var(--dd-err-bg);}',
     '.dd-sm{flex:none;padding:3px 8px;font-size:.875em;border-radius:6px;}',
     '.dd-stats{font-size:.92em;color:var(--dd-mut);margin:2px 0 6px;}',
@@ -374,7 +374,7 @@ function pageSide(cfg) {
     '.dd-item-acts{display:flex;gap:4px;flex:none;flex-wrap:wrap;}',
     '.dd-chips{display:flex;flex-wrap:wrap;gap:6px;}',
     '.dd-chip{border:1px solid var(--dd-line);background:var(--dd-in);color:var(--dd-txt2);border-radius:16px;padding:4px 10px;font-size:.92em;cursor:pointer;font-family:inherit;}',
-    '.dd-chip.on{background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));color:#fff;border-color:transparent;}',
+    '.dd-chip.on{background:linear-gradient(135deg,var(--dd-accent),var(--dd-accent2));color:var(--dd-accent-fg,#fff);border-color:transparent;}',
     '.dd-inline{display:flex;gap:6px;align-items:center;margin-top:6px;}',
     '.dd-inline .dd-btn{flex:none;}',
     '.dd-note{font-size:.875em;color:var(--dd-mut);background:var(--dd-info-bg);border:1px solid rgba(74,168,255,.15);border-radius:8px;padding:6px 8px;margin:6px 0;}',
@@ -2293,7 +2293,14 @@ function pageSide(cfg) {
     };
   }
 
-  /* ============ 主题接管 ============ */
+  /* ============ 主题接管（v2.2.0：强调色 + 本地壁纸 IndexedDB + 视频隐藏暂停） ============ */
+
+  var WALL_DB = 'dbflow-media';
+  var WALL_STORE = 'wallpapers';
+  var localWallSeq = 0;
+  var localWallUrl = null;
+  var localWallStyleEl = null;
+  var wallpaperVisHooked = false;
 
   function ensurePageStyle() {
     if (document.getElementById('dbflow-page-style')) return;
@@ -2303,9 +2310,199 @@ function pageSide(cfg) {
     (document.head || document.documentElement).appendChild(s);
   }
 
+  /* ---- 页面 IndexedDB（只存壁纸二进制，不写入 db.json、不上传） ---- */
+  function idbOpenWall() {
+    return new Promise(function (resolve, reject) {
+      try {
+        if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+        var req = indexedDB.open(WALL_DB, 1);
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains(WALL_STORE)) db.createObjectStore(WALL_STORE, { keyPath: 'id' });
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error || new Error('IndexedDB open failed')); };
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function idbWallOp(mode, fn) {
+    return idbOpenWall().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(WALL_STORE, mode);
+        var store = tx.objectStore(WALL_STORE);
+        var out;
+        try { out = fn(store); } catch (e) { try { db.close(); } catch (e2) { /* ignore */ } reject(e); return; }
+        tx.oncomplete = function () { try { db.close(); } catch (e3) { /* ignore */ } resolve(out && typeof out === 'object' && 'result' in out ? out.result : out); };
+        tx.onerror = function () { try { db.close(); } catch (e4) { /* ignore */ } reject(tx.error || new Error('IndexedDB tx failed')); };
+        tx.onabort = function () { try { db.close(); } catch (e5) { /* ignore */ } reject(tx.error || new Error('IndexedDB tx aborted')); };
+      });
+    });
+  }
+  function idbWallGet(id) {
+    return idbWallOp('readonly', function (st) { return st.get(id); }).then(function (r) { return r || null; });
+  }
+  function idbWallPut(rec) { return idbWallOp('readwrite', function (st) { return st.put(rec); }); }
+  function idbWallClear() { return idbWallOp('readwrite', function (st) { return st.clear(); }).then(function () { return true; }); }
+
+  function dataUrlToBlob(dataUrl) {
+    var s = String(dataUrl || '');
+    var m = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)?(;base64)?,/i.exec(s);
+    if (!m) throw new Error('无效的 data URL');
+    var body = s.slice(m[0].length);
+    var mime = m[1] || 'application/octet-stream';
+    if (m[2]) {
+      var bin = atob(body);
+      var arr = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    }
+    return new Blob([decodeURIComponent(body)], { type: mime });
+  }
+
+  function loadImageFromBlob(blob) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () { resolve({ img: img, url: url }); };
+      img.onerror = function () { try { URL.revokeObjectURL(url); } catch (e) { /* ignore */ } reject(new Error('图片解码失败')); };
+      img.src = url;
+    });
+  }
+
+  function canvasToBlob(canvas, type, quality) {
+    return new Promise(function (resolve) {
+      try {
+        if (canvas.toBlob) canvas.toBlob(function (b) { resolve(b || null); }, type, quality);
+        else resolve(null);
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  /** 压缩图片：最长边默认 1920px，JPEG 0.82（超 2.5MB 再降到 0.68）；透明区域垫白底 */
+  function compressWallpaperBlob(blob, opts) {
+    opts = opts || {};
+    var maxSide = opts.maxSide || 1920;
+    var maxBytes = opts.maxBytes || 2.5 * 1024 * 1024;
+    return loadImageFromBlob(blob).then(function (x) {
+      try {
+        var img = x.img;
+        var w = img.naturalWidth || img.width || 1;
+        var h = img.naturalHeight || img.height || 1;
+        var scale = Math.min(1, maxSide / Math.max(w, h));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(h * scale));
+        var canvas = document.createElement('canvas');
+        canvas.width = cw; canvas.height = ch;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('canvas unavailable');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.drawImage(img, 0, 0, cw, ch);
+        return canvasToBlob(canvas, 'image/jpeg', 0.82).then(function (out) {
+          if (!out) throw new Error('图片压缩失败');
+          if (out.size > maxBytes) return canvasToBlob(canvas, 'image/jpeg', 0.68).then(function (o2) { return o2 || out; });
+          return out;
+        }).then(function (body) { return { blob: body, width: cw, height: ch }; });
+      } finally { try { URL.revokeObjectURL(x.url); } catch (e) { /* ignore */ } }
+    });
+  }
+
+  function newWallId() {
+    return 'w-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  /* ---- 强调色：写入面板宿主 CSS 变量（面板与页面主题相互独立） ---- */
+  function setAccentVars(pal) {
+    try {
+      var el = (typeof host !== 'undefined' && host) ? host : null;
+      if (!el) return;
+      if (pal && pal.accent) {
+        el.style.setProperty('--dd-accent', pal.accent);
+        el.style.setProperty('--dd-accent2', pal.accent2 || pal.accent);
+        el.style.setProperty('--dd-accent-fg', pal.accentFg || '#ffffff');
+        el.style.setProperty('--dd-fab-shadow', '0 6px 18px ' + (pal.shadow || 'rgba(0,0,0,.35)'));
+      } else {
+        el.style.removeProperty('--dd-accent');
+        el.style.removeProperty('--dd-accent2');
+        el.style.removeProperty('--dd-accent-fg');
+        el.style.removeProperty('--dd-fab-shadow');
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---- 壁纸视频（URL / 本地）：隐藏窗口或最小化时暂停，可见时恢复 ---- */
+  function syncWallpaperVideo() {
+    var v = document.getElementById('dbflow-wallpaper');
+    if (!v || v.tagName !== 'VIDEO') return;
+    try {
+      if (document.hidden) { v.pause(); return; }
+      var p = v.play();
+      if (p && typeof p.catch === 'function') p.catch(function () { /* ignore */ });
+    } catch (e) { /* ignore */ }
+  }
+  function ensureWallpaperVisibility() {
+    if (wallpaperVisHooked) return;
+    wallpaperVisHooked = true;
+    try { document.addEventListener('visibilitychange', syncWallpaperVideo); } catch (e) { /* ignore */ }
+  }
+  function ensureWallpaperVideo(src, isLocal) {
+    var el = document.getElementById('dbflow-wallpaper');
+    if (!el || el.tagName !== 'VIDEO') {
+      if (el) el.remove();
+      el = document.createElement('video');
+      el.id = 'dbflow-wallpaper';
+      el.autoplay = true;
+      el.muted = true;
+      el.loop = true;
+      el.setAttribute('muted', '');
+      el.setAttribute('playsinline', '');
+      (document.body || document.documentElement).appendChild(el);
+    }
+    if (src && el.getAttribute('src') !== src) el.setAttribute('src', src);
+    if (isLocal) el.setAttribute('data-local', '1'); else el.removeAttribute('data-local');
+    syncWallpaperVideo();
+    return el;
+  }
+
+  function clearLocalWallpaperDom() {
+    localWallSeq++;
+    if (localWallStyleEl) { try { localWallStyleEl.remove(); } catch (e) { /* ignore */ } localWallStyleEl = null; }
+    if (localWallUrl) { try { URL.revokeObjectURL(localWallUrl); } catch (e) { /* ignore */ } localWallUrl = null; }
+    var v = document.getElementById('dbflow-wallpaper');
+    if (v && v.getAttribute && v.getAttribute('data-local') === '1') { try { v.pause(); } catch (e) { /* ignore */ } v.remove(); }
+  }
+
+  function applyLocalWallpaper(local) {
+    var seq = ++localWallSeq;
+    if (!local || !local.id) { clearLocalWallpaperDom(); return; }
+    idbWallGet(local.id).then(function (rec) {
+      if (seq !== localWallSeq) return;
+      if (!rec || !rec.blob) return;
+      var kind = rec.kind === 'video' ? 'video' : 'image';
+      var url = URL.createObjectURL(rec.blob);
+      if (localWallUrl) { try { URL.revokeObjectURL(localWallUrl); } catch (e) { /* ignore */ } }
+      localWallUrl = url;
+      if (kind === 'video') {
+        if (localWallStyleEl) { localWallStyleEl.remove(); localWallStyleEl = null; }
+        ensureWallpaperVideo(url, true);
+      } else {
+        var v = document.getElementById('dbflow-wallpaper');
+        if (v && v.getAttribute('data-local') === '1') { try { v.pause(); } catch (e) { /* ignore */ } v.remove(); }
+        if (!localWallStyleEl) {
+          localWallStyleEl = document.createElement('style');
+          localWallStyleEl.id = 'dbflow-theme-local';
+          (document.head || document.documentElement).appendChild(localWallStyleEl);
+        }
+        localWallStyleEl.textContent = 'html.dd-theme,html.dd-theme body{background-image:url("' + url.replace(/"/g, '\\"') + '") !important;background-size:cover !important;background-position:center !important;background-attachment:fixed !important;}';
+      }
+    }).catch(function () { /* IndexedDB 不可用或记录缺失：静默回退无壁纸 */ });
+  }
+
   function applyTheme(payload) {
     payload = payload || {};
     ensurePageStyle();
+    ensureWallpaperVisibility();
     var styleEl = document.getElementById('dbflow-theme');
     if (!styleEl) {
       styleEl = document.createElement('style');
@@ -2315,23 +2512,71 @@ function pageSide(cfg) {
     styleEl.textContent = payload.css || '';
     if (payload.takeOver) document.documentElement.classList.add('dd-theme');
     else document.documentElement.classList.remove('dd-theme');
+    setAccentVars(payload.accent || null);
 
     var old = document.getElementById('dbflow-wallpaper');
     if (payload.video && payload.video.value) {
-      if (!old) {
-        old = document.createElement('video');
-        old.id = 'dbflow-wallpaper';
-        old.autoplay = true;
-        old.muted = true;
-        old.loop = true;
-        old.setAttribute('playsinline', '');
-        (document.body || document.documentElement).appendChild(old);
-      }
-      if (old.getAttribute('src') !== payload.video.value) old.setAttribute('src', payload.video.value);
-    } else if (old) {
-      old.remove();
+      clearLocalWallpaperDom();
+      ensureWallpaperVideo(payload.video.value, false);
+    } else if (payload.local && payload.local.id && payload.takeOver !== false) {
+      if (old && old.getAttribute('data-local') !== '1') old.remove();
+      applyLocalWallpaper(payload.local);
+    } else {
+      clearLocalWallpaperDom();
+      var stale = document.getElementById('dbflow-wallpaper');
+      if (stale) stale.remove();
     }
     return true;
+  }
+
+  /* ---- v2.2.0 本地壁纸保存：压缩 → IndexedDB → 只把元信息提交给守护 ---- */
+  function putLocalWallpaper(blob, kind, name, meta) {
+    kind = kind === 'video' ? 'video' : 'image';
+    var id = newWallId();
+    var rec = {
+      id: id, kind: kind, name: String(name || '').slice(0, 80), bytes: blob.size,
+      width: (meta && meta.width) || 0, height: (meta && meta.height) || 0,
+      createdAt: Date.now(), blob: blob
+    };
+    return idbWallClear().then(function () { return idbWallPut(rec); }).then(function () {
+      return api('POST', '/api/theme', {
+        takeOver: true,
+        wallpaper: { type: 'local', value: id, kind: kind, name: rec.name, bytes: rec.bytes, width: rec.width, height: rec.height }
+      });
+    }).then(function (theme) {
+      if (remote) remote.theme = theme;
+      return { id: id, kind: kind, bytes: rec.bytes, width: rec.width, height: rec.height };
+    });
+  }
+
+  function saveLocalWallpaperFile(file) {
+    if (!file) return Promise.reject(new Error(L('请选择图片或视频文件', 'Choose an image or video file')));
+    var isVideo = /^video\//i.test(file.type || '') || /\.(mp4|webm|mov|m4v)$/i.test(file.name || '');
+    if (isVideo) {
+      if (file.size > 24 * 1024 * 1024) return Promise.reject(new Error(L('视频文件请控制在 24MB 以内', 'Keep videos under 24MB')));
+      return putLocalWallpaper(file, 'video', file.name || 'wallpaper.mp4', {});
+    }
+    if (!/^image\//i.test(file.type || '')) return Promise.reject(new Error(L('仅支持图片或视频文件', 'Images or videos only')));
+    return compressWallpaperBlob(file).then(function (out) {
+      return putLocalWallpaper(out.blob, 'image', file.name || 'wallpaper.jpg', { width: out.width, height: out.height });
+    });
+  }
+
+  function saveLocalWallpaperDataUrl(dataUrl, kind, name) {
+    var blob = dataUrlToBlob(dataUrl);
+    kind = kind === 'video' ? 'video' : 'image';
+    if (kind === 'image') {
+      return compressWallpaperBlob(blob).then(function (out) {
+        return putLocalWallpaper(out.blob, 'image', name || 'wallpaper.jpg', { width: out.width, height: out.height });
+      });
+    }
+    return putLocalWallpaper(blob, 'video', name || 'wallpaper.mp4', {});
+  }
+
+  function clearLocalWallpaper() {
+    return idbWallClear().catch(function () { /* ignore */ }).then(function () {
+      return api('POST', '/api/theme', { wallpaper: { type: 'none', value: '' } });
+    });
   }
 
   /* ============ v1.9.8 输入辅助：页面侧分组/搜索/排序/变量渲染/导入导出工具 ============
@@ -3702,12 +3947,13 @@ function pageSide(cfg) {
 
   RENDER.theme = function () {
     var th = remote.theme || {};
-    var meta = remote.themeMeta || { modes: {}, presets: {} };
+    var meta = remote.themeMeta || { modes: {}, presets: {}, accents: {} };
     var modes = [
       ['system', '跟随系统', 'System'], ['light', '浅色', 'Light'], ['dark', '深色', 'Dark'],
       ['green', '护眼绿', 'Green'], ['purple', '赛博紫', 'Purple'], ['glass', '毛玻璃', 'Glass']
     ];
     var w = th.wallpaper || { type: 'none', value: '' };
+    var accents = meta.accents || {};
     var h = '';
     h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('接管主题', 'Take over theme') + '</div><div class="dd-desc">' + L('关闭后恢复豆包原生外观', 'Turn off to restore native look') + '</div></div>' + sw('th-takeover', !!th.takeOver) + '</div>';
     h += '<div class="dd-sec">' + L('外观', 'Appearance') + '</div><div class="dd-chips">';
@@ -3715,6 +3961,26 @@ function pageSide(cfg) {
       h += '<button class="dd-chip' + (th.mode === m[0] ? ' on' : '') + '" data-act="th-mode" data-mode="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
     });
     h += '</div>';
+
+    // v2.2.0 自定义强调色（面板强调色 + 页面选中文字，自动计算对比前景色）
+    h += '<div class="dd-sec">' + L('强调色', 'Accent color') + '</div><div class="dd-chips" data-el="accent-chips">';
+    h += '<button class="dd-chip' + (!th.accent ? ' on' : '') + '" data-act="th-accent" data-value="">' + L('默认', 'Default') + '</button>';
+    Object.keys(accents).forEach(function (k) {
+      var a = accents[k] || {};
+      var val = String(a.value || '');
+      h += '<button class="dd-chip' + (th.accent === val ? ' on' : '') + '" data-act="th-accent" data-value="' + esc(val) + '" style="border-left:3px solid ' + esc(val) + '">' + esc(L(a.label || k, a.labelEn || a.label || k)) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-accent-hex" placeholder="#3b82f6" maxlength="7" value="' + esc(th.accent || '') + '" style="margin-top:0"><button class="dd-btn dd-sm" data-act="th-accent-custom">' + L('应用自定义', 'Apply custom') + '</button></div>';
+    h += '<div class="dd-note">' + L('强调色只作用于豆Flow 面板的主色/悬浮球与页面选中文字，不覆盖豆包原生按钮；非法颜色会被拒绝。', 'Accent only tints the DBFlow panel, floating button and text selection — it never overrides Doubao native buttons. Invalid colors are rejected.') + '</div>';
+
+    // v2.2.0 面板外观独立于页面主题
+    h += '<div class="dd-sec">' + L('面板外观（独立于页面主题）', 'Panel appearance (independent from page theme)') + '</div><div class="dd-chips">';
+    [['system', '跟随系统', 'System'], ['light', '浅色', 'Light'], ['dark', '深色', 'Dark']].forEach(function (m) {
+      h += '<button class="dd-chip' + (ui.appearance === m[0] ? ' on' : '') + '" data-act="ui-appearance" data-v="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
+    });
+    h += '</div><div class="dd-note">' + L('面板外观只影响豆Flow 面板，不随上方页面主题切换；页面接管主题时面板保持你自己的选择。', 'Panel appearance only affects the DBFlow panel and does not follow the page theme above.') + '</div>';
+
     h += '<div class="dd-sec">' + L('壁纸 · 预设', 'Wallpaper · presets') + '</div><div class="dd-chips">';
     h += '<button class="dd-chip' + (w.type === 'none' ? ' on' : '') + '" data-act="th-wp" data-type="none" data-value="">' + L('无', 'None') + '</button>';
     Object.keys(meta.presets || {}).forEach(function (k) {
@@ -3724,6 +3990,21 @@ function pageSide(cfg) {
     h += '<div class="dd-sec">' + L('壁纸 · 图片 / 视频 URL', 'Wallpaper · image / video URL') + '</div>';
     h += '<div class="dd-inline"><input class="dd-inp" id="dd-wp-url" placeholder="https://…jpg / .mp4" value="' + esc(w.type === 'image' || w.type === 'video' ? w.value : '') + '" style="margin-top:0"></div>';
     h += '<div class="dd-btnrow"><button class="dd-btn" data-act="th-wp-img">' + L('设为图片壁纸', 'Use image') + '</button><button class="dd-btn" data-act="th-wp-video">' + L('设为视频壁纸', 'Use video') + '</button></div>';
+
+    // v2.2.0 本地壁纸文件（压缩后存页面 IndexedDB，不写入 db.json、不上传）
+    h += '<div class="dd-sec">' + L('壁纸 · 本地文件', 'Wallpaper · local file') + '</div>';
+    if (w.type === 'local') {
+      var wdesc = [];
+      wdesc.push(w.kind === 'video' ? L('视频', 'Video') : L('图片', 'Image'));
+      if (w.bytes) wdesc.push(fmtBytes(w.bytes));
+      if (w.width && w.height) wdesc.push(w.width + '×' + w.height);
+      wdesc.push(L('存于本机 IndexedDB', 'stored in local IndexedDB'));
+      h += '<div class="dd-card" data-el="wp-local"><div class="dd-col"><div class="dd-label">' + esc(w.name || w.value || '') + ' <span class="dd-tag on">' + (w.kind === 'video' ? L('视频', 'Video') : L('图片', 'Image')) + '</span></div><div class="dd-desc">' + esc(wdesc.join(' · ')) + '</div></div>' +
+        '<button class="dd-btn dd-sm dd-danger" data-act="th-wp-local-clear">' + L('移除', 'Remove') + '</button></div>';
+    }
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-wp-file" type="file" accept="image/*,video/*" style="margin-top:0;font-size:10px"><button class="dd-btn dd-sm" data-act="th-wp-local">' + L('设为壁纸', 'Use file') + '</button></div>';
+    h += '<div class="dd-note">' + L('本地图片自动压缩（最长边 1920px、JPEG）后存入豆包页面 IndexedDB，不写入 db.json、不上传；视频原样存入（建议 ≤ 24MB）。窗口隐藏/最小化时视频壁纸会自动暂停。', 'Local images are compressed (max edge 1920px, JPEG) and stored in the page IndexedDB — never in db.json, never uploaded. Videos are stored as-is (≤ 24MB recommended) and pause automatically when the window is hidden or minimized.') + '</div>';
+
     h += '<div class="dd-note">' + L('毛玻璃会加背景模糊；视频壁纸静音循环播放。真实豆包页面升级后如遮挡异常，可点「接管主题」关掉即可恢复。', 'Glass adds backdrop blur; video wallpaper loops muted. Toggle off to restore native UI.') + '</div>';
     return h;
   };
@@ -4600,11 +4881,41 @@ function pageSide(cfg) {
     }
 
     if (act === 'th-mode') { api('POST', '/api/theme', { mode: el.getAttribute('data-mode'), takeOver: true }).then(function () { done(); }).catch(fail); return; }
-    if (act === 'th-wp') { api('POST', '/api/theme', { wallpaper: { type: el.getAttribute('data-type'), value: el.getAttribute('data-value') } }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'th-accent') {
+      var accVal = el.getAttribute('data-value') || '';
+      api('POST', '/api/theme', { accent: accVal }).then(function () { done(accVal ? L('强调色已应用', 'Accent applied') : L('已恢复默认强调色', 'Default accent restored')); }).catch(fail);
+      return;
+    }
+    if (act === 'th-accent-custom') {
+      var hexIn = (body.querySelector('#dd-accent-hex') || {}).value || '';
+      var hexVal = String(hexIn).trim();
+      if (hexVal && !/^#?[0-9a-fA-F]{3}$|^#?[0-9a-fA-F]{6}$/.test(hexVal)) return toast(L('请输入 #RRGGBB 或 #RGB 格式的颜色', 'Use #RRGGBB or #RGB format'));
+      api('POST', '/api/theme', { accent: hexVal }).then(function () { done(hexVal ? L('强调色已应用', 'Accent applied') : L('已恢复默认强调色', 'Default accent restored')); }).catch(fail);
+      return;
+    }
+    if (act === 'th-wp') {
+      idbWallClear().catch(function () { /* ignore */ });
+      api('POST', '/api/theme', { wallpaper: { type: el.getAttribute('data-type'), value: el.getAttribute('data-value') } }).then(function () { done(); }).catch(fail);
+      return;
+    }
     if (act === 'th-wp-img' || act === 'th-wp-video') {
       var u = (body.querySelector('#dd-wp-url') || {}).value || '';
       if (!u.trim()) return toast('请输入图片或视频 URL');
+      idbWallClear().catch(function () { /* ignore */ });
       api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done('壁纸已应用'); }).catch(fail);
+      return;
+    }
+    if (act === 'th-wp-local') {
+      var wfIn = body.querySelector('#dd-wp-file');
+      var wf = wfIn && wfIn.files && wfIn.files[0];
+      if (!wf) return toast(L('请先选择图片或视频文件', 'Choose an image or video file first'));
+      saveLocalWallpaperFile(wf).then(function () { done(L('本地壁纸已应用', 'Local wallpaper applied')); }).catch(function (err) { toast(L('失败：', 'Failed: ') + (err && err.message ? err.message : err)); });
+      return;
+    }
+    if (act === 'th-wp-local-clear') {
+      idbWallClear().catch(function () { /* ignore */ }).then(function () {
+        return api('POST', '/api/theme', { wallpaper: { type: 'none', value: '' } });
+      }).then(function () { done(L('已移除本地壁纸', 'Local wallpaper removed')); }).catch(fail);
       return;
     }
 
@@ -5187,6 +5498,10 @@ function pageSide(cfg) {
         var fbs = document.querySelectorAll('.dd-fork-btn');
         for (var j = 0; j < fbs.length; j++) fbs[j].remove();
       } catch (e) { /* ignore */ }
+      try { clearLocalWallpaperDom(); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('visibilitychange', syncWallpaperVideo); } catch (e) { /* ignore */ }
+      try { var thl = document.getElementById('dbflow-theme-local'); if (thl) thl.remove(); } catch (e) { /* ignore */ }
+      try { setAccentVars(null); } catch (e) { /* ignore */ }
       try { var pgs = document.getElementById('dbflow-page-style'); if (pgs) pgs.remove(); } catch (e) { /* ignore */ }
       try { var ths = document.getElementById('dbflow-theme'); if (ths) ths.remove(); } catch (e) { /* ignore */ }
       try { var wps = document.getElementById('dbflow-wallpaper'); if (wps) wps.remove(); } catch (e) { /* ignore */ }
@@ -5343,6 +5658,15 @@ function pageSide(cfg) {
     },
     refresh: refresh,
     applyTheme: applyTheme,
+    // v2.2.0 本地壁纸（供面板事件与测试使用；二进制只存页面 IndexedDB，不写入 db.json）
+    saveLocalWallpaperDataUrl: saveLocalWallpaperDataUrl,
+    saveLocalWallpaperFile: saveLocalWallpaperFile,
+    clearLocalWallpaper: clearLocalWallpaper,
+    getLocalWallpaperRecord: function (id) {
+      return idbWallGet(id).then(function (r) {
+        return r ? { id: r.id, kind: r.kind, name: r.name, bytes: r.bytes, width: r.width, height: r.height } : null;
+      });
+    },
     listConversations: listConversations,
     getTranscript: getTranscript,
     getComposerText: getComposerText,

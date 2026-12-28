@@ -20,7 +20,7 @@ const store = require('./store');
 const { AutomationEngine } = require('./automation');
 const { ApiServer } = require('./server');
 const { Power, normalizePowerAction, powerActionLabel } = require('./power');
-const { buildThemeCss, wallpaperPayload } = require('./theme');
+const { buildThemeCss, wallpaperPayload, localWallpaperPayload, accentPalette } = require('./theme');
 const { DoubaoGuard } = require('./guard');
 const memoryLog = require('./memory-log');
 const privacy = require('./privacy');
@@ -1172,11 +1172,14 @@ class Daemon {
 
   async pushThemeTo(conn) {
     const theme = store.load().theme;
+    const pal = accentPalette(theme.accent);
     const payload = {
       takeOver: !!theme.takeOver,
       mode: theme.mode,
       css: buildThemeCss(theme),
-      video: wallpaperPayload(theme)
+      video: wallpaperPayload(theme),
+      accent: pal,
+      local: localWallpaperPayload(theme)
     };
     await conn.cdp.evaluate('window.__DBFLOW__ && window.__DBFLOW__.applyTheme(' + JSON.stringify(payload) + ')');
   }

@@ -136,7 +136,7 @@ function defaults() {
     // v1.8.3「任务停下自动追问继续执行」：由守护进程在页面里发一句短语把停下的任务接起来
     // skipWords：额外的「需真人现场操作」关键词（逗号分隔），命中后本轮任务不再追问，避免死循环
     resume: { phrase: '继续执行', idleSec: 8, maxPerTask: 3, skipWords: '' },
-    theme: { takeOver: false, mode: 'system', wallpaper: { type: 'none', value: '' } },
+    theme: { takeOver: false, mode: 'system', accent: '', wallpaper: { type: 'none', value: '' } },
     phrases: [],
     staged: [],
     models: DEFAULT_MODELS.map(function (m) { return Object.assign({}, m); }),

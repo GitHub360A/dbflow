@@ -11,7 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const store = require('./store');
 const security = require('./security');
-const { MODES, WALLPAPER_PRESETS } = require('./theme');
+const { MODES, WALLPAPER_PRESETS, ACCENT_PRESETS, normalizeAccent, normalizeWallpaper } = require('./theme');
 const { normalizePowerAction } = require('./power');
 const { extractZip } = require('./zip');
 const { migrateDefaultAccountNames } = require('./account-identity');
@@ -570,7 +570,7 @@ class ApiServer {
         ? this.daemon.notifyStatus()
         : { unread: 0, items: [], quietActive: false, quietEnabled: false },
       theme: db.theme,
-      themeMeta: { modes: MODES, presets: WALLPAPER_PRESETS },
+      themeMeta: { modes: MODES, presets: WALLPAPER_PRESETS, accents: ACCENT_PRESETS },
       phrases: db.phrases,
       staged: db.staged,
       accounts: accounts.map(accountSummary),
@@ -1065,11 +1065,22 @@ class ApiServer {
   }
 
   async onTheme(body) {
+    // v2.2.0：强调色与壁纸在落库前先做纯函数归一化；强调色非法直接 400，壁纸非法降级为 none
+    let accent;
+    if (typeof body.accent === 'string') {
+      const raw = body.accent.trim();
+      if (!raw || raw.toLowerCase() === 'default') accent = '';
+      else {
+        accent = normalizeAccent(raw);
+        if (!accent) throw new Error('强调色格式无效，请使用 #RRGGBB 或 #RGB');
+      }
+    }
     const db = store.update(function (db) {
       if (typeof body.takeOver === 'boolean') db.theme.takeOver = body.takeOver;
       if (body.mode && MODES[body.mode]) db.theme.mode = body.mode;
+      if (accent !== undefined) db.theme.accent = accent;
       if (body.wallpaper && typeof body.wallpaper === 'object') {
-        db.theme.wallpaper = { type: String(body.wallpaper.type || 'none'), value: String(body.wallpaper.value || '') };
+        db.theme.wallpaper = normalizeWallpaper(body.wallpaper);
       }
       return db.theme;
     });

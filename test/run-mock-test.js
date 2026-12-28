@@ -2840,6 +2840,65 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     assert(stV2.apiV2 && stV2.apiV2.level === 'v2' && stV2.apiV2.webhook.enabled === false, 'state.apiV2 应暴露 v2 元信息');
     ok('state.apiV2：限流/Webhook/SSE 元信息可观测且默认关闭');
 
+    /* ---------- [30] v2.2.0 主题增强（强调色 · 面板/页面分离 · 本地壁纸 IndexedDB · 视频隐藏暂停） ---------- */
+    console.log('\n[30] v2.2.0 主题增强');
+    await page('window.__DBFLOW__.openPanel(); true');
+    const t220Acc = await api('POST', '/api/theme', { accent: '#3b82f6', takeOver: true });
+    assert(t220Acc.accent === '#3b82f6', '应保存自定义强调色');
+    let t220BadAccent = null;
+    try { await api('POST', '/api/theme', { accent: 'red' }); } catch (e) { t220BadAccent = e; }
+    assert(t220BadAccent && t220BadAccent.status === 400 && /强调色/.test(t220BadAccent.message), '非法强调色应返回 400');
+    await waitFor(async function () { return await page('document.getElementById("dbflow-host").style.getPropertyValue("--dd-accent").trim() === "#3b82f6"'); }, 4000, '面板强调色变量生效');
+    const t220AccVars = JSON.parse(await page('(function(){var h=document.getElementById("dbflow-host");var v=function(n){return h.style.getPropertyValue(n).trim()};return JSON.stringify({a:v("--dd-accent"),a2:v("--dd-accent2"),fg:v("--dd-accent-fg")});})()'));
+    assert(t220AccVars.a === '#3b82f6' && t220AccVars.a2 && t220AccVars.a2 !== t220AccVars.a && t220AccVars.fg === '#ffffff', '强调色变量应完整: ' + JSON.stringify(t220AccVars));
+    const t220Css = await page('(document.getElementById("dbflow-theme")||{}).textContent||""');
+    assert(t220Css.indexOf('--dd-flow-accent:#3b82f6') !== -1 && t220Css.indexOf('::selection') !== -1, '页面选中色与主题变量应写入注入 CSS');
+    ok('强调色：保存/非法 400/面板变量/页面选中色同步生效');
+
+    await page('window.__DBFLOW__.setTab("settings")');
+    await sleep(250);
+    await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"light\\"]"); el.click(); return true;})()');
+    await sleep(200);
+    assert(await page('document.getElementById("dbflow-host").classList.contains("dd-light")'), '面板浅色应生效');
+    await api('POST', '/api/theme', { mode: 'dark', wallpaper: { type: 'preset', value: 'aurora' }, takeOver: true });
+    await sleep(350);
+    assert(await page('document.getElementById("dbflow-host").classList.contains("dd-light")'), '页面切到深色主题时面板浅色外观不应被改写');
+    await page('window.__DBFLOW__.setTab("theme")');
+    await waitFor(async function () { return await page('!!document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"th-accent\\"][data-value=\\"#3b82f6\\"]")'); }, 4000, '主题页强调色预设渲染');
+    const t220Ui = JSON.parse(await page('(function(){var r=document.querySelector("#dbflow-host").shadowRoot;return JSON.stringify({accent:!!r.querySelector("#dd-accent-hex"),local:!!r.querySelector("#dd-wp-file"),custom:!!r.querySelector("[data-act=\\"th-accent-custom\\"]"),panelChips:r.querySelectorAll("[data-act=\\"ui-appearance\\"]").length});})()'));
+    assert(t220Ui.accent && t220Ui.local && t220Ui.custom && t220Ui.panelChips === 3, '主题页应含强调色/本地壁纸/面板外观控件: ' + JSON.stringify(t220Ui));
+    ok('面板与页面主题分离：页面主题切换不改面板外观，主题页可独立选择并包含新控件');
+
+    const t220Png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const t220Local = await page('window.__DBFLOW__.saveLocalWallpaperDataUrl(' + JSON.stringify(t220Png) + ', "image", "dot.png")');
+    assert(t220Local && t220Local.id && t220Local.kind === 'image' && t220Local.width === 1 && t220Local.height === 1 && t220Local.bytes > 0, '本地图片应压缩并保存: ' + JSON.stringify(t220Local));
+    await waitFor(async function () { const st = await api('GET', '/api/state'); return st.theme && st.theme.wallpaper && st.theme.wallpaper.type === 'local' && st.theme.wallpaper.value === t220Local.id; }, 5000, '本地壁纸元信息落库');
+    const t220St = await api('GET', '/api/state');
+    assert(t220St.theme.wallpaper.kind === 'image' && t220St.theme.wallpaper.name === 'dot.png' && t220St.theme.wallpaper.bytes === t220Local.bytes, '落库元信息应完整: ' + JSON.stringify(t220St.theme.wallpaper));
+    assert(JSON.stringify(t220St.theme).length < 800, 'state.theme 不得包含壁纸二进制');
+    await waitFor(async function () { return await page('(function(){var s=document.getElementById("dbflow-theme-local");return !!(s && /blob:/.test(s.textContent) && /background-image/.test(s.textContent));})()'); }, 5000, '页面本地壁纸样式叠加 blob');
+    const t220Rec = await page('window.__DBFLOW__.getLocalWallpaperRecord(' + JSON.stringify(t220Local.id) + ')');
+    assert(t220Rec && t220Rec.kind === 'image' && t220Rec.bytes === t220Local.bytes && t220Rec.name === 'dot.png', 'IndexedDB 应保存壁纸记录: ' + JSON.stringify(t220Rec));
+    ok('本地图片壁纸：压缩后存 IndexedDB、db.json 仅存元信息、页面用 blob URL 叠加背景');
+
+    await page('window.__DBFLOW__.clearLocalWallpaper()');
+    await waitFor(async function () { const st = await api('GET', '/api/state'); return st.theme.wallpaper.type === 'none'; }, 4000, '移除本地壁纸');
+    await waitFor(async function () { return await page('!document.getElementById("dbflow-theme-local")'); }, 4000, '本地壁纸样式清理');
+    const t220Gone = await page('window.__DBFLOW__.getLocalWallpaperRecord(' + JSON.stringify(t220Local.id) + ')');
+    assert(t220Gone === null, '清除后 IndexedDB 记录应删除');
+    ok('本地壁纸移除：theme 置 none、页面样式清理、IndexedDB 记录删除');
+
+    await api('POST', '/api/theme', { takeOver: true, mode: 'dark', wallpaper: { type: 'video', value: 'http://127.0.0.1:' + PAGE_PORT + '/fake.mp4' } });
+    await waitFor(async function () { return await page('!!document.getElementById("dbflow-wallpaper")'); }, 4000, '视频壁纸元素创建');
+    const t220Vis = JSON.parse(await page('(function(){var v=document.getElementById("dbflow-wallpaper");window.__wpPlay=0;window.__wpPause=0;v.play=function(){window.__wpPlay++;return Promise.resolve();};v.pause=function(){window.__wpPause++;};Object.defineProperty(document,"hidden",{configurable:true,get:function(){return true;}});document.dispatchEvent(new Event("visibilitychange"));var p1=window.__wpPause;Object.defineProperty(document,"hidden",{configurable:true,get:function(){return false;}});document.dispatchEvent(new Event("visibilitychange"));delete document.hidden;return JSON.stringify({p1:p1,p2:window.__wpPause,play:window.__wpPlay});})()'));
+    assert(t220Vis.p1 >= 1 && t220Vis.p2 === t220Vis.p1 && t220Vis.play >= 1, '视频壁纸应在隐藏时暂停、可见时恢复: ' + JSON.stringify(t220Vis));
+    ok('视频壁纸：窗口隐藏暂停、恢复可见自动播放');
+
+    await api('POST', '/api/theme', { takeOver: false, accent: '', wallpaper: { type: 'none', value: '' } });
+    await waitFor(async function () { return !(await page('document.documentElement.classList.contains("dd-theme")')); }, 4000, '关闭主题接管');
+    await page('(function(){var el=document.querySelector("#dbflow-host").shadowRoot.querySelector("[data-act=\\"ui-appearance\\"][data-v=\\"system\\"]"); if (el) el.click(); return true;})()');
+    await sleep(250);
+
     console.log('\n[18] 优雅退出清理（无残留）');
     await page('window.__DBFLOW__.openPanel(); true');
     assert(await page('!!document.getElementById("dbflow-host")'), '退出前注入面板宿主应存在');

@@ -1,0 +1,5 @@
+DBFLOW-SIG-V1
+algorithm: ed25519
+sha256: c128e2a4ad347410958b4f8c74d53d77a9a4642713cf3995cf157bee993e0c1e
+keyfp: f79303c442778781
+signature: Itpt+wxZrPpDqOaaRVP29uxaZsU2ArpOJUvXAbJfkiTUp8Dl4YsnO8eyT3aXb0GzftMygaLqwC49pNAvBru3DQ==

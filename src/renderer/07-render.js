@@ -501,12 +501,13 @@
 
   RENDER.theme = function () {
     var th = remote.theme || {};
-    var meta = remote.themeMeta || { modes: {}, presets: {} };
+    var meta = remote.themeMeta || { modes: {}, presets: {}, accents: {} };
     var modes = [
       ['system', '跟随系统', 'System'], ['light', '浅色', 'Light'], ['dark', '深色', 'Dark'],
       ['green', '护眼绿', 'Green'], ['purple', '赛博紫', 'Purple'], ['glass', '毛玻璃', 'Glass']
     ];
     var w = th.wallpaper || { type: 'none', value: '' };
+    var accents = meta.accents || {};
     var h = '';
     h += '<div class="dd-card dd-master"><div class="dd-col"><div class="dd-label">' + L('接管主题', 'Take over theme') + '</div><div class="dd-desc">' + L('关闭后恢复豆包原生外观', 'Turn off to restore native look') + '</div></div>' + sw('th-takeover', !!th.takeOver) + '</div>';
     h += '<div class="dd-sec">' + L('外观', 'Appearance') + '</div><div class="dd-chips">';
@@ -514,6 +515,26 @@
       h += '<button class="dd-chip' + (th.mode === m[0] ? ' on' : '') + '" data-act="th-mode" data-mode="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
     });
     h += '</div>';
+
+    // v2.2.0 自定义强调色（面板强调色 + 页面选中文字，自动计算对比前景色）
+    h += '<div class="dd-sec">' + L('强调色', 'Accent color') + '</div><div class="dd-chips" data-el="accent-chips">';
+    h += '<button class="dd-chip' + (!th.accent ? ' on' : '') + '" data-act="th-accent" data-value="">' + L('默认', 'Default') + '</button>';
+    Object.keys(accents).forEach(function (k) {
+      var a = accents[k] || {};
+      var val = String(a.value || '');
+      h += '<button class="dd-chip' + (th.accent === val ? ' on' : '') + '" data-act="th-accent" data-value="' + esc(val) + '" style="border-left:3px solid ' + esc(val) + '">' + esc(L(a.label || k, a.labelEn || a.label || k)) + '</button>';
+    });
+    h += '</div>';
+    h += '<div class="dd-inline" style="margin-top:6px"><input class="dd-inp" id="dd-accent-hex" placeholder="#3b82f6" maxlength="7" value="' + esc(th.accent || '') + '" style="margin-top:0"><button class="dd-btn dd-sm" data-act="th-accent-custom">' + L('应用自定义', 'Apply custom') + '</button></div>';
+    h += '<div class="dd-note">' + L('强调色只作用于豆Flow 面板的主色/悬浮球与页面选中文字，不覆盖豆包原生按钮；非法颜色会被拒绝。', 'Accent only tints the DBFlow panel, floating button and text selection — it never overrides Doubao native buttons. Invalid colors are rejected.') + '</div>';
+
+    // v2.2.0 面板外观独立于页面主题
+    h += '<div class="dd-sec">' + L('面板外观（独立于页面主题）', 'Panel appearance (independent from page theme)') + '</div><div class="dd-chips">';
+    [['system', '跟随系统', 'System'], ['light', '浅色', 'Light'], ['dark', '深色', 'Dark']].forEach(function (m) {
+      h += '<button class="dd-chip' + (ui.appearance === m[0] ? ' on' : '') + '" data-act="ui-appearance" data-v="' + m[0] + '">' + L(m[1], m[2]) + '</button>';
+    });
+    h += '</div><div class="dd-note">' + L('面板外观只影响豆Flow 面板，不随上方页面主题切换；页面接管主题时面板保持你自己的选择。', 'Panel appearance only affects the DBFlow panel and does not follow the page theme above.') + '</div>';
+
     h += '<div class="dd-sec">' + L('壁纸 · 预设', 'Wallpaper · presets') + '</div><div class="dd-chips">';
     h += '<button class="dd-chip' + (w.type === 'none' ? ' on' : '') + '" data-act="th-wp" data-type="none" data-value="">' + L('无', 'None') + '</button>';
     Object.keys(meta.presets || {}).forEach(function (k) {
@@ -523,6 +544,21 @@
     h += '<div class="dd-sec">' + L('壁纸 · 图片 / 视频 URL', 'Wallpaper · image / video URL') + '</div>';
     h += '<div class="dd-inline"><input class="dd-inp" id="dd-wp-url" placeholder="https://…jpg / .mp4" value="' + esc(w.type === 'image' || w.type === 'video' ? w.value : '') + '" style="margin-top:0"></div>';
     h += '<div class="dd-btnrow"><button class="dd-btn" data-act="th-wp-img">' + L('设为图片壁纸', 'Use image') + '</button><button class="dd-btn" data-act="th-wp-video">' + L('设为视频壁纸', 'Use video') + '</button></div>';
+
+    // v2.2.0 本地壁纸文件（压缩后存页面 IndexedDB，不写入 db.json、不上传）
+    h += '<div class="dd-sec">' + L('壁纸 · 本地文件', 'Wallpaper · local file') + '</div>';
+    if (w.type === 'local') {
+      var wdesc = [];
+      wdesc.push(w.kind === 'video' ? L('视频', 'Video') : L('图片', 'Image'));
+      if (w.bytes) wdesc.push(fmtBytes(w.bytes));
+      if (w.width && w.height) wdesc.push(w.width + '×' + w.height);
+      wdesc.push(L('存于本机 IndexedDB', 'stored in local IndexedDB'));
+      h += '<div class="dd-card" data-el="wp-local"><div class="dd-col"><div class="dd-label">' + esc(w.name || w.value || '') + ' <span class="dd-tag on">' + (w.kind === 'video' ? L('视频', 'Video') : L('图片', 'Image')) + '</span></div><div class="dd-desc">' + esc(wdesc.join(' · ')) + '</div></div>' +
+        '<button class="dd-btn dd-sm dd-danger" data-act="th-wp-local-clear">' + L('移除', 'Remove') + '</button></div>';
+    }
+    h += '<div class="dd-inline"><input class="dd-inp" id="dd-wp-file" type="file" accept="image/*,video/*" style="margin-top:0;font-size:10px"><button class="dd-btn dd-sm" data-act="th-wp-local">' + L('设为壁纸', 'Use file') + '</button></div>';
+    h += '<div class="dd-note">' + L('本地图片自动压缩（最长边 1920px、JPEG）后存入豆包页面 IndexedDB，不写入 db.json、不上传；视频原样存入（建议 ≤ 24MB）。窗口隐藏/最小化时视频壁纸会自动暂停。', 'Local images are compressed (max edge 1920px, JPEG) and stored in the page IndexedDB — never in db.json, never uploaded. Videos are stored as-is (≤ 24MB recommended) and pause automatically when the window is hidden or minimized.') + '</div>';
+
     h += '<div class="dd-note">' + L('毛玻璃会加背景模糊；视频壁纸静音循环播放。真实豆包页面升级后如遮挡异常，可点「接管主题」关掉即可恢复。', 'Glass adds backdrop blur; video wallpaper loops muted. Toggle off to restore native UI.') + '</div>';
     return h;
   };

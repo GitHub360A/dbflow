@@ -164,7 +164,7 @@ const ROUTES = Object.freeze([
   { method: 'get', path: '/api/calibrate', summary: '读取 DOM 选择器校准状态', group: 'state' },
   { method: 'post', path: '/api/enhance', summary: '更新增强开关与参数', group: 'state' },
   { method: 'post', path: '/api/notify', summary: '通知中心配置/测试/已读/清空', group: 'state' },
-  { method: 'post', path: '/api/theme', summary: '主题与壁纸设置', group: 'state' },
+  { method: 'post', path: '/api/theme', summary: '主题与壁纸设置（外观/强调色/预设/URL/本地文件元信息）', group: 'state' },
   { method: 'post', path: '/api/phrases', summary: '快捷短语增删改导入', group: 'input' },
   { method: 'post', path: '/api/phrases/render', summary: '短语变量插值（只读）', group: 'input' },
   { method: 'post', path: '/api/phrases/export', summary: '导出短语 JSON', group: 'input' },

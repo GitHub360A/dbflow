@@ -76,6 +76,10 @@
         var fbs = document.querySelectorAll('.dd-fork-btn');
         for (var j = 0; j < fbs.length; j++) fbs[j].remove();
       } catch (e) { /* ignore */ }
+      try { clearLocalWallpaperDom(); } catch (e) { /* ignore */ }
+      try { document.removeEventListener('visibilitychange', syncWallpaperVideo); } catch (e) { /* ignore */ }
+      try { var thl = document.getElementById('dbflow-theme-local'); if (thl) thl.remove(); } catch (e) { /* ignore */ }
+      try { setAccentVars(null); } catch (e) { /* ignore */ }
       try { var pgs = document.getElementById('dbflow-page-style'); if (pgs) pgs.remove(); } catch (e) { /* ignore */ }
       try { var ths = document.getElementById('dbflow-theme'); if (ths) ths.remove(); } catch (e) { /* ignore */ }
       try { var wps = document.getElementById('dbflow-wallpaper'); if (wps) wps.remove(); } catch (e) { /* ignore */ }
@@ -232,6 +236,15 @@
     },
     refresh: refresh,
     applyTheme: applyTheme,
+    // v2.2.0 本地壁纸（供面板事件与测试使用；二进制只存页面 IndexedDB，不写入 db.json）
+    saveLocalWallpaperDataUrl: saveLocalWallpaperDataUrl,
+    saveLocalWallpaperFile: saveLocalWallpaperFile,
+    clearLocalWallpaper: clearLocalWallpaper,
+    getLocalWallpaperRecord: function (id) {
+      return idbWallGet(id).then(function (r) {
+        return r ? { id: r.id, kind: r.kind, name: r.name, bytes: r.bytes, width: r.width, height: r.height } : null;
+      });
+    },
     listConversations: listConversations,
     getTranscript: getTranscript,
     getComposerText: getComposerText,

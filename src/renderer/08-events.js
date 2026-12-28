@@ -429,11 +429,41 @@
     }
 
     if (act === 'th-mode') { api('POST', '/api/theme', { mode: el.getAttribute('data-mode'), takeOver: true }).then(function () { done(); }).catch(fail); return; }
-    if (act === 'th-wp') { api('POST', '/api/theme', { wallpaper: { type: el.getAttribute('data-type'), value: el.getAttribute('data-value') } }).then(function () { done(); }).catch(fail); return; }
+    if (act === 'th-accent') {
+      var accVal = el.getAttribute('data-value') || '';
+      api('POST', '/api/theme', { accent: accVal }).then(function () { done(accVal ? L('强调色已应用', 'Accent applied') : L('已恢复默认强调色', 'Default accent restored')); }).catch(fail);
+      return;
+    }
+    if (act === 'th-accent-custom') {
+      var hexIn = (body.querySelector('#dd-accent-hex') || {}).value || '';
+      var hexVal = String(hexIn).trim();
+      if (hexVal && !/^#?[0-9a-fA-F]{3}$|^#?[0-9a-fA-F]{6}$/.test(hexVal)) return toast(L('请输入 #RRGGBB 或 #RGB 格式的颜色', 'Use #RRGGBB or #RGB format'));
+      api('POST', '/api/theme', { accent: hexVal }).then(function () { done(hexVal ? L('强调色已应用', 'Accent applied') : L('已恢复默认强调色', 'Default accent restored')); }).catch(fail);
+      return;
+    }
+    if (act === 'th-wp') {
+      idbWallClear().catch(function () { /* ignore */ });
+      api('POST', '/api/theme', { wallpaper: { type: el.getAttribute('data-type'), value: el.getAttribute('data-value') } }).then(function () { done(); }).catch(fail);
+      return;
+    }
     if (act === 'th-wp-img' || act === 'th-wp-video') {
       var u = (body.querySelector('#dd-wp-url') || {}).value || '';
       if (!u.trim()) return toast('请输入图片或视频 URL');
+      idbWallClear().catch(function () { /* ignore */ });
       api('POST', '/api/theme', { wallpaper: { type: act === 'th-wp-video' ? 'video' : 'image', value: u.trim() }, takeOver: true }).then(function () { done('壁纸已应用'); }).catch(fail);
+      return;
+    }
+    if (act === 'th-wp-local') {
+      var wfIn = body.querySelector('#dd-wp-file');
+      var wf = wfIn && wfIn.files && wfIn.files[0];
+      if (!wf) return toast(L('请先选择图片或视频文件', 'Choose an image or video file first'));
+      saveLocalWallpaperFile(wf).then(function () { done(L('本地壁纸已应用', 'Local wallpaper applied')); }).catch(function (err) { toast(L('失败：', 'Failed: ') + (err && err.message ? err.message : err)); });
+      return;
+    }
+    if (act === 'th-wp-local-clear') {
+      idbWallClear().catch(function () { /* ignore */ }).then(function () {
+        return api('POST', '/api/theme', { wallpaper: { type: 'none', value: '' } });
+      }).then(function () { done(L('已移除本地壁纸', 'Local wallpaper removed')); }).catch(fail);
       return;
     }
 

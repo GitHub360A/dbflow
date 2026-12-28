@@ -2,6 +2,12 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.2.0 · 2026-12-27 · DBFlow / 豆Flow / dbflow
+
+- **主题增强**：新增自定义强调色（`normalizeAccent`/`accentPalette`，支持 `#RGB`/`#RRGGBB`，自动计算亮端渐变与对比前景色；非法值 400；面板 CSS 变量与页面 `::selection` 同步，不覆盖豆包原生控件）、本地壁纸文件（图片 canvas 压缩最长边 1920px/JPEG 后存页面 IndexedDB `dbflow-media`，视频原样存入建议 ≤24MB；`db.json` 仅存元信息并由 `normalizeWallpaper` 白名单校验，不上传、不写入隐私导出）、面板与页面主题分离（主题页可直接切换面板外观，页面主题不改写面板）、视频壁纸（URL/本地）在 `visibilitychange` 隐藏时暂停、可见恢复；移除或切换壁纸时清理样式/对象 URL/IndexedDB。
+- **测试**：新增 `test/test-v220.js` 6 项行为级测试与 E2E `[30]` 组 5 项（真实守护 + Edge）；分版本 30 组 205 项、全量 mock E2E 222 项、`version.js check --release` 13 项、零旧称 5 项全过。
+- **包**：`DBFlow-Portable-2.2.0.zip`（35,729,765 字节，SHA-256 `c128e2a4ad347410958b4f8c74d53d77a9a4642713cf3995cf157bee993e0c1e`），附 `DBFlow-Portable-2.2.0.zip.sig`（Ed25519，公钥指纹 `f79303c442778781`）。
+
 ## v2.1.0 · 2026-12-27 · DBFlow / 豆Flow / dbflow
 
 - **本地 API v2 契约**：新增 `src/api-v2.js` 与服务端接线——统一错误码（兼容旧 `error` 文案，附 `code`/`X-DBFlow-Request-Id`）、写接口滑动窗口限流（默认 60s/240 次，超限 429 + `Retry-After`）、`GET /api/v2/openapi.json`（OpenAPI 3.0.3，33 条路径）、`GET /api/v2/stream`（SSE：`hello`/`snapshot`/心跳，令牌走请求头），以及默认关闭的**只读回环 Webhook**（仅 `http://127.0.0.1|localhost|[::1]`，载荷脱敏、超时 1.5s、失败静默）。
