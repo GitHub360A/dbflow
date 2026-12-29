@@ -15,11 +15,11 @@
  *  6. 首页状态台 / 审计中心 / DOM 校准中心 / 更新下载校验与暂存（v1.8）
  */
 
-const VERSION = '2.5.1';
+const VERSION = '2.5.2';
 
 function pageSide(cfg) {
   cfg = cfg || {};
-  var VERSION = '2.5.1';
+  var VERSION = '2.5.2';
   if (window.__DBFLOW__) {
     if (window.__DBFLOW__.version === VERSION) return 'already-injected';
     if (typeof window.__DBFLOW__.teardown === 'function') {
@@ -5621,6 +5621,42 @@ function pageSide(cfg) {
     };
   }
 
+  /**
+   * v2.5.2：单次 CDP 往返合并整轮只读轮询。
+   * 旧实现守护每 2 秒对每个页面发起 4~6 次 Runtime.evaluate（autoEnhanceTick / 跨会话巡检 /
+   * 授权候选 / 漏检快照 / 自动续接 / 自动追问），协议序列化与上下文切换占空闲 CPU 的主要部分。
+   * 这里按原有顺序同步执行并收集快照，任一项异常单独吞掉不影响其余项；守护在缺少 pollTick 的
+   * 旧页面/测试夹具上自动回退逐项调用，行为完全保持一致。
+   */
+  function pollTick(opts) {
+    if (disposed || !window.__DBFLOW__) return null;
+    opts = opts || {};
+    var out = {
+      ok: true, version: VERSION,
+      enhance: null, patrol: null, candidate: null, missed: null,
+      continue: null, resumeConfirm: null, resume: null
+    };
+    try { out.enhance = autoEnhanceTick(Number(opts.runCount) || 0); } catch (e) { /* 页面跳转中 */ }
+    if (opts.patrol) {
+      try { out.patrol = findPendingConfirmChats({ throttleDeep: true }); } catch (e) { /* ignore */ }
+    }
+    try { out.candidate = findAllowCandidate(); } catch (e) { /* ignore */ }
+    if (!out.candidate) {
+      try { out.missed = authSignalSnapshot(); } catch (e) { /* ignore */ }
+    }
+    if (opts.autoContinue) {
+      try { out.continue = findContinueCandidate(); } catch (e) { /* ignore */ }
+    }
+    if (opts.autoResume) {
+      if (opts.confirmResume) {
+        try { out.resumeConfirm = confirmResumeSent(); } catch (e) { /* ignore */ }
+      } else {
+        try { out.resume = findResumeCandidate(opts.resumeCfg); } catch (e) { /* ignore */ }
+      }
+    }
+    return out;
+  }
+
   /* ============ 对外 API ============ */
 
   window.__DBFLOW__ = {
@@ -5747,6 +5783,7 @@ function pageSide(cfg) {
     detectRunning: detectRunning,
     countRunningTasks: countRunningTasks,
     autoEnhanceTick: autoEnhanceTick,
+    pollTick: pollTick,
     isAllOn: isAllOn,
     findAllowCandidate: findAllowCandidate,
     probeAuthDialog: probeAuthDialog,

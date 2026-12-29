@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.5.2 · 2026-12-29 · DBFlow / 豆Flow / dbflow
+
+- **单次 CDP 往返合并轮询**：页面侧新增 `pollTick(opts)`、守护侧新增 `pollPage()`，每页每轮从 4~6 次 `Runtime.evaluate` 合并为 1 次；旧页面自动回退逐项调用，授权放行/巡检/续接/追问语义不变。
+- **长空闲退避**：`pollIdleMaxMs` 默认 2000→3000ms，忙碌仍 400ms、刚转空闲仍 1600ms×4 轮；连续空闲减少 33% 轮询轮次。
+- **测试**：新增 `test/test-v252.js` 4 组行为级测试；分版本 35 组、全量 mock E2E 230 项、零旧称与 `version.js check --release` 全过。
+- **包**：`DBFlow-Portable-2.5.2.zip`（35741094 字节，SHA-256 `d160e81343e90de0097118162fa4da2bb38d9d947fbe2c89870e8f49d6ded1d5`），附 `.sig` 签名。
+
 ## v2.5.1 · 2026-12-29 · DBFlow / 豆Flow / dbflow
 
 - **跨会话授权放行死循环根治**：新增 `patrolShouldReturn()` 与 `conn.patrolHref`，跨会话巡检打开待确认会话后仅在「待确认标记消失 / 用户离开 / 超过 60s 兜底」时才切回，彻底消除「打开→1.5s 切回」导致授权卡片来不及点击的死循环；真机现场 15:19/15:25 连续自动放行验证。

@@ -327,7 +327,8 @@ class Daemon {
     this.adaptivePoll = opts.adaptivePoll !== false && opts.cycleMs === undefined;
     this.pollActiveMs = opts.pollActiveMs;
     this.pollIdleMs = opts.pollIdleMs;
-    this.pollIdleMaxMs = opts.pollIdleMaxMs;
+    // v2.5.2：长空闲退避 2000→3000ms（忙碌 400ms、刚转空闲仍 1600ms×4 轮，不影响响应）
+    this.pollIdleMaxMs = opts.pollIdleMaxMs !== undefined ? opts.pollIdleMaxMs : 3000;
     this._pollBusy = true;
     this._pollIdleTicks = 0;
     this.logger = typeof opts.logger === 'function'
@@ -548,35 +549,48 @@ class Daemon {
             continue;
           }
 
-          // 增强自动开关：检测到有任务/项目在运行 → 自动全开；结束 → 还原
-          let pageTk = null;
-          try {
-            const runCount = this.engine && this.engine.running ? this.engine.running.size : 0;
-            const tk = await conn.cdp.evaluate(
-              '(function(){var a=window.__DBFLOW__;return a&&a.autoEnhanceTick?a.autoEnhanceTick(' + Number(runCount) + '):null;})()'
-            );
-            pageTk = tk;
-            if (tk && tk.changed) {
-              this.audit({ type: 'auto-enhance', running: !!tk.running, master: !!tk.master, page: conn.title });
-              this.log(tk.running ? '[增强] 检测到任务/项目运行，自动开启全自动放行' : '[增强] 任务/项目已结束，自动还原为之前的设置');
+          // v2.5.2：单次 CDP 往返合并整轮只读轮询（旧页面自动回退逐项调用）
+          const patNow = Date.now();
+          const doPatrol = enhance.crossChatPatrol !== false && (patNow - (this.lastPatrolAt || 0) >= 4000);
+          const rcfg = store.load().resume || {};
+          const poll = await this.pollPage(conn, {
+            runCount: this.engine && this.engine.running ? this.engine.running.size : 0,
+            patrol: doPatrol,
+            autoContinue: enhance.autoContinue !== false,
+            autoResume: enhance.autoResume !== false,
+            confirmResume: !!conn.pendingResume,
+            resumeCfg: {
+              enabled: true,
+              idleSec: rcfg.idleSec || 8,
+              maxPerTask: rcfg.maxPerTask || 3,
+              skipWords: rcfg.skipWords || ''
             }
-            if (tk) {
+          });
+
+          // 增强自动开关：检测到有任务/项目在运行 → 自动全开；结束 → 还原
+          const pageTk = poll.tk;
+          try {
+            if (pageTk && pageTk.changed) {
+              this.audit({ type: 'auto-enhance', running: !!pageTk.running, master: !!pageTk.master, page: conn.title });
+              this.log(pageTk.running ? '[增强] 检测到任务/项目运行，自动开启全自动放行' : '[增强] 任务/项目已结束，自动还原为之前的设置');
+            }
+            if (pageTk) {
               sawPageState = true;
-              if (tk.running) pageRunningNow = true;
+              if (pageTk.running) pageRunningNow = true;
               // v1.9：页面任务数（当前会话运行 1 + 侧边栏待确认 N）；与引擎任务分开累加
-              if (typeof tk.count === 'number' && tk.count > 0) pageRunningCount += tk.count;
-              if (typeof tk.pending === 'number' && tk.pending > 0) pendingConfirmCount += tk.pending;
+              if (typeof pageTk.count === 'number' && pageTk.count > 0) pageRunningCount += pageTk.count;
+              if (typeof pageTk.pending === 'number' && pageTk.pending > 0) pendingConfirmCount += pageTk.pending;
               // v1.9.4：待确认会话清单 + 策略所需的主开关/忙碌标记
               // v1.9.4 页面进展指纹：文本（剔除计时器）变化即刷新“最后一次有新进展”的时间，供停更自愈判断
-              if (tk && typeof tk.progress === 'string' && tk.progress) {
-                if (tk.progress !== conn.progSig) { conn.progSig = tk.progress; conn.progAt = Date.now(); }
+              if (typeof pageTk.progress === 'string' && pageTk.progress) {
+                if (pageTk.progress !== conn.progSig) { conn.progSig = pageTk.progress; conn.progAt = Date.now(); }
               }
-              if (Array.isArray(tk.queue) && tk.queue.length) {
-                for (const q of tk.queue) {
+              if (Array.isArray(pageTk.queue) && pageTk.queue.length) {
+                for (const q of pageTk.queue) {
                   pageQueue.push({
                     href: q.href, title: q.title || '', since: q.since || 0,
                     waitedMs: Math.max(0, Number(q.waitedMs) || 0), current: !!q.current,
-                    master: !!tk.master, busy: !!tk.queueBusy,
+                    master: !!pageTk.master, busy: !!pageTk.queueBusy,
                     pageId: t.id, page: conn.title || '', conn: conn
                   });
                 }
@@ -587,13 +601,11 @@ class Daemon {
           // v1.8.5 跨会话待确认巡检：豆包桌面端只渲染当前会话，
           // 侧边栏标了「待确认」的会话里那张授权卡片根本不在 DOM 中，必须主动打开才能放行。
           if (enhance.crossChatPatrol !== false) {
-            const patNow = Date.now();
             // v1.10.18：12s 全局节流会让跨会话授权最长多等 12s（用户体感「没自动放行」）；
             // 收窄到 4s，并开启文本兜底节流避免 innerText 高频触发布局。
-            if (patNow - (this.lastPatrolAt || 0) >= 4000) {
-              const p = await conn.cdp.evaluate(
-                '(function(){var a=window.__DBFLOW__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats({throttleDeep:true}):null;})()'
-              );
+            // v2.5.2：节流判定提到 pollPage 之前，避免每次轮询问页面。
+            {
+              const p = poll.patrol;
               if (p && p.enabled) {
                 this.lastPatrolAt = patNow;
                 let target = null;
@@ -635,9 +647,7 @@ class Daemon {
           }
 
           // 免打扰：找候选允许按钮（是否放行由总开关/规则/黑名单决定；Windows UAC 弹窗与本工具无关，不阻断自动放行）
-          const cand = await conn.cdp.evaluate(
-            '(function(){var a=window.__DBFLOW__;if(!a)return {gone:true};return a.findAllowCandidate();})()'
-          );
+          const cand = poll.cand;
 
           if (cand && cand.gone) {
             conn.injected = false;
@@ -647,9 +657,7 @@ class Daemon {
           // v1.8.5 漏检可观测：页面有授权等待信号与拒绝按钮、但没识别出候选时留证并告警，
           // 不再静默跳过（历史上每次都要靠用户截图才发现新样式）。
           if (!cand) {
-            const snap = await conn.cdp.evaluate(
-              '(function(){var a=window.__DBFLOW__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'
-            );
+            const snap = poll.missed;
             // v1.10.18 去静默：自动还原窗口内 master=false 但页面确有授权等待时同样留证，
             // 只有用户主动关闭总开关（authSignalSnapshot 已判 userOff）才不记漏检。
             if (snap && snap.missed) {
@@ -757,9 +765,7 @@ class Daemon {
 
           // 增强：异常中断自动续接（UAC 不阻断）
           if (enhance.autoContinue) {
-            const cc = await conn.cdp.evaluate(
-              '(function(){var a=window.__DBFLOW__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'
-            );
+            const cc = poll.cc;
             if (cc && typeof cc.x === 'number' && typeof cc.y === 'number') {
               const csig = cc.label + '|' + String(cc.text || '').slice(0, 60);
               const cnow = Date.now();
@@ -812,15 +818,9 @@ class Daemon {
           // v1.8.3：任务停下自动追问继续（完成一小节就回复 / 手机端误碰停止）
           // 与 UAC 无关，也不受任何「暂停」概念影响；由增强开关 + 免打扰总开关体系控制。
           if (enhance.autoResume) {
-            const rcfg = store.load().resume || {};
             // 1) 先确认上一轮追问是否真的发出去了（页面以真实 user 消息为准，不伪造成功）
             if (conn.pendingResume) {
-              let cf = null;
-              try {
-                cf = await conn.cdp.evaluate(
-                  '(function(){var a=window.__DBFLOW__;return a&&a.confirmResumeSent?a.confirmResumeSent():null;})()'
-                );
-              } catch (e) { /* 页面跳转中，下一轮重试 */ }
+              const cf = poll.cf;
               if (cf && !cf.pending) {
                 const pr = conn.pendingResume;
                 conn.pendingResume = null;
@@ -837,10 +837,7 @@ class Daemon {
             }
             // 2) 没有待确认的发送时，再找新候选（发起后立即返回，下一轮确认）
             if (!conn.pendingResume) {
-              const rc = await conn.cdp.evaluate(
-                '(function(){var a=window.__DBFLOW__;return a&&a.findResumeCandidate?a.findResumeCandidate(' +
-                  JSON.stringify({ enabled: true, idleSec: rcfg.idleSec || 8, maxPerTask: rcfg.maxPerTask || 3, skipWords: rcfg.skipWords || '' }) + '):null;})()'
-              );
+              const rc = poll.rc;
               if (rc && rc.skip) {
                 // 需真人到现场操作硬件：只记审计与日志，绝不发「继续执行」（否则无限循环）
                 this.audit({ type: 'auto-resume-skipped', reason: rc.reason, text: String(rc.text || '').slice(0, 80), page: conn.title });
@@ -1092,6 +1089,50 @@ class Daemon {
     const conn = this.primaryConn();
     if (!conn) throw new Error('没有已注入的页面（先启动/连接豆包客户端）');
     return await conn.cdp.evaluate(expr);
+  }
+
+  /**
+   * v2.5.2：一次 CDP 往返取得整轮轮询快照（页面侧 pollTick）。
+   * 旧注入版本或测试夹具没有 pollTick 时逐项回退，保证行为一致。
+   * 返回 { tk, patrol, cand, missed, cc, cf, rc }。
+   */
+  async pollPage(conn, opts) {
+    opts = opts || {};
+    const out = { tk: null, patrol: null, cand: null, missed: null, cc: null, cf: null, rc: null };
+    const expr = '(function(){var a=window.__DBFLOW__;return a&&a.pollTick?a.pollTick(' + JSON.stringify(opts) + '):null;})()';
+    try {
+      const snap = await conn.cdp.evaluate(expr);
+      if (snap && snap.ok) {
+        return {
+          tk: snap.enhance || null,
+          patrol: snap.patrol || null,
+          cand: snap.candidate || null,
+          missed: snap.missed || null,
+          cc: snap.continue || null,
+          cf: snap.resumeConfirm || null,
+          rc: snap.resume || null
+        };
+      }
+    } catch (e) { /* 页面跳转中：回退逐项调用，由各分支自行吞掉异常 */ }
+    try { out.tk = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;return a&&a.autoEnhanceTick?a.autoEnhanceTick(' + Number(opts.runCount) + '):null;})()'); } catch (e) { /* ignore */ }
+    if (opts.patrol) {
+      try { out.patrol = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;return a&&a.findPendingConfirmChats?a.findPendingConfirmChats({throttleDeep:true}):null;})()'); } catch (e) { /* ignore */ }
+    }
+    try { out.cand = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;if(!a)return {gone:true};return a.findAllowCandidate();})()'); } catch (e) { /* ignore */ }
+    if (!out.cand) {
+      try { out.missed = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;return a&&a.authSignalSnapshot?a.authSignalSnapshot():null;})()'); } catch (e) { /* ignore */ }
+    }
+    if (opts.autoContinue) {
+      try { out.cc = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;return a&&a.findContinueCandidate?a.findContinueCandidate():null;})()'); } catch (e) { /* ignore */ }
+    }
+    if (opts.autoResume) {
+      if (opts.confirmResume) {
+        try { out.cf = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;return a&&a.confirmResumeSent?a.confirmResumeSent():null;})()'); } catch (e) { /* ignore */ }
+      } else {
+        try { out.rc = await conn.cdp.evaluate('(function(){var a=window.__DBFLOW__;return a&&a.findResumeCandidate?a.findResumeCandidate(' + JSON.stringify(opts.resumeCfg) + '):null;})()'); } catch (e) { /* ignore */ }
+      }
+    }
+    return out;
   }
 
   /** v1.9.7：页面桌面通知（优先）；页面 Notification 不可用/被拒时返回 false，由 emitNotice 降级到面板 */
