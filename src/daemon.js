@@ -391,6 +391,10 @@ class Daemon {
     this._nextConsentAt = 0;
     this._consentBusy = false;
     this.consentIntervalMs = opts.consentIntervalMs !== undefined ? Number(opts.consentIntervalMs) : 5000;
+    // v2.5.0：空闲时 tasklist 检测退避到 10 秒（忙碌仍 5 秒；手动 /api/uac 强制检测不受影响）
+    this.consentIdleIntervalMs = opts.consentIdleIntervalMs !== undefined
+      ? Number(opts.consentIdleIntervalMs)
+      : (opts.consentIntervalMs !== undefined ? this.consentIntervalMs : Math.max(this.consentIntervalMs, 10000));
     this.consentCheckFn = typeof opts.consentCheckFn === 'function' ? opts.consentCheckFn : defaultConsentCheck;
 
     // 豆包状态守护（进程被关闭后自动拉起，受配置开关控制）
@@ -1745,6 +1749,7 @@ class Daemon {
   /** 检测 Windows UAC 弹窗；状态变化时记审计并在弹出时取消/暂停自动电源倒计时 */
   async checkUac(force) {
     const now = Date.now();
+    const interval = this._pollBusy ? this.consentIntervalMs : this.consentIdleIntervalMs;
     if (!force && now < this._nextConsentAt) return this.uacStatus();
     if (this._consentBusy) {
       if (!force) return this.uacStatus();
@@ -1786,8 +1791,8 @@ class Daemon {
       this.uacLastError = e && e.message ? e.message : String(e);
     } finally {
       this._consentBusy = false;
-      // 间隔从本次检测结束算起：慢机器上检测本身要十几秒，避免上一次刚结束又立刻压上下一次
-      this._nextConsentAt = Date.now() + this.consentIntervalMs;
+      // 间隔从本次检测结束算起：慢机器上检测本身要十几秒，避免上一次刚结束又立刻压上下一次；空闲按退避间隔
+      this._nextConsentAt = Date.now() + interval;
     }
     return this.uacStatus();
   }

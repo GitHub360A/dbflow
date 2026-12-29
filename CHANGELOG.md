@@ -2,6 +2,12 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.5.0 · 2026-12-29 · DBFlow / 豆Flow / dbflow
+
+- **守护空闲 CPU 优化**：面板每 5 秒 `GET /api/state` 不再重复解析 2.64MB 账号快照与 512KB 审计尾部——`ApiServer.loadAccounts()` 与 `_auditTail()` 改按 `size + mtimeMs` stat 指纹缓存（本地微基准 94.32→2.00ms、22.20→0.13ms），写路径清缓存、返回浅拷贝隔离、盘上变化自动失效；`Daemon` UAC 检测按忙碌/空闲分级退避（5s / 10s，手动 `/api/uac` 强制检测不受影响）。
+- **测试**：新增 `test/test-v250.js` 18 项断言；分版本 33 组、全量 mock E2E 230 项、零旧称与 `version.js check --release` 全过。
+- **包**：`DBFlow-Portable-2.5.0.zip`（35739021 字节，SHA-256 `308e17b3834102bd6dd1fc069c7dedb8a9ade49605a85ad63bf548c7e2dca79b`），附 `.sig` 签名。
+
 ## v2.4.0 · 2026-12-29 · DBFlow / 豆Flow / dbflow
 
 - **官方任务模板库校验清单**：`src/template-registry.js` 单一来源 + `docs/templates/official-templates.json`（`dbflow.template-catalog/v1`，10 个模板补齐中英元数据，规范 SHA-256 `284c8dbecc26db5ece35911c12edee2f5c4f2793d6e21f03e51d5ae7a2f2fea0`）；12 项机读/离线可验清单（[docs/TEMPLATE-CHECKLIST.md](docs/TEMPLATE-CHECKLIST.md)），声明式 10 类安全步骤白名单，禁用 `power`/`switchAccount`/`webhook` 与任意远程代码执行类步骤、23 个可执行字段、19 类危险代码片段、变量与规模上限；`normalizeTask` 往返一致与默认停用二次校验。

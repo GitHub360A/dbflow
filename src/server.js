@@ -554,6 +554,9 @@ class ApiServer {
     this.sseSeq = 0;
     this.requestSeq = 0;
     this.webhookStats = { sent: 0, failed: 0, lastStatus: 0, lastAt: 0, lastFailLogAt: 0 };
+    // v2.5.0：账号快照与审计尾部按 stat 指纹缓存，避免面板每 5 秒 /api/state 重复解析 MB 级 JSON
+    this._accountsCache = null;
+    this._auditTailCache = new Map();
   }
 
   state() {
@@ -1166,11 +1169,28 @@ class ApiServer {
     });
   }
 
+  /** v2.5.0：账号目录 stat 指纹（文件名 + size + mtimeMs），无任何文件读取/解析开销 */
+  _accountsStatKey(files) {
+    let key = '';
+    for (const f of files) {
+      try {
+        const st = fs.statSync(path.join(store.ACCOUNTS_DIR, f));
+        key += f + ':' + st.size + ':' + st.mtimeMs + '|';
+      } catch (e) { key += f + ':missing|'; }
+    }
+    return key;
+  }
+
   loadAccounts() {
     store.ensure(store.ACCOUNTS_DIR);
-    const out = [];
     let files = [];
     try { files = fs.readdirSync(store.ACCOUNTS_DIR).filter(function (f) { return /\.json$/.test(f); }); } catch (e) { /* ignore */ }
+    const key = this._accountsStatKey(files);
+    // 返回浅拷贝数组：调用方可能排序/迁移顶层字段，绝不污染缓存对象
+    if (this._accountsCache && this._accountsCache.key === key) {
+      return this._accountsCache.list.map(function (a) { return Object.assign({}, a); });
+    }
+    const out = [];
     files.forEach(function (f) {
       try {
         const a = JSON.parse(fs.readFileSync(path.join(store.ACCOUNTS_DIR, f), 'utf8'));
@@ -1178,13 +1198,15 @@ class ApiServer {
       } catch (e) { /* skip 损坏文件 */ }
     });
     out.sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); });
-    return out;
+    this._accountsCache = { key: key, list: out };
+    return out.map(function (a) { return Object.assign({}, a); });
   }
 
   writeAccount(a) {
     store.ensure(store.ACCOUNTS_DIR);
     const f = path.join(store.ACCOUNTS_DIR, encodeURIComponent(a.id) + '.json');
     fs.writeFileSync(f, JSON.stringify(a, null, 2), { mode: 0o600 });
+    this._accountsCache = null;
   }
 
   clearActiveAccount() {
@@ -1637,35 +1659,44 @@ class ApiServer {
     return this.state().power;
   }
 
-  /** 读取审计文件尾部（最多 maxBytes），按文件顺序返回可解析对象数组 */
+  /** 读取审计文件尾部（最多 maxBytes），按文件顺序返回可解析对象数组；按 stat 指纹缓存 */
   _auditTail(maxBytes) {
     maxBytes = maxBytes || 1024 * 1024;
-    const out = [];
     const file = path.join(store.AUDIT_DIR, 'no-disturb.jsonl');
+    let fp = 'missing';
+    try {
+      const st = fs.statSync(file);
+      fp = st.size + ':' + st.mtimeMs;
+    } catch (e) { /* 尚无审计文件 */ }
+    const cached = this._auditTailCache.get(maxBytes);
+    if (cached && cached.fp === fp) return cached.lines.slice();
+    const out = [];
     try {
       const st = fs.statSync(file);
       const start = Math.max(0, st.size - maxBytes);
       const len = st.size - start;
-      if (len <= 0) return out;
-      const buf = Buffer.alloc(len);
-      const fd = fs.openSync(file, 'r');
-      try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
-      let text = buf.toString('utf8');
-      if (start > 0) {
-        const nl = text.indexOf('\n');
-        if (nl !== -1) text = text.slice(nl + 1);
-      }
-      const lines = text.split(/\r?\n/);
-      for (let i = 0; i < lines.length; i++) {
-        const ln = lines[i].trim();
-        if (!ln) continue;
-        try {
-          const obj = JSON.parse(ln);
-          if (obj && typeof obj === 'object') out.push(obj);
-        } catch (e) { /* 跳过损坏行 */ }
+      if (len > 0) {
+        const buf = Buffer.alloc(len);
+        const fd = fs.openSync(file, 'r');
+        try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
+        let text = buf.toString('utf8');
+        if (start > 0) {
+          const nl = text.indexOf('\n');
+          if (nl !== -1) text = text.slice(nl + 1);
+        }
+        const lines = text.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const ln = lines[i].trim();
+          if (!ln) continue;
+          try {
+            const obj = JSON.parse(ln);
+            if (obj && typeof obj === 'object') out.push(obj);
+          } catch (e) { /* 跳过损坏行 */ }
+        }
       }
     } catch (e) { /* 尚无审计文件 */ }
-    return out;
+    this._auditTailCache.set(maxBytes, { fp: fp, lines: out });
+    return out.slice();
   }
 
   /* ============ v2.0.0 隐私与权限中心 ============ */

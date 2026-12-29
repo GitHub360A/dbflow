@@ -181,7 +181,7 @@
 - **测试**：当前 142 项 mock e2e（v1.8 已交付）；目标新增：UI 快照/状态推导、审计解析、黑名单、校准、自动化解算（时区/错过补偿/重试）、多会话队列、升级校验、性能基准。计划 110（v1.8）→ 130（v1.9）→ 140+（v1.10）。
 - **CI**：`.github/workflows/ci.yml`（Windows runner，Node 22，Edge 路径探测；版本单一来源与 inject 构建同步、全部分版本测试、全量 mock E2E 带一次自动重试防抖；不构建发布包、不接触真机）；`.github/workflows/release.yml` 幂等补齐已有 tag 的 GitHub Release 与 zip 资产（runner 内置令牌，不使用 PAT、不调用本机 gh.exe）。站点覆盖部署仍保留人工确认与账号校验。
 - **发版清单**：改版本单一来源 → 测试 → 构建 → 校验包内容 → 文档/CHANGELOG/站点 → GitHub Release → 部署站点 → 线上主备下载 SHA 校验 → 真机冒烟（启停、注入、授权、零残留）→ 记录记忆日志。
-- **性能预算**：守护空闲 CPU < 1%（2 分钟真机基线 5.23% 单核，待进一步优化；24h 内存由 `logs/memory.jsonl` 持续采样）、面板打开渲染 < 100ms、DOM 扫描去抖 ≤ 200ms、守护常驻内存 < 60MB。
+- **性能预算**：守护空闲 CPU < 1%（2 分钟真机基线 5.23% 单核 → v2.5.0 账号/审计 stat 指纹缓存与 UAC 空闲退避优化，真机复采对比中；24h 内存由 `logs/memory.jsonl` 持续采样）、面板打开渲染 < 100ms、DOM 扫描去抖 ≤ 200ms、守护常驻内存 < 60MB。
 - **日志**：`no-disturb.jsonl` 按月/5MB 轮转，保留最近 3 份；新增 `uac-pending`、`selector-miss` 事件类型（`panic-pause / panic-resume` 仅存在于 v1.8.0–v1.8.1 历史日志）；导出前过滤账号/会话敏感字段。
 - **数据兼容**：`db.json`、账号加密格式、任务 JSON 保持向后兼容；新增字段提供默认值与迁移函数；升级前自动备份 `db.json.bak`。
 
