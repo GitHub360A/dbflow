@@ -215,7 +215,7 @@ function makeRuntime() {
     const dm = fs.readFileSync(path.join(ROOT, 'src/daemon.js'), 'utf8');
     assert(dm.includes("patNow - (this.lastPatrolAt || 0) >= 4000"), '跨会话巡检节流应收窄到 4s');
     assert(dm.includes("findPendingConfirmChats({throttleDeep:true})"), '巡检文本兜底应节流');
-    assert(dm.includes("patNow - (conn.patrolAt || 0) > 1500"), '巡检切回应加快到 1.5s');
+    assert(dm.includes("minStayMs: 1500") && dm.includes("patrolShouldReturn({"), '巡检切回应保留 1.5s 最小停留且按待确认状态判定（v2.5.1 根治误切回）');
     assert(!dm.includes("snap.missed && snap.master !== false"), '漏检告警不得再因 master=false 静默');
     assert(dm.includes("type: 'auto-allow-missed'") && dm.includes("autoPaused: !!snap.autoPaused"), '漏检审计应记录观察窗状态');
     assert(dm.includes("background: bgPage, rescued: !!cand.rescued"), '放行审计应记录是否救回');

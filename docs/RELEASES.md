@@ -4,6 +4,7 @@
 
 | 版本 | 发布日期 | 安装包 | 大小（字节） | SHA-256 | 主题 |
 |---|---|---|---|---|---|
+| v2.5.1 | 2026-12-29 | `DBFlow-Portable-2.5.1.zip` | 35739852 | `af196e2de43153f02649b5bf3f6d37867ee9b06f71ab936678a60e3fe879e123` | 跨会话授权放行死循环根治（patrolShouldReturn）· 创作页适配自检 skipped 降噪 · CI 版本断言加固（[说明](releases/v2.5.1.md)） |
 | v2.5.0 | 2026-12-29 | `DBFlow-Portable-2.5.0.zip` | 35739021 | `308e17b3834102bd6dd1fc069c7dedb8a9ade49605a85ad63bf548c7e2dca79b` | 守护空闲 CPU 优化：账号快照与审计尾部 stat 指纹缓存（94.32→2.00ms / 22.20→0.13ms）· UAC 忙碌/空闲分级退避（[说明](releases/v2.5.0.md)） |
 | v2.4.0 | 2026-12-29 | `DBFlow-Portable-2.4.0.zip` | 35738396 | `cb9a32ec4f3ae2b1d0bd33e246f15fe972afb7d0e115913d5c895cde63345d05` | 官方任务模板库校验清单：精选 JSON + 12 项清单 · 安全步骤白名单 · 拒绝远程代码步骤 · 模板预览与默认停用（[说明](releases/v2.4.0.md) · [校验清单](TEMPLATE-CHECKLIST.md)） |
 | v2.3.0 | 2026-12-29 | `DBFlow-Portable-2.3.0.zip` | 35732615 | `6f05344a820b77299d303c35e5b87cd261dc6070051f077756f0530e9ceb3c7a` | 完整双语与无障碍复审：交互文案 100% 中英对应 + 语言热同步 · AA 对比度 · ARIA 自动命名 · 键盘焦点 · 可叠加读屏播报 toast（[说明](releases/v2.3.0.md)） |

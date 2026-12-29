@@ -2,6 +2,13 @@
 
 豆Flow（DBFlow）所有正式版本按时间倒序记录；每个版本的绿色版安装包均保留在 `release/` 目录，校验值见 [`release/SHA256SUMS`](release/SHA256SUMS) 与 [`docs/RELEASES.md`](docs/RELEASES.md)。
 
+## v2.5.1 · 2026-12-29 · DBFlow / 豆Flow / dbflow
+
+- **跨会话授权放行死循环根治**：新增 `patrolShouldReturn()` 与 `conn.patrolHref`，跨会话巡检打开待确认会话后仅在「待确认标记消失 / 用户离开 / 超过 60s 兜底」时才切回，彻底消除「打开→1.5s 切回」导致授权卡片来不及点击的死循环；真机现场 15:19/15:25 连续自动放行验证。
+- **创作页适配自检降噪**：`isNonChatPage()` 跳过 `/chat/creation` 创作页，无对话页时静默记 `doubao-adapt skipped`，不伪造 ok、不误报 missing、不弹桌面通知；`test-v240.js` 版本断言改读 `package.json`，修复升版后 CI 误红。
+- **测试**：新增 `test/test-v251.js` 20 项断言、更新 `test-v11018.js` 接线断言、放宽 E2E `[15]` 异步等待防抖；分版本 34 组、全量 mock E2E 230 项、零旧称与 `version.js check --release` 全过。
+- **包**：`DBFlow-Portable-2.5.1.zip`（35739852 字节，SHA-256 `af196e2de43153f02649b5bf3f6d37867ee9b06f71ab936678a60e3fe879e123`），附 `.sig` 签名。
+
 ## v2.5.0 · 2026-12-29 · DBFlow / 豆Flow / dbflow
 
 - **守护空闲 CPU 优化**：面板每 5 秒 `GET /api/state` 不再重复解析 2.64MB 账号快照与 512KB 审计尾部——`ApiServer.loadAccounts()` 与 `_auditTail()` 改按 `size + mtimeMs` stat 指纹缓存（本地微基准 94.32→2.00ms、22.20→0.13ms），写路径清缓存、返回浅拷贝隔离、盘上变化自动失效；`Daemon` UAC 检测按忙碌/空闲分级退避（5s / 10s，手动 `/api/uac` 强制检测不受影响）。

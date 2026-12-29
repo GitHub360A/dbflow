@@ -162,7 +162,7 @@ ok('本地 API：templates 带清单元信息，template-preview/template-check 
   assert(render.includes('ui.templateChecklist') && render.includes('cl.sha256'));
   assert(events.includes("action: 'template-preview'") && events.includes('auto-tpl-preview'));
   assert(inject.includes('data-tpl-preview') && inject.includes('templateChecklist'));
-  assert(inject.includes("const VERSION = '2.4.0'"));
+  assert(inject.includes("const VERSION = '" + require('../package.json').version + "'"));
 }
 ok('面板与注入产物：清单摘要、双语模板名/描述、预览按钮与注入版本同步到位');
 

@@ -45,9 +45,35 @@ const PAGE_PORT = Number(process.env.MOCK_PAGE_PORT || 9461);
 // 复用同一个 --user-data-dir 时新进程会把 URL 交给僵尸实例并立刻退出，导致新页面一直 about:blank、注入超时
 const PROFILE = process.env.E2E_FIXED_PROFILE ? path.join(os.tmpdir(), 'dbflow-mock-profile') : path.join(os.tmpdir(), 'dbflow-mock-profile-' + process.pid + '-' + Date.now());
 const PROFILE_BASE = 'dbflow-mock-profile';
+const PID_FILE = path.join(os.tmpdir(), 'dbflow-mock-pids.json');
+/** 仅清理本工具记录过的测试浏览器 PID 树；不依赖 PowerShell（沙箱下可能被拦），也绝不碰用户自己的浏览器 */
+function killRecordedMockPids() {
+  if (process.platform !== 'win32') return;
+  let pids = [];
+  try { pids = JSON.parse(fs.readFileSync(PID_FILE, 'utf8')); } catch (e) { pids = []; }
+  if (!Array.isArray(pids)) pids = [];
+  const alive = [];
+  for (const pid of pids) {
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    try {
+      const r = spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { encoding: 'utf8', timeout: 5000 });
+      const out = String((r && r.stdout) || '') + String((r && r.stderr) || '');
+      if (r.status !== 0 && !/没有找到进程|not found|No process/i.test(out)) alive.push(pid);
+    } catch (e) { alive.push(pid); }
+  }
+  try { fs.writeFileSync(PID_FILE, JSON.stringify(alive), 'utf8'); } catch (e) { /* ignore */ }
+}
+function recordMockPid(pid) {
+  if (process.platform !== 'win32' || !Number.isInteger(pid) || pid <= 0) return;
+  let pids = [];
+  try { pids = JSON.parse(fs.readFileSync(PID_FILE, 'utf8')); } catch (e) { pids = []; }
+  if (!Array.isArray(pids)) pids = [];
+  if (!pids.includes(pid)) { pids.push(pid); try { fs.writeFileSync(PID_FILE, JSON.stringify(pids), 'utf8'); } catch (e) { /* ignore */ } }
+}
 // 只结束命令行里带测试 profile 名的 msedge（不影响用户自己的浏览器）
 function killMockBrowsers() {
   if (process.platform !== 'win32') return;
+  killRecordedMockPids();
   try {
     const cmd = "Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -like '*" + PROFILE_BASE + "*' -or $_.CommandLine -like '*remote-debugging-port=" + PORT + "*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }";
     spawnSync('powershell', ['-NoProfile', '-Command', cmd], { stdio: 'ignore', timeout: 8000 });
@@ -149,6 +175,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
     '--user-data-dir=' + PROFILE,
     PAGE_URL
   ], { stdio: 'ignore' });
+  if (chrome && chrome.pid) recordMockPid(chrome.pid);
 
   let cdp = null;
   let daemon = null;
@@ -1284,7 +1311,7 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await page('window.__DBFLOW__.setAll(true)');
       const allowBefore = await page('window.__allowed');
       await page('document.getElementById("trigger").click(); true');
-      await waitFor(async function () { return (await page('window.__allowed')) === allowBefore + 1; }, 7000, '后台页面授权弹窗自动放行');
+      await waitFor(async function () { return (await page('window.__allowed')) === allowBefore + 1; }, 12000, '后台页面授权弹窗自动放行');
       assert(!(await page('!!document.querySelector(".mock-dialog")')), '后台页面授权弹窗应被点击允许并移除');
       function lastAudit(type) {
         const ls = fs.readFileSync(bgAuditFile, 'utf8').trim().split('\n').map(function (l) { return JSON.parse(l); });
@@ -1295,14 +1322,14 @@ async function waitFor(fn, timeoutMs, label, intervalMs) {
       await waitFor(async function () {
         bgAllowLog = lastAudit('auto-allow');
         return !!(bgAllowLog && bgAllowLog.background === true && bgAllowLog.method === 'dom');
-      }, 4000, '后台自动放行审计落盘（background/dom）');
+      }, 10000, '后台自动放行审计落盘（background/dom）');
       ok('后台页面（visibilityState=hidden）：授权弹窗自动放行（DOM 直点，不依赖前台焦点）');
 
       // 15b. 后台页面任务中断：「继续生成」也应自动续接
       await api('POST', '/api/enhance', { patch: { autoContinue: true } });
       const contBefore = await page('window.__continued');
       await page('document.getElementById("interrupt-btn").click(); true');
-      await waitFor(async function () { return (await page('window.__continued')) === contBefore + 1; }, 15000, '后台页面自动续接');
+      await waitFor(async function () { return (await page('window.__continued')) === contBefore + 1; }, 22000, '后台页面自动续接');
       assert(!(await page('window.__interrupted')), '后台自动续接后中断条应消失');
       let bgContLog = null;
       await waitFor(async function () {

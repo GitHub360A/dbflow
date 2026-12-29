@@ -295,6 +295,27 @@ function adaptiveCycleMs(ctx) {
   return idleTicks >= 4 ? idleMaxMs : idleMs;
 }
 
+/**
+ * v2.5.1：跨会话巡检「切回原会话」判定（纯函数）。
+ * 旧实现只要 p.chats 里没有「当前页之外的待确认会话」就判定授权已处理，
+ * 于是刚打开待确认会话（current === patrolHref、该会话仍待确认）1.5 秒后就被强行切回原会话，
+ * 守护来不及识别并点击授权卡片，形成「打开→切回」死循环。
+ * 现在只有在「被打开的会话不再待确认」「用户已离开该会话」或「超过最大停留兜底」时才切回。
+ */
+function patrolShouldReturn(ctx) {
+  ctx = ctx || {};
+  if (!ctx.patrolOrigin) return false;
+  const href = ctx.patrolHref || '';
+  const stillPending = !!href && Array.isArray(ctx.chats) &&
+    ctx.chats.some(function (c) { return c && c.href === href; });
+  const stillOnTarget = !!href && ctx.current === href;
+  const elapsed = Number(ctx.elapsedMs) || 0;
+  const minStay = Number(ctx.minStayMs) || 1500;
+  const maxStay = Number(ctx.maxStayMs) || 60000;
+  if (elapsed <= minStay) return false;
+  return (!stillPending || !stillOnTarget || elapsed > maxStay);
+}
+
 class Daemon {
   constructor(opts) {
     opts = opts || {};
@@ -486,7 +507,7 @@ class Daemon {
         if (!conn) {
           try {
             const cdp = await new CDP(t.webSocketDebuggerUrl).connect();
-            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null, patrolOrigin: '', patrolAt: 0, lastMissSig: '', lastMissAt: 0, progSig: '', progAt: 0, resyncAt: 0 };
+            conn = { cdp: cdp, title: t.title || t.url || t.id, url: t.url || '', injected: false, lastSig: '', lastSigAt: 0, lastContSig: '', lastContAt: 0, lastResumeSig: '', lastResumeAt: 0, pendingResume: null, patrolOrigin: '', patrolHref: '', patrolAt: 0, lastMissSig: '', lastMissAt: 0, progSig: '', progAt: 0, resyncAt: 0 };
             this.conns.set(t.id, conn);
           } catch (e) {
             continue;
@@ -585,6 +606,7 @@ class Daemon {
                   );
                   if (opened) {
                     conn.patrolOrigin = p.current;
+                    conn.patrolHref = target.href;
                     conn.patrolAt = patNow;
                     this.audit({ type: 'chat-patrol', page: conn.title, chat: String(target.title || '').slice(0, 60), href: target.href, current: p.current });
                     this.log('[跨会话巡检] 发现待确认会话「' + String(target.title || '').slice(0, 40) + '」，已打开以放行授权');
@@ -592,13 +614,20 @@ class Daemon {
                   }
                 } else if (p.expanded) {
                   this.log('[跨会话巡检] 已展开侧边栏项目列表，下一轮查找待确认会话');
-                } else if (conn.patrolOrigin && patNow - (conn.patrolAt || 0) > 1500) {
+                } else if (conn.patrolOrigin && patrolShouldReturn({
+                  patrolOrigin: conn.patrolOrigin, patrolHref: conn.patrolHref,
+                  chats: p.chats, current: p.current,
+                  elapsedMs: patNow - (conn.patrolAt || 0),
+                  minStayMs: 1500, maxStayMs: 60000
+                })) {
                   const back = await conn.cdp.evaluate(
                     '(function(){var a=window.__DBFLOW__;return !!(a&&a.openPendingChat&&a.openPendingChat(' + JSON.stringify(conn.patrolOrigin) + '));})()'
                   );
                   if (back) {
                     this.log('[跨会话巡检] 授权处理完毕，已切回原会话');
                     conn.patrolOrigin = '';
+                    conn.patrolHref = '';
+                    conn.patrolAt = 0;
                   }
                 }
               }
@@ -1007,12 +1036,14 @@ class Daemon {
     const br = String(browser || (report && report.browser && report.browser.raw) || st.browser || '');
     const advice = Array.isArray(sum.advice) && sum.advice.length ? String(sum.advice[0]) : '';
     try { adapt.saveReport(report, store.HOME); } catch (e) { /* 报告写入失败不影响判定 */ }
-    if (level === 'ok') {
+    if (level === 'ok' || level === 'skipped') {
       st.running = false;
       st.tries = 0;
-      this.audit({ type: 'doubao-adapt', level: 'ok', browser: br, pages: pages, okPages: okPages });
-      this.log('[适配] 自动自检通过：' + br + '（对话页 ' + okPages + '/' + pages + ' 命中）');
-      return { action: 'done', level: 'ok', pages: pages, okPages: okPages };
+      this.audit({ type: 'doubao-adapt', level: level, browser: br, pages: pages, okPages: okPages });
+      this.log(level === 'skipped'
+        ? '[适配] 自动自检跳过：当前无对话页（仅后台页/创作页），不判失败也不发通知'
+        : '[适配] 自动自检通过：' + br + '（对话页 ' + okPages + '/' + pages + ' 命中）');
+      return { action: 'done', level: level, pages: pages, okPages: okPages };
     }
     // v1.10.14：所有已评分对话页都还在「空白/未渲染完成」时属于冷启动等待，不消耗正式失败次数、不记审计、不弹通知
     const coldBlank = pages > 0 && Number(sum.blank || 0) >= pages && okPages === 0;
@@ -2007,6 +2038,7 @@ module.exports = {
   queuePolicyOf: queuePolicyOf, pickQueueSwitchCandidate: pickQueueSwitchCandidate,
   resyncPolicyOf: resyncPolicyOf, shouldResyncPage: shouldResyncPage,
   adaptiveCycleMs: adaptiveCycleMs,
+  patrolShouldReturn: patrolShouldReturn,
   classifyLoginProbe: classifyLoginProbe, classifyResumeReply: classifyResumeReply,
   parseHM: parseHM, inQuietHours: inQuietHours, classifyNotify: classifyNotify
 };

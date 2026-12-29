@@ -163,6 +163,11 @@ function isBackgroundPage(url) {
   return u.includes('doubao-background') || u.includes('background.html') || u === 'about:blank';
 }
 
+/** v2.5.1：豆包创作页（/chat/creation）没有对话输入框与消息流，不参与核心选择器评分 */
+function isNonChatPage(url) {
+  return /\/chat\/creation(?:[/?#]|$)/i.test(String(url || ''));
+}
+
 /** 汇总多页探测结果并给出可执行建议 */
 function buildSummary(report) {
   const pages = report.pages || [];
@@ -176,7 +181,7 @@ function buildSummary(report) {
   } else if (scored.length === 0 && unresponsive > 0) {
     advice.push('对话页没有响应 CDP 探测（可能仍在加载或渲染异常）：稍等后重试；若持续，请从桌面「豆包」快捷方式重开豆包。');
   } else if (scored.length === 0) {
-    advice.push(skipped ? '当前只有后台页，没有打开的对话页；打开一个豆包对话后再复测。' : '没有可探测的豆包页面，先打开一个对话页再复测。');
+    advice.push(skipped ? '当前只有后台页/非对话页（如创作页），没有打开的对话页；打开一个豆包对话后再复测。' : '没有可探测的豆包页面，先打开一个对话页再复测。');
   } else if (blank === scored.length) {
     advice.push('对话页为空白或尚未渲染完成：稍等后重试；若持续空白，请从桌面「豆包」快捷方式重开豆包。');
   }
@@ -193,7 +198,9 @@ function buildSummary(report) {
   const versions = new Set(scored.map(p => p.score.dbflowVersion).filter(Boolean));
   if (versions.size > 1) advice.push('页面面板版本不一致（' + Array.from(versions).join(', ') + '）：重启豆Flow 守护以统一注入。');
   const goodPages = scored.filter(p => p.score.level === 'ok').length;
-  const level = (report.cdpOk && goodPages > 0 && bad.length === 0) ? 'ok' : 'missing';
+  // v2.5.1：只有后台页/创作页被跳过、且无未响应页时记 skipped（由守护静默留证，不伪造 ok 也不误弹通知）
+  const onlySkipped = report.cdpOk && scored.length === 0 && skipped > 0 && unresponsive === 0;
+  const level = (report.cdpOk && goodPages > 0 && bad.length === 0) ? 'ok' : (onlySkipped ? 'skipped' : 'missing');
   return { level: level, pages: scored.length, okPages: scored.filter(p => p.score.level === 'ok').length,
     skippedBackground: skipped, unresponsive: unresponsive, blank: blank, advice: advice };
 }
@@ -245,8 +252,10 @@ async function probeAll(port) {
   if (Array.isArray(list)) {
     const expr = PROBE_EXPR.replace('__SELECTORS__', JSON.stringify(SELECTOR_GROUPS));
     for (const t of list.filter(x => x.type === 'page' && x.webSocketDebuggerUrl)) {
+      const bg = isBackgroundPage(t.url);
+      const nonChat = !bg && isNonChatPage(t.url);
       const item = { title: t.title || '', url: String(t.url || '').slice(0, 160), probe: null, score: null,
-        error: null, skipped: isBackgroundPage(t.url) };
+        error: null, skipped: bg || nonChat, skipReason: bg ? 'background' : (nonChat ? 'non-chat' : '') };
       if (item.skipped) { report.pages.push(item); continue; }
       try {
         const out = await evaluateOnce(t.webSocketDebuggerUrl, expr, 8000);
@@ -308,6 +317,7 @@ module.exports = {
   parseBrowserVersion: parseBrowserVersion,
   scorePage: scorePage,
   isBackgroundPage: isBackgroundPage,
+  isNonChatPage: isNonChatPage,
   buildSummary: buildSummary,
   probeAll: probeAll,
   saveReport: saveReport,

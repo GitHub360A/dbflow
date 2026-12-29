@@ -583,7 +583,7 @@ async function cmdAdapt(port, flags) {
     ' · 跳过后台页: ' + (sum.skippedBackground || 0) + ' · 适配等级: ' + sum.level);
   report.pages.forEach(function (p) {
     const s = p.score;
-    if (p.skipped) { console.log('  · [' + (p.title || '后台页') + '] 跳过（无聊天 DOM）'); return; }
+    if (p.skipped) { console.log('  · [' + (p.title || '后台页') + '] 跳过（' + (p.skipReason === 'non-chat' ? '非对话页' : '无聊天 DOM') + '）'); return; }
     if (!s) { console.log('  · [' + (p.title || '无标题') + '] 探测失败: ' + (p.error || '无响应')); return; }
     if (s.blank) { console.log('  · [' + (p.title || '无标题') + '] 页面空白/尚未渲染完成（不判定为选择器失效）'); return; }
     const miss = s.checks.filter(c => !c.ok && !c.optional).map(c => c.label);
